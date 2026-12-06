@@ -1,0 +1,366 @@
+---《碎渊高塔 / Astral Spire》核心数值与平衡曲线配置（AS8 唯一事实源）
+---全部数值均为纯数据与纯计算函数，无任何引擎副作用。
+local Balance = {}
+
+---属性硬上限（防无尽层溢出或永动机）
+Balance.attrCaps = {
+    crit = 80,           -- 物理暴击率上限 (%)
+    spellCrit = 80,      -- 法术暴击率上限 (%)
+    cdr = 50,            -- 冷却缩减上限 (%)
+    leech = 25,          -- 全能吸血上限 (%)
+    dmgReduce = 65,      -- 伤害减免上限 (%)
+}
+
+---伤害乘区基准常量
+Balance.combat = {
+    primaryDivisor = 65.0,     -- 主属性伤害缩放除数: 1 + primary / 65
+    baseCritMult = 1.65,       -- 基础暴击倍率
+    armorK = 0.06,             -- War3 护甲减伤系数
+    minArmorMit = 0.22,        -- 最高护甲封顶减伤（不免疫）
+    maxNegArmorMult = 1.30,    -- 负甲最高增伤 30%
+    clearRoomHealPct = 0.25,   -- 清房回复最大生命比例
+    clearRoomManaPct = 0.40,   -- 清房回复最大法力比例
+    clearRoomRCdrPct = 0.60,   -- 清房缩短 R 冷却比例
+}
+
+---渐进技能解锁与等级体系（AS4：严禁开局解锁全技能）
+Balance.skillProgression = {
+    maxHeroLevel = 15,
+    unlockLevels = {
+        q = 1,
+        w = 2,
+        e = 4,
+        d = 4, -- 赤龙骑士化龙形态随 4 级解锁
+        r = 6,
+    },
+    maxSkillLevels = {
+        q = 5,
+        w = 5,
+        e = 5,
+        r = 3,
+        d = 1,
+    },
+    ---Q/W/E 各级倍率（Lv.3 / Lv.5 附带质变突破）
+    basicMultipliers = { 1.00, 1.24, 1.52, 1.82, 2.20 },
+    ---R 终极技能各级倍率（Lv.2 / Lv.3 附带质变突破）
+    ultMultipliers = { 1.00, 1.45, 2.00 },
+    ---升级所需累计经验（确保 1F=1级, 2F=2级, 4F=4级, 5F Boss=6级, 10F Boss=11级, 15F Boss=15级）
+    expToNext = {
+        100, 120, 145, 175, 210,
+        250, 295, 345, 400, 460,
+        525, 595, 670, 750, 0,
+    },
+    ---每层房间通关经验产出
+    roomExpBase = function(floor, roomKind)
+        local exp = 95 + floor * 38
+        if roomKind == "elite" then
+            return math.floor(exp * 1.32)
+        elseif roomKind == "boss" then
+            return math.floor(exp * 1.65)
+        elseif roomKind == "elemental" then
+            return math.floor(exp * 1.18)
+        end
+        return math.floor(exp)
+    end,
+}
+
+---5 位首发英雄配置（含第 5 位专职抗伤辅助霍克 H004）
+Balance.heroes = {
+    H001 = {
+        id = "H001",
+        name = "斗神·破军",
+        role = "bruiser",
+        roleLabel = "近战狂战",
+        tag = "力量 · 蓄力破阵 · 血燃狂战",
+        icon = [[warlord\icons\BTNWarlordBloodStance.blp]],
+        specWidget = "warlord",
+        primary = "str",
+        recommendedForAI = false,
+        base = { hp = 640, mp = 260, dmg = 36, armor = 4, spd = 305, str = 22, agi = 14, int = 12 },
+        perLevel = { hp = 98, mp = 16, dmg = 5.8, armor = 0.95, str = 4.8, agi = 2.0, int = 1.6 },
+        aiScale = { hp = 0.78, dmg = 0.56, armor = 0.80, healPower = 0.55, floorGrowth = 0.05 },
+        skills = {
+            q = { id = "A005", name = "断岳蓄力斩", icon = [[warlord\icons\BTNWarlordChargeCleave.blp]], cd = 5.5, mp = 25, baseDmg = 92, radius = 340, element = "fire", tip = "Lv.3 附加烈焰波 · Lv.5 无视30%护甲" },
+            w = { id = "A006", name = "破阵跃击",   icon = [[warlord\icons\BTNWarlordLeapSlam.blp]], cd = 8.0, mp = 35, baseDmg = 105, radius = 300, sunderPct = 0.18, tip = "Lv.3 砸地聚怪 · Lv.5 碎甲易伤+20%" },
+            e = { id = "A007", name = "燃血战体",   icon = [[warlord\icons\BTNWarlordBloodStance.blp]], cd = 12.0, mp = 20, shieldPct = 0.24, hpCostPct = 0.12, dur = 6.0, tip = "Lv.3 破盾反震 · Lv.5 免疫减速" },
+            r = { id = "A008", name = "斗神天崩斩", icon = [[warlord\icons\BTNWarlordCataclysm.blp]], cd = 26.0, mp = 70, baseDmg = 265, radius = 380, element = "fire", tip = "Lv.2 终段引爆碎甲 · Lv.3 击杀返30%CD" },
+        },
+    },
+    H004 = {
+        id = "H004",
+        name = "铁幕统帅·霍克",
+        role = "guardian_support",
+        roleLabel = "专职抗伤·辅助",
+        tag = "力量 · 圣盾护卫 · 群疗破甲",
+        icon = [[ReplaceableTextures\CommandButtons\BTNHeroPaladin.blp]],
+        specWidget = "hawke",
+        primary = "str",
+        recommendedForAI = true, -- 默认推荐给 AI 伙伴
+        base = { hp = 780, mp = 340, dmg = 26, armor = 6, spd = 300, str = 24, agi = 12, int = 18 },
+        perLevel = { hp = 122, mp = 24, dmg = 4.1, armor = 1.35, str = 5.0, agi = 1.6, int = 2.8 },
+        ---专职抗伤辅助 AI：定位扎实前排但可被精英/Boss 击倒，需玩家配合走位与清场（不再是打不死的神坦）
+        aiScale = { hp = 0.88, dmg = 0.72, armor = 0.85, healPower = 0.45, floorGrowth = 0.09 },
+        skills = {
+            q = { id = "A017", name = "裂阵盾击", icon = [[ReplaceableTextures\CommandButtons\BTNStormBolt.blp]], cd = 6.0, mp = 25, baseDmg = 66, radius = 290, healPct = 0.08, shieldPct = 0.14, tip = "砸地自盾并治疗友军" },
+            w = { id = "A018", name = "圣盾壁垒", icon = [[ReplaceableTextures\CommandButtons\BTNDivineIntervention.blp]], cd = 9.5, mp = 40, baseDmg = 72, radius = 340, allyShieldPct = 0.18, allyHealPct = 0.12, dur = 5.5, tip = "为全队施加厚盾与群疗" },
+            e = { id = "A019", name = "威慑破甲", icon = [[ReplaceableTextures\CommandButtons\BTNTaunt.blp]], cd = 10.5, mp = 30, baseDmg = 58, radius = 420, tauntDur = 3.2, vulnPct = 0.22, tip = "强嘲并使敌受全队伤害+22%" },
+            r = { id = "A020", name = "不屈号令", icon = [[ReplaceableTextures\CommandButtons\BTNResurrection.blp]], cd = 28.0, mp = 75, baseDmg = 140, radius = 560, teamShieldPct = 0.28, teamDmgAmp = 0.22, dur = 7.0, tip = "全队厚盾+22%增伤持续7秒" },
+        },
+    },
+    H005 = {
+        id = "H005",
+        name = "炽焰龙裔·赤龙骑士",
+        role = "hybrid_mage",
+        roleLabel = "双形态龙法",
+        tag = "智力 · 双形态变龙 · 烈焰轰炸",
+        icon = [[dragonknight\icons\BTNDragonFormToggle.blp]],
+        specWidget = "dragonknight",
+        primary = "int",
+        recommendedForAI = false,
+        base = { hp = 590, mp = 360, dmg = 33, armor = 4, spd = 308, str = 16, agi = 14, int = 23 },
+        perLevel = { hp = 88, mp = 28, dmg = 5.2, armor = 0.85, str = 2.4, agi = 1.8, int = 5.0 },
+        aiScale = { hp = 0.74, dmg = 0.56, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        skills = {
+            q = { id = "A029", name = "炎刃斩/龙息吐息", icon = [[dragonknight\icons\BTNDragonBreath.blp]], cd = 5.0, mp = 24, baseDmg = 88, radius = 330, element = "fire", dragonMult = 1.32, tip = "人态蓄蓝 · 龙态锥形烈焰轰炸" },
+            w = { id = "A030", name = "灼魂突刺/龙翼陨石", icon = [[dragonknight\icons\BTNDragonMeteor.blp]], cd = 7.5, mp = 34, baseDmg = 98, radius = 310, element = "fire", dragonMult = 1.35, tip = "人态突刺 · 龙态三连陨石" },
+            e = { id = "A031", name = "龙焰领域", icon = [[dragonknight\icons\BTNDragonDomain.blp]], cd = 11.5, mp = 30, baseDmg = 76, radius = 380, shieldPct = 0.18, dur = 6.0, tip = "Lv.5 龙态耗蓝降低25%" },
+            d = { id = "A033", name = "真龙降临", icon = [[dragonknight\icons\BTNDragonFormToggle.blp]], cd = 4.0, minManaPct = 0.50, drainPerSec = 18, tip = "≥50%法力化龙远程轰炸" },
+            r = { id = "A032", name = "炽焰天灾", icon = [[dragonknight\icons\BTNDragonCataclysm.blp]], cd = 28.0, mp = 80, baseDmg = 275, radius = 440, element = "fire", dragonMult = 1.25, tip = "六波环绕陨石雨全屏轰炸" },
+        },
+    },
+    H007 = {
+        id = "H007",
+        name = "逐风游侠·希尔维娅",
+        role = "marksman",
+        roleLabel = "敏捷射手",
+        tag = "敏捷 · 远程箭雨 · 穿刺风筝",
+        icon = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
+        specWidget = "ranger",
+        primary = "agi",
+        recommendedForAI = false,
+        base = { hp = 515, mp = 280, dmg = 38, armor = 2.5, spd = 325, str = 13, agi = 24, int = 14 },
+        perLevel = { hp = 74, mp = 18, dmg = 6.2, armor = 0.70, str = 1.8, agi = 5.2, int = 1.8 },
+        aiScale = { hp = 0.72, dmg = 0.58, armor = 0.74, healPower = 0.55, floorGrowth = 0.04 },
+        skills = {
+            q = { id = "A041", name = "穿云裂箭", icon = [[ReplaceableTextures\CommandButtons\BTNFlamingArrows.blp]], cd = 4.5, mp = 20, baseDmg = 84, radius = 260, markBonus = 0.35, tip = "Lv.3 副箭齐射 · Lv.5 必爆引印" },
+            w = { id = "A042", name = "霜风箭雨", icon = [[ReplaceableTextures\CommandButtons\BTNColdArrows.blp]], cd = 7.5, mp = 35, baseDmg = 104, radius = 340, element = "frost", tip = "三波冰霜箭雨减速控场" },
+            e = { id = "A043", name = "逐风步",   icon = [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]], cd = 9.5, mp = 22, aspdPct = 35, spdBonus = 60, dur = 4.5, tip = "风陷控敌 + 三向分裂箭" },
+            r = { id = "A044", name = "星陨万箭", icon = [[ReplaceableTextures\CommandButtons\BTNStarfall.blp]], cd = 24.0, mp = 68, baseDmg = 260, radius = 420, tip = "五波星陨箭雨追踪重创" },
+        },
+    },
+    H008 = {
+        id = "H008",
+        name = "青莲剑仙·清玄",
+        role = "spellblade",
+        roleLabel = "剑气法战",
+        tag = "敏捷 · 御剑控场 · 逆血爆发",
+        icon = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
+        specWidget = "swordimmortal",
+        primary = "agi",
+        recommendedForAI = false,
+        base = { hp = 545, mp = 320, dmg = 36, armor = 3.0, spd = 318, str = 15, agi = 22, int = 20 },
+        perLevel = { hp = 80, mp = 22, dmg = 5.8, armor = 0.78, str = 2.1, agi = 4.6, int = 3.6 },
+        aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        skills = {
+            q = { id = "A046", name = "青莲剑雨", icon = [[swordimmortal\icons\BTNSwordImmortalQ.blp]], cd = 5.2, mp = 26, baseDmg = 86, radius = 320, giantSwordBonus = 0.55, tip = "叠2层坠落太虚巨剑重创" },
+            w = { id = "A047", name = "剑雷火",   icon = [[swordimmortal\icons\BTNSwordImmortalW.blp]], cd = 6.8, mp = 32, baseDmg = 96, radius = 300, elements = { "thunder", "fire" }, tip = "掷出悬停折返追踪 · 雷火轮换" },
+            e = { id = "A048", name = "青莲剑心", icon = [[swordimmortal\icons\BTNSwordImmortalE.blp]], cd = 11.0, mp = 24, aspdPct = 30, skillAmpPct = 24, dur = 5.0, tip = "高血极速 · 低血大幅技攻" },
+            r = { id = "A049", name = "万剑归宗", icon = [[swordimmortal\icons\BTNSwordImmortalR.blp]], cd = 27.0, mp = 75, baseDmg = 270, radius = 430, element = "thunder", tip = "四波剑阵齐落 + 巨剑终结" },
+        },
+    },
+    H009 = {
+        id = "H009",
+        name = "星穹圣女·露米娜",
+        role = "beam_mage",
+        roleLabel = "星光炮台",
+        tag = "智力 · 升空扫射 · 折射光波",
+        icon = [[astral\icons\BTNAstralMaidenHero.blp]],
+        specWidget = "astral",
+        primary = "int",
+        recommendedForAI = false,
+        base = { hp = 520, mp = 380, dmg = 34, armor = 3.0, spd = 315, str = 14, agi = 16, int = 26 },
+        perLevel = { hp = 76, mp = 30, dmg = 5.4, armor = 0.72, str = 1.9, agi = 2.2, int = 5.4 },
+        aiScale = { hp = 0.72, dmg = 0.57, armor = 0.75, healPower = 0.55, floorGrowth = 0.04 },
+        skills = {
+            q = { id = "A055", name = "星芒折射", icon = [[astral\icons\BTNAstralQ.blp]], cd = 4.8, mp = 24, baseDmg = 88, radius = 340, element = "light", tip = "穿透光束+折射2道 · Lv.3折射+2 · Lv.5挂星印大招+28%" },
+            w = { id = "A056", name = "星穹引力环", icon = [[astral\icons\BTNAstralW.blp]], cd = 8.0, mp = 34, baseDmg = 102, radius = 320, element = "light", tip = "八芒星环聚怪引爆 · Lv.3范围+25% · Lv.5附2秒易伤" },
+            e = { id = "A057", name = "光翼瞬步", icon = [[astral\icons\BTNAstralE.blp]], cd = 10.0, mp = 22, shieldPct = 0.22, spdBonus = 55, spellCritPct = 18, dur = 4.5, tip = "展翼瞬步+星盾 · Lv.3落地光爆击退 · Lv.5返Q 50%CD" },
+            r = { id = "A058", name = "天穹极光·星冠扫射", icon = [[astral\icons\BTNAstralR.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 680, sweepDur = 4.0, element = "light", tip = "升空头部持续扫射光波4秒 · Lv.2延至4.5秒 · Lv.3超新星终结" },
+        },
+    },
+}
+
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009" }
+Balance.defaultHeroId = "H008"
+Balance.defaultAIPartnerId = "H004"
+
+---1F ~ 15F 精确怪物锚点（单人 + 1 AI 伙伴 = 1.0x 基准，经 1-25F 仿真闭环标定）
+Balance.floorTable = {
+    [1]  = { act = 1, mobHp = 420,   mobAtk = 36,  armor = 1,  count = 8,  eliteHp = 2.6, eliteAtk = 1.30 },
+    [2]  = { act = 1, mobHp = 820,   mobAtk = 58,  armor = 2,  count = 9,  eliteHp = 2.7, eliteAtk = 1.32 },
+    [3]  = { act = 1, mobHp = 1120,  mobAtk = 76,  armor = 3,  count = 10, eliteHp = 2.8, eliteAtk = 1.34 },
+    [4]  = { act = 1, mobHp = 1650,  mobAtk = 100, armor = 4,  count = 11, eliteHp = 2.9, eliteAtk = 1.36 },
+    [5]  = { act = 1, mobHp = 1950,  mobAtk = 115, armor = 5,  count = 4,  boss = { id = "Ucrl", name = "地穴暴君·噬骨领主", hp = 18500,  atk = 215, armor = 7,  shockMult = 2.15 } },
+    [6]  = { act = 2, mobHp = 3100,  mobAtk = 148, armor = 6,  count = 12, eliteHp = 3.0, eliteAtk = 1.38 },
+    [7]  = { act = 2, mobHp = 4050,  mobAtk = 178, armor = 7,  count = 13, eliteHp = 3.1, eliteAtk = 1.40 },
+    [8]  = { act = 2, mobHp = 4350,  mobAtk = 225, armor = 8,  count = 14, eliteHp = 3.2, eliteAtk = 1.42 },
+    [9]  = { act = 2, mobHp = 5400,  mobAtk = 265, armor = 9,  count = 15, eliteHp = 3.3, eliteAtk = 1.44 },
+    [10] = { act = 2, mobHp = 5900,  mobAtk = 290, armor = 10, count = 5,  boss = { id = "Ulic", name = "霜骸大巫妖·克尔苏加德", hp = 62000,  atk = 470, armor = 12, shockMult = 2.25 } },
+    [11] = { act = 3, mobHp = 6800,  mobAtk = 335, armor = 11, count = 15, eliteHp = 3.4, eliteAtk = 1.45 },
+    [12] = { act = 3, mobHp = 8600,  mobAtk = 395, armor = 12, count = 16, eliteHp = 3.5, eliteAtk = 1.48 },
+    [13] = { act = 3, mobHp = 10400, mobAtk = 455, armor = 13, count = 17, eliteHp = 3.6, eliteAtk = 1.50 },
+    [14] = { act = 3, mobHp = 11400, mobAtk = 520, armor = 14, count = 18, eliteHp = 3.7, eliteAtk = 1.52 },
+    [15] = { act = 3, mobHp = 12200, mobAtk = 550, armor = 15, count = 6,  boss = { id = "Nplh", name = "深渊魔王·玛诺洛斯", hp = 118000, atk = 760, armor = 17, shockMult = 2.30, phaseShieldPct = 0.50, shieldHpPct = 0.22 } },
+}
+
+---难度阶梯（N1 ~ N4）
+Balance.difficulties = {
+    [1] = { key = "N1", name = "N1 常规", hpMult = 1.00, atkMult = 1.00, shardMult = 1.00, earlyElite = false },
+    [2] = { key = "N2", name = "N2 噩梦", hpMult = 1.25, atkMult = 1.15, shardMult = 1.25, earlyElite = false },
+    [3] = { key = "N3", name = "N3 炼狱", hpMult = 1.55, atkMult = 1.32, shardMult = 1.55, earlyElite = true  },
+    [4] = { key = "N4", name = "N4 深渊", hpMult = 1.95, atkMult = 1.52, shardMult = 2.00, earlyElite = true  },
+}
+
+---队伍规模缩放（humanCount, hasAI）
+function Balance.getPartyScale(humanCount, hasAI)
+    local h = math.max(1, math.floor(tonumber(humanCount) or 1))
+    if h == 1 and not hasAI then
+        return { hp = 0.76, count = 0.80, atk = 0.92, label = "孤狼模式", shardBonus = 0.20 }
+    elseif h == 1 and hasAI then
+        return { hp = 1.00, count = 1.00, atk = 1.00, label = "单人+AI伙伴", shardBonus = 0.00 }
+    elseif h == 2 then
+        return { hp = 1.15, count = 1.10, atk = 1.05, label = "双人协战", shardBonus = 0.05 }
+    elseif h == 3 then
+        return { hp = 1.65, count = 1.30, atk = 1.12, label = "三人协战", shardBonus = 0.10 }
+    else
+        return { hp = 2.15, count = 1.50, atk = 1.18, label = "四人满编", shardBonus = 0.15 }
+    end
+end
+
+---获取任意层（含 16F+ 无尽层）的缩放后数值
+function Balance.getFloorStats(floor, diffLevel, humanCount, hasAI)
+    local f = math.max(1, math.floor(tonumber(floor) or 1))
+    local diff = Balance.difficulties[diffLevel or 1] or Balance.difficulties[1]
+    local party = Balance.getPartyScale(humanCount, hasAI)
+
+    local row = Balance.floorTable[f]
+    local mobHp, mobAtk, armor, count, eliteHp, eliteAtk, act, boss
+    if row then
+        act = row.act
+        mobHp, mobAtk, armor, count = row.mobHp, row.mobAtk, row.armor, row.count
+        eliteHp, eliteAtk = row.eliteHp or 3.2, row.eliteAtk or 1.45
+        boss = row.boss
+    else
+        local ex = f - 15
+        act = 3
+        mobHp = math.floor(11400 * (1.24 ^ ex))
+        mobAtk = math.floor(520 * (1.15 ^ ex))
+        armor = math.floor(14 + ex * 1.5)
+        count = math.min(26, 18 + ex)
+        eliteHp, eliteAtk = 3.8, 1.55
+        if f % 5 == 0 then
+            boss = {
+                id = "Nplh",
+                name = "无尽渊主 · " .. tostring(f) .. "F",
+                hp = math.floor(118000 * (1.32 ^ ex)),
+                atk = math.floor(760 * (1.16 ^ ex)),
+                armor = math.floor(17 + ex * 1.6),
+                shockMult = 2.30,
+                phaseShieldPct = 0.50,
+                shieldHpPct = 0.24,
+            }
+        end
+    end
+
+    local scaledBoss = nil
+    if boss then
+        scaledBoss = {
+            id = boss.id,
+            name = boss.name,
+            hp = math.max(100, math.floor(boss.hp * diff.hpMult * party.hp)),
+            atk = math.max(10, math.floor(boss.atk * diff.atkMult * party.atk)),
+            armor = boss.armor,
+            shockMult = boss.shockMult or 2.0,
+            phaseShieldPct = boss.phaseShieldPct,
+            shieldHpPct = boss.shieldHpPct,
+        }
+    end
+
+    return {
+        floor = f,
+        act = act,
+        isEndless = f > 15,
+        mobHp = math.max(50, math.floor(mobHp * diff.hpMult * party.hp)),
+        mobAtk = math.max(5, math.floor(mobAtk * diff.atkMult * party.atk)),
+        armor = armor,
+        count = math.min(32, math.max(3, math.floor(count * party.count + 0.5))),
+        eliteHpMult = eliteHp,
+        eliteAtkMult = eliteAtk,
+        boss = scaledBoss,
+        stardustReward = math.floor((110 + f * 24) * (1 + (diffLevel or 1) * 0.08)),
+    }
+end
+
+---4 格低权重基础装备 5 档数值表（AS6：只撑基础面板，总战力占比目标 20%~32%）
+Balance.equipTiers = {
+    [1] = { name = "普通", color = "cccccc", salvage = 40,  minFloor = 1,  maxFloor = 3 },
+    [2] = { name = "优秀", color = "66ff66", salvage = 80,  minFloor = 2,  maxFloor = 6 },
+    [3] = { name = "精良", color = "4fa8ff", salvage = 150, minFloor = 5,  maxFloor = 10 },
+    [4] = { name = "史诗", color = "c066ff", salvage = 260, minFloor = 8,  maxFloor = 14 },
+    [5] = { name = "传说", color = "ffaa00", salvage = 420, minFloor = 12, maxFloor = 999 },
+}
+
+Balance.equipSlotStats = {
+    weapon = {
+        [1] = { dmg = 10, primary = 3 },
+        [2] = { dmg = 18, primary = 6 },
+        [3] = { dmg = 28, primary = 9 },
+        [4] = { dmg = 42, primary = 13 },
+        [5] = { dmg = 56, primary = 18 },
+    },
+    armor = {
+        [1] = { hp = 110, armor = 1.5 },
+        [2] = { hp = 200, armor = 2.8 },
+        [3] = { hp = 320, armor = 4.2 },
+        [4] = { hp = 460, armor = 5.8 },
+        [5] = { hp = 620, armor = 7.2 },
+    },
+    trinket = {
+        [1] = { spellAmp = 5,  primary = 3 },
+        [2] = { spellAmp = 9,  primary = 5,  crit = 2 },
+        [3] = { spellAmp = 13, primary = 7,  crit = 3 },
+        [4] = { spellAmp = 18, primary = 10, crit = 4 },
+        [5] = { spellAmp = 22, primary = 13, crit = 6 },
+    },
+    boots = {
+        [1] = { spd = 15, aspd = 5 },
+        [2] = { spd = 24, aspd = 8 },
+        [3] = { spd = 34, aspd = 12, cdr = 3 },
+        [4] = { spd = 44, aspd = 15, cdr = 5 },
+        [5] = { spd = 54, aspd = 18, cdr = 6 },
+    },
+}
+
+---黑市商店与刷新定价
+Balance.shop = {
+    healFullCost = 90,
+    reviveTokenCost = 220,
+    skillPointTomeCost = 260,
+    rerollDraftBaseCost = 60,
+    rerollShopCost = 75,
+    relicPriceByRarity = { [1] = 140, [2] = 210, [3] = 320, [4] = 460 },
+    equipPriceByTier = { [1] = 90, [2] = 150, [3] = 240, [4] = 360, [5] = 520 },
+}
+
+---护甲减伤计算工具（供战斗与数值测试共用）
+function Balance.armorMitigation(armor)
+    local a = tonumber(armor) or 0
+    if a >= 0 then
+        local mit = 1.0 / (1.0 + Balance.combat.armorK * a)
+        return math.max(Balance.combat.minArmorMit, mit)
+    end
+    local mult = 2.0 - (1.0 / (1.0 + Balance.combat.armorK * (-a)))
+    return math.min(Balance.combat.maxNegArmorMult, mult)
+end
+
+return Balance

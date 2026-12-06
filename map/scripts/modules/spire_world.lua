@@ -1,0 +1,619 @@
+---[L3] 《碎渊高塔》实机世界交互与视觉表现接线层
+---职责：
+---  1. 原生 War3 技能命令卡（A005..A041）施法监听 -> 桥接 SpireSkills.cast 并播放 3D 特效与浮空文字
+---  2. 房间北侧实体传送门光柱（CommonLootBeam.mdx）生成、主角走近 <= 165 码自动触发选门与销毁清理
+---  3. Boss 房 9s 周期红圈预警（VfxTelegraphCircle.mdx -> 1.8s -> VfxShockwaveRing.mdx），通知 AI 伙伴闪避并校验存活/局终/距离扣血
+---  4. 黑市营地三座实体模型（CommonWeaponShop / CommonPotionShop / CommonRelicAltar）装饰摆放与切房清理
+---  5. 切房安全移镜、全图视野开启、星尘同步到玩家原生金币栏
+local Bridge = require "bridge.engine_bridge"
+local Entity = require "core.entity"
+local EventBus = require "core.event_bus"
+local Match = require "core.match_state"
+local Damage = require "core.damage_pipeline"
+local Balance = require "config.spire_balance_cfg"
+local RoomsCfg = require "config.spire_rooms_cfg"
+local SpireSkills = require "modules.spire_skills"
+local AIPartner = require "modules.spire_ai_partner"
+local VfxDirector = require "modules.spire_vfx_director"
+
+local SpireWorld = {}
+
+local VFX = {
+    portalBeam   = [[common\models\CommonLootBeam.mdx]],
+    telegraph    = [[common\models\VfxTelegraphCircle.mdx]],
+    shockRing    = [[common\models\VfxShockwaveRing.mdx]],
+    slashHeavy   = [[common\models\VfxSlashHeavyCleave.mdx]],
+    slashCross   = [[common\models\VfxSlashCross.mdx]],
+    fireBurst    = [[common\models\VfxSpellFireBurst.mdx]],
+    frostNova    = [[common\models\VfxSpellFrostNova.mdx]],
+    arcaneOrb    = [[common\models\VfxSpellArcaneOrb.mdx]],
+    holyAura     = [[common\models\VfxSpellHolyAura.mdx]],
+    weaponShop   = [[common\models\CommonWeaponShop.mdx]],
+    potionShop   = [[common\models\CommonPotionShop.mdx]],
+    relicAltar   = [[common\models\CommonRelicAltar.mdx]],
+    -- 5 位首发英雄专属 3D 特效（均已导入 map/resource）
+    siRain       = [[swordimmortal\models\SwordImmortalRain.mdx]],
+    siGiant      = [[swordimmortal\models\SwordImmortalGiantSword.mdx]],
+    siFire       = [[swordimmortal\models\SwordImmortalBoomerangFire.mdx]],
+    siThunder    = [[swordimmortal\models\SwordImmortalBoomerangThunder.mdx]],
+    siQi         = [[swordimmortal\models\SwordImmortalQiBolt.mdx]],
+    siUlt        = [[swordimmortal\models\SwordImmortalMyriadUlt.mdx]],
+    siThunderClap = [[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]],
+    siWarStomp    = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
+    siMonsoon     = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
+    siFireExplode = [[Abilities\Spells\Human\FlameStrike\FlameStrikeEmbers.mdx]],
+    wlCleave     = [[warlord\models\WarlordCleaveArc.mdx]],
+    wlQuake      = [[warlord\models\WarlordQuakeRing.mdx]],
+    wlBlood      = [[warlord\models\WarlordBloodAura.mdx]],
+    wlUlt        = [[warlord\models\WarlordCataclysm.mdx]],
+    dkBreath     = [[dragonknight\models\DragonBreathCone.mdx]],
+    dkLance      = [[dragonknight\models\DragonLanceThrust.mdx]],
+    dkDomain     = [[dragonknight\models\DragonDomainAura.mdx]],
+    dkTransform  = [[dragonknight\models\DragonTransformBurst.mdx]],
+    dkUlt        = [[dragonknight\models\DragonCataclysm.mdx]],
+    rgPierce     = [[ranger\models\RangerPierceBeam.mdx]],
+    rgVolley     = [[ranger\models\RangerFrostVolley.mdx]],
+    rgTrap       = [[ranger\models\RangerGaleTrap.mdx]],
+    rgUlt        = [[ranger\models\RangerStarfallRain.mdx]],
+    asRing       = [[astral\models\AstralGravityRing.mdx]],
+    asBolt       = [[astral\models\AstralBolt.mdx]],
+}
+
+local PORTAL_TRIGGER_RADIUS = 165.0
+local BOSS_SHOCK_INTERVAL = 9.0
+local BOSS_SHOCK_WARN_SEC = 1.8
+local BOSS_SHOCK_RADIUS = 240.0
+
+local _inited = false
+local _abilToSlot = {} -- s2id(abil) -> { heroId, slot }
+local _activePortals = {}   -- { { index, x, y, kind, label, fx }, ... }
+local _roomProps = {}       -- 房间装饰特效句柄列表（商店建筑/祭坛等）
+local _tempEffects = {}     -- 临时持久特效集合（key=fx, val=单调序号，切房按确定性顺序回收）
+local _pendingTimers = {}   -- 待清理的定时器集合（key=timer, val=单调序号）
+local _worldSeq = 0
+
+local function nextWorldSeq()
+    _worldSeq = _worldSeq + 1
+    return _worldSeq
+end
+local _revealedPids = {}    -- pid -> true（避免切房反复创建 fogmodifier 句柄）
+local _bossShockElapsed = 0
+local _onPortalEntered = nil
+
+local function safeDestroyFx(fx)
+    if fx ~= nil then
+        _tempEffects[fx] = nil
+        if Bridge.Effect and type(Bridge.Effect.destroy) == "function" then
+            pcall(Bridge.Effect.destroy, fx)
+        end
+    end
+end
+
+local function createFxAt(modelPath, x, y, scale)
+    if not Bridge.Effect then
+        return nil
+    end
+    if type(Bridge.Effect.create) == "function" then
+        return Bridge.Effect.create(modelPath, x, y, scale and { scale = scale } or nil)
+    end
+    return nil
+end
+
+local function playBurstAt(modelPath, x, y, scale)
+    if not Bridge.Effect then
+        return
+    end
+    if type(Bridge.Effect.timed) == "function" then
+        Bridge.Effect.timed(modelPath, x, y, 1.2, scale)
+    elseif type(Bridge.Effect.burst) == "function" then
+        Bridge.Effect.burst(modelPath, x, y, scale and { scale = scale } or nil)
+    end
+end
+
+local function parseHexRgb(hexStr)
+    if type(hexStr) == "string" and #hexStr >= 6 then
+        local r = tonumber(hexStr:sub(1, 2), 16)
+        local g = tonumber(hexStr:sub(3, 4), 16)
+        local b = tonumber(hexStr:sub(5, 6), 16)
+        if r and g and b then
+            return r, g, b
+        end
+    end
+    return 255, 210, 74
+end
+
+local function floatText(text, x, y, colorHex)
+    if Bridge.Effect and type(Bridge.Effect.floatText) == "function" then
+        local r, g, b = parseHexRgb(colorHex)
+        Bridge.Effect.floatText(text, x, y, { r = r, g = g, b = b, lifespan = 1.4, fadepoint = 0.7 })
+    end
+end
+
+local function buildAbilityMap()
+    _abilToSlot = {}
+    for i = 1, #Balance.heroOrder do
+        local hid = Balance.heroOrder[i]
+        local hcfg = Balance.heroes[hid]
+        if hcfg and hcfg.skills then
+            for _, slot in ipairs({ "q", "w", "e", "r", "d" }) do
+                local sc = hcfg.skills[slot]
+                if sc and sc.id then
+                    _abilToSlot[Bridge.Util.s2id(sc.id)] = { heroId = hid, slot = slot }
+                end
+            end
+        end
+    end
+    -- 赤龙骑士变身真龙 (H006) 后的 Q/W/E/R 技能同样桥接到 H005 对应槽位
+    local dragonFormMap = { A035 = "q", A036 = "w", A037 = "e", A038 = "r" }
+    for abilStr, slot in pairs(dragonFormMap) do
+        _abilToSlot[Bridge.Util.s2id(abilStr)] = { heroId = "H005", slot = slot }
+    end
+end
+
+---根据英雄与技能槽播放 5 位首发英雄全套原版多段特效与音效
+function SpireWorld.playSkillVfx(heroId, slot, x, y, opts)
+    VfxDirector.playHeroSkill(heroId, slot, x, y, opts)
+end
+
+---清理全部当前房间的传送门光柱、常驻铭牌、商店建筑装饰与延迟红圈定时器
+function SpireWorld.clearRoomVisuals()
+    for i = 1, #_activePortals do
+        safeDestroyFx(_activePortals[i].fx)
+        if _activePortals[i].labelTag ~= nil and Bridge.Effect and type(Bridge.Effect.destroyLabel) == "function" then
+            Bridge.Effect.destroyLabel(_activePortals[i].labelTag)
+        end
+    end
+    _activePortals = {}
+
+    for i = 1, #_roomProps do
+        safeDestroyFx(_roomProps[i])
+    end
+    _roomProps = {}
+
+    local tmpPairs = {}
+    for fx, ord in pairs(_tempEffects) do
+        tmpPairs[#tmpPairs + 1] = { h = fx, ord = ord }
+    end
+    _tempEffects = {}
+    table.sort(tmpPairs, function(a, b) return a.ord < b.ord end)
+    for i = 1, #tmpPairs do
+        safeDestroyFx(tmpPairs[i].h)
+    end
+
+    local timerPairs = {}
+    for t, ord in pairs(_pendingTimers) do
+        timerPairs[#timerPairs + 1] = { h = t, ord = ord }
+    end
+    _pendingTimers = {}
+    table.sort(timerPairs, function(a, b) return a.ord < b.ord end)
+    for i = 1, #timerPairs do
+        local t = timerPairs[i].h
+        if t and t.cancel then
+            pcall(t.cancel)
+        end
+    end
+    VfxDirector.clearAll()
+    if SpireSkills and type(SpireSkills.clearActiveChannels) == "function" then
+        SpireSkills.clearActiveChannels()
+    end
+    _bossShockElapsed = 0
+end
+
+---在房间北侧生成 1~3 座实体传送门光柱（CommonLootBeam.mdx）+ 常驻 3 行彩色关卡与奖励铭牌
+function SpireWorld.spawnPortals(roomId, portals)
+    for i = 1, #_activePortals do
+        safeDestroyFx(_activePortals[i].fx)
+        if _activePortals[i].labelTag ~= nil and Bridge.Effect and type(Bridge.Effect.destroyLabel) == "function" then
+            Bridge.Effect.destroyLabel(_activePortals[i].labelTag)
+        end
+    end
+    _activePortals = {}
+    local room = RoomsCfg.byId[roomId]
+    if not room or not portals or #portals == 0 then
+        return _activePortals
+    end
+
+    local slots = room.portals
+    local count = math.min(#portals, #slots)
+    -- 若只有 1 座门（如 Boss 门），放正中 slots[2]
+    local slotMap = count == 1 and { 2 } or (count == 2 and { 1, 3 } or { 1, 2, 3 })
+
+    for i = 1, count do
+        local p = portals[i]
+        local pos = slots[slotMap[i]] or slots[1]
+        local meta = RoomsCfg.kindMeta[p.kind] or RoomsCfg.kindMeta.combat
+        local fx = createFxAt(VFX.portalBeam, pos.x, pos.y, 1.35)
+        local titleColor = meta.color or "ffd24a"
+        local rewardHint = p.rewardHint or meta.desc or "击败守卫获得奖励"
+        local boardText = string.format(
+            "|cff%s【%d号门 · %s】|r\n|cffffffff%s|r\n|cff99ffaa%s|r",
+            titleColor, i, meta.label or p.kind, p.label or "", rewardHint
+        )
+        local labelTag = nil
+        if Bridge.Effect and type(Bridge.Effect.staticLabel) == "function" then
+            labelTag = Bridge.Effect.staticLabel(boardText, pos.x - 160, pos.y + 40, { size = 0.020, z = 110 })
+        else
+            floatText(boardText, pos.x, pos.y, titleColor)
+        end
+        _activePortals[#_activePortals + 1] = {
+            index = i,
+            x = pos.x,
+            y = pos.y,
+            kind = p.kind,
+            roomId = p.roomId,
+            label = p.label,
+            rewardHint = rewardHint,
+            fx = fx,
+            labelTag = labelTag,
+        }
+    end
+    return _activePortals
+end
+
+function SpireWorld.getActivePortals()
+    return _activePortals
+end
+
+---进入黑市或虚空秘室时摆放实体模型（复用 CommonWeaponShop / CommonPotionShop / CommonRelicAltar）
+function SpireWorld.spawnRoomProps(roomId, roomKind)
+    for i = 1, #_roomProps do
+        safeDestroyFx(_roomProps[i])
+    end
+    _roomProps = {}
+    local room = RoomsCfg.byId[roomId]
+    if not room then
+        return
+    end
+    if roomKind == "shop" then
+        _roomProps[#_roomProps + 1] = createFxAt(VFX.weaponShop, room.cx - 420, room.cy + 260, 1.0)
+        _roomProps[#_roomProps + 1] = createFxAt(VFX.potionShop, room.cx,       room.cy + 300, 1.0)
+        _roomProps[#_roomProps + 1] = createFxAt(VFX.relicAltar, room.cx + 420, room.cy + 260, 1.0)
+    elseif roomKind == "event" then
+        _roomProps[#_roomProps + 1] = createFxAt(VFX.relicAltar, room.cx, room.cy + 140, 1.15)
+    elseif roomKind == "hub" then
+        _roomProps[#_roomProps + 1] = createFxAt(VFX.relicAltar, room.cx - 380, room.cy + 220, 1.05)
+        _roomProps[#_roomProps + 1] = createFxAt(VFX.portalBeam, room.cx,       room.cy + 580, 1.50)
+    end
+end
+
+---切房后安全聚焦本机镜头并选中英雄（绝不在 GetLocalPlayer 分支改同步状态）
+function SpireWorld.focusCameraOnRoom(humanPids, roomId)
+    local room = RoomsCfg.byId[roomId]
+    if not room then
+        return
+    end
+    local cb = room.cameraBounds
+    local minX = cb and cb.minX or (room.cx - room.hx + 96)
+    local maxX = cb and cb.maxX or (room.cx + room.hx - 96)
+    local minY = cb and cb.minY or (room.cy - room.hy + 96)
+    local maxY = cb and cb.maxY or (room.cy + room.hy - 96)
+
+    for i = 1, #humanPids do
+        local pid = humanPids[i]
+        local p = Bridge.Player.get(pid)
+        local hero = Entity.getHero(pid)
+        if not _revealedPids[pid] and Bridge.Player.revealMapFor then
+            _revealedPids[pid] = true
+            Bridge.Player.revealMapFor(p)
+        end
+        if Bridge.Player.setCameraBounds then
+            Bridge.Player.setCameraBounds(p, minX, minY, maxX, maxY)
+        end
+        local fx, fy = room.heroSpawn.x, room.heroSpawn.y
+        if hero and Bridge.Unit.isAlive(hero) then
+            local hx, hy = Bridge.Unit.getXY(hero)
+            if hx ~= nil and hy ~= nil then
+                fx, fy = hx, hy
+            end
+        end
+        if Bridge.Player.panCamera then
+            Bridge.Player.panCamera(p, fx, fy, 0.0)
+        end
+        if Bridge.Player.setCameraDistance then
+            Bridge.Player.setCameraDistance(p, 1950, 0.15)
+        end
+        if hero and Bridge.Player.selectUnit then
+            Bridge.Player.selectUnit(p, hero)
+        end
+        -- 延迟 0.15s 补焦一次，避免 War3 首帧默认出生点移镜覆盖（受 _pendingTimers 托管防切房串焦）
+        if Bridge.Timer and type(Bridge.Timer.after) == "function" then
+            local camTimer
+            camTimer = Bridge.Timer.after(0.15, function()
+                if camTimer then _pendingTimers[camTimer] = nil end
+                if Match.isOver() then return end
+                local curHero = Entity.getHero(pid)
+                local cx2, cy2 = fx, fy
+                if curHero and Bridge.Unit.isAlive(curHero) then
+                    local hx2, hy2 = Bridge.Unit.getXY(curHero)
+                    if hx2 ~= nil and hy2 ~= nil then
+                        cx2, cy2 = hx2, hy2
+                    end
+                end
+                if Bridge.Player.panCamera then
+                    Bridge.Player.panCamera(p, cx2, cy2, 0.05)
+                end
+                if curHero and Bridge.Player.selectUnit then
+                    Bridge.Player.selectUnit(p, curHero)
+                end
+            end)
+            if camTimer then _pendingTimers[camTimer] = nextWorldSeq() end
+        end
+    end
+end
+
+---同步星尘到 War3 原生金币栏，直观可见
+function SpireWorld.syncGoldDisplay(pid, stardust)
+    if not Bridge.Player then
+        return
+    end
+    if type(Bridge.Player.getGold) == "function" and type(Bridge.Player.addGold) == "function" then
+        local p = Bridge.Player.get(pid)
+        local cur = Bridge.Player.getGold(p) or 0
+        local diff = math.floor(stardust or 0) - cur
+        if diff ~= 0 then
+            Bridge.Player.addGold(p, diff)
+        end
+    end
+end
+
+---在战场生成受切房托管的持久交互法阵/光柱特效（切房或局终自动回收，零句柄泄漏）
+function SpireWorld.spawnPersistentZone(modelPath, x, y, scale)
+    local fx = createFxAt(modelPath, x, y, scale or 1.0)
+    if fx ~= nil then
+        _tempEffects[fx] = nextWorldSeq()
+    end
+    return fx
+end
+
+---销毁单个由 spawnPersistentZone 创建的持久特效
+function SpireWorld.destroyZoneFx(fx)
+    safeDestroyFx(fx)
+end
+
+---通用红圈预警落雷/危险区（可供房间天穹雷暴与雷棘精英复用，敌我通吃或自定义回调）
+function SpireWorld.triggerHazardRing(x, y, radius, warnSec, labelText, onDetonate)
+    if Match.isOver() then return nil end
+    local rad = radius or 200
+    local dur = warnSec or 1.6
+    local warnFx = createFxAt(VFX.telegraph, x, y, rad / 200.0)
+    if warnFx ~= nil then
+        _tempEffects[warnFx] = nextWorldSeq()
+    end
+    if labelText then
+        floatText(labelText, x, y, "ff5566")
+    end
+    AIPartner.registerDangerZone(x, y, rad, dur)
+    local handle = nil
+    if Bridge.Timer and type(Bridge.Timer.after) == "function" then
+        handle = Bridge.Timer.after(dur, function()
+            if handle then _pendingTimers[handle] = nil end
+            safeDestroyFx(warnFx)
+            if Match.isOver() then return end
+            playBurstAt(VFX.shockRing, x, y, rad / 240.0)
+            if type(onDetonate) == "function" then
+                onDetonate(x, y, rad)
+            end
+        end)
+        if handle then _pendingTimers[handle] = nextWorldSeq() end
+    end
+    return handle
+end
+
+---触发一次 Boss 红圈重击预警（1.8s 后结算，通知 AI 伙伴躲避，到期复核局终/存活/距离）
+function SpireWorld.triggerBossShock(bossUnit, targetX, targetY, shockDamage, humanPids)
+    if Match.isOver() or not bossUnit or not Bridge.Unit.isAlive(bossUnit) then
+        return nil
+    end
+    local warnFx = createFxAt(VFX.telegraph, targetX, targetY, BOSS_SHOCK_RADIUS / 200.0)
+    if warnFx ~= nil then
+        _tempEffects[warnFx] = nextWorldSeq()
+    end
+    floatText("|cffff4444危险！快闪避！|r", targetX, targetY, "ff4444")
+    AIPartner.registerDangerZone(targetX, targetY, BOSS_SHOCK_RADIUS, BOSS_SHOCK_WARN_SEC)
+
+    local handle = nil
+    handle = Bridge.Timer.after(BOSS_SHOCK_WARN_SEC, function()
+        if handle then _pendingTimers[handle] = nil end
+        safeDestroyFx(warnFx)
+        if Match.isOver() or not Bridge.Unit.isAlive(bossUnit) then
+            return
+        end
+        playBurstAt(VFX.shockRing, targetX, targetY, BOSS_SHOCK_RADIUS / 250.0)
+        local victims = {}
+        for i = 1, #humanPids do
+            local h = Entity.getHero(humanPids[i])
+            if h and Bridge.Unit.isAlive(h) then
+                victims[#victims + 1] = h
+            end
+        end
+        local ai = AIPartner.getUnit()
+        if ai and Bridge.Unit.isAlive(ai) then
+            victims[#victims + 1] = ai
+        end
+        local r2 = BOSS_SHOCK_RADIUS * BOSS_SHOCK_RADIUS
+        for i = 1, #victims do
+            local v = victims[i]
+            local vx, vy = Bridge.Unit.getXY(v)
+            local dx, dy = (vx or 0) - targetX, (vy or 0) - targetY
+            if dx * dx + dy * dy <= r2 then
+                local afterShield = SpireSkills.absorbDamage(v, shockDamage)
+                if afterShield > 0 then
+                    Damage.fire({
+                        source = bossUnit,
+                        target = v,
+                        amount = afterShield,
+                        type = "magic",
+                        isSecondary = true,
+                    })
+                end
+            end
+        end
+    end)
+    if handle then _pendingTimers[handle] = nextWorldSeq() end
+    return handle
+end
+
+---每 0.5s 确定性驱动：检测主角步入传送门 & 驱动 Boss 红圈周期
+function SpireWorld.tick(dt, modeState)
+    if not modeState or Match.isOver() then
+        return
+    end
+    -- 1. 检测主角是否步入北侧传送门（<= 165 码触发；若全队任一玩家仍有未完成三选一则暂缓切房）
+    if #_activePortals > 0 and type(_onPortalEntered) == "function" then
+        local Draft = require "systems.draft_system"
+        local anyPending = false
+        if type(Draft.getPending) == "function" then
+            local pids = modeState.humanPids or { modeState.leaderPid }
+            for i = 1, #pids do
+                if Draft.getPending(pids[i]) ~= nil then
+                    anyPending = true
+                    break
+                end
+            end
+        end
+        if not anyPending then
+            local leader = Entity.getHero(modeState.leaderPid)
+            if leader and Bridge.Unit.isAlive(leader) then
+                local lx, ly = Bridge.Unit.getXY(leader)
+                local r2 = PORTAL_TRIGGER_RADIUS * PORTAL_TRIGGER_RADIUS
+                for i = 1, #_activePortals do
+                    local p = _activePortals[i]
+                    local dx, dy = (lx or 0) - p.x, (ly or 0) - p.y
+                    if dx * dx + dy * dy <= r2 then
+                        local idx = p.index
+                        local entered = _onPortalEntered(idx)
+                        if entered ~= false then
+                            -- 若回调未自行清场则补清
+                            if #_activePortals > 0 and _activePortals[1] == p then
+                                SpireWorld.clearRoomVisuals()
+                            end
+                        end
+                        return
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. Boss 房 9s 周期红圈预警
+    if modeState.currentRoomKind == "boss" and modeState.roomEnemies and #modeState.roomEnemies > 0 then
+        local boss = modeState.roomEnemies[1]
+        if boss and Bridge.Unit.isAlive(boss) and Entity.hasTag and Entity.hasTag(boss, "boss") then
+            _bossShockElapsed = _bossShockElapsed + dt
+            if _bossShockElapsed >= BOSS_SHOCK_INTERVAL then
+                _bossShockElapsed = 0
+                local leader = Entity.getHero(modeState.leaderPid)
+                if leader and Bridge.Unit.isAlive(leader) then
+                    local lx, ly = Bridge.Unit.getXY(leader)
+                    local fstats = Balance.getFloorStats(modeState.floor, modeState.difficulty, #modeState.humanPids, AIPartner.getUnit() ~= nil)
+                    local bcfg = fstats.boss
+                    local shockDmg = math.floor((bcfg and bcfg.atk or 200) * (bcfg and bcfg.shockMult or 2.1))
+                    SpireWorld.triggerBossShock(boss, lx, ly, shockDmg, modeState.humanPids)
+                end
+            end
+        end
+    end
+end
+
+---初始化原生命令卡施法监听与传送门回调
+function SpireWorld.init(opts)
+    opts = opts or {}
+    _onPortalEntered = opts.onPortalEntered
+    buildAbilityMap()
+    if _inited then
+        return
+    end
+    _inited = true
+
+    if Bridge.Event and type(Bridge.Event.onSpellEffect) == "function" then
+        Bridge.Event.onSpellEffect(nil, function(caster, abilId, tx, ty, targetUnit)
+            if Match.isOver() or not caster then
+                return
+            end
+            local info = _abilToSlot[abilId]
+            if not info then
+                return
+            end
+            local st = SpireSkills.getState(caster)
+            if not st or st.isAI then
+                return
+            end
+            local cx, cy = Bridge.Unit.getXY(caster)
+            local fx, fy = tx, ty
+            if targetUnit ~= nil and targetUnit ~= 0 then
+                fx, fy = Bridge.Unit.getXY(targetUnit)
+            elseif fx == nil or fy == nil or (fx == 0 and fy == 0) then
+                fx, fy = cx or 0, cy or 0
+            end
+            -- 保留 Lua 冷却校验作为双保险（0.25s 容差防原生计时器提前 1 帧），彻底杜绝 0 CD 漏洞
+            local ok, res = SpireSkills.cast(caster, info.slot, { tx = fx, ty = fy, fromNative = true })
+            if not ok then
+                local owner = Bridge.Player.owner(caster)
+                if owner then
+                    if res == "locked" then
+                        Bridge.Player.msg(owner, "|cffff6666该技能尚未解锁，提升英雄等级自动开放！|r", 2.5)
+                    elseif res == "cooldown" then
+                        local rem = st.cooldowns[info.slot] or 0
+                        Bridge.Player.msg(owner, string.format("|cffffaa44技能冷却中（剩余 %.1f 秒）|r", rem), 1.6)
+                    elseif res == "low_mana_for_dragon" then
+                        Bridge.Player.msg(owner, "|cffff9933法力不足 50%，无法化身炽焰真龙！|r", 2.5)
+                    elseif res == "low_mana" then
+                        Bridge.Player.msg(owner, "|cff66bbff法力不足！|r", 2.0)
+                    end
+                end
+            end
+        end)
+    end
+
+    -- 统一监听主角与 AI 伙伴施法事件，播放专属 3D 特效与浮空反馈
+    EventBus.on("ON_SPELL_CAST", function(evt)
+        if not evt or not evt.heroId or not evt.slot then
+            return
+        end
+        local ex, ey = evt.tx, evt.ty
+        if (ex == nil or ey == nil) and evt.unit then
+            ex, ey = Bridge.Unit.getXY(evt.unit)
+        end
+        ex, ey = ex or 0, ey or 0
+        SpireWorld.playSkillVfx(evt.heroId, evt.slot, ex, ey, {
+            caster = evt.unit,
+            fromX = evt.fromX,
+            fromY = evt.fromY,
+            element = evt.element,
+            giantSword = evt.giantSword,
+            dragonForm = evt.dragonForm,
+        })
+        if evt.isAI and evt.skillName then
+            local cx, cy = ex, ey
+            if evt.unit then
+                local ux, uy = Bridge.Unit.getXY(evt.unit)
+                if ux ~= nil and uy ~= nil then cx, cy = ux, uy end
+            end
+            floatText("|cff66ddff[伙伴] " .. evt.skillName .. "|r", cx, cy, "66ddff")
+        end
+        if (evt.healed or 0) > 0 and evt.unit then
+            local cx, cy = Bridge.Unit.getXY(evt.unit)
+            floatText("|cff66ff88+" .. tostring(evt.healed) .. " 治疗|r", (cx or ex) + 30, (cy or ey) + 40, "66ff88")
+        end
+    end, 15)
+
+    EventBus.on("ON_SYNERGY_PROC", function(evt)
+        if not evt or evt.pid == nil then
+            return
+        end
+        local hero = Entity.getHero(evt.pid)
+        if hero and Bridge.Unit.isAlive(hero) then
+            local hx, hy = Bridge.Unit.getXY(hero)
+            local synVfx = evt.synergy == "flame" and VFX.fireBurst
+                or (evt.synergy == "frost" and VFX.frostNova
+                or (evt.synergy == "arcane" and VFX.arcaneOrb or VFX.slashCross))
+            playBurstAt(synVfx, hx, hy, 1.25)
+        end
+    end, 5)
+
+    Match.onFinish(function()
+        SpireWorld.clearRoomVisuals()
+    end)
+end
+
+return SpireWorld

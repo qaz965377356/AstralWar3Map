@@ -1,0 +1,241 @@
+---《碎渊高塔 / Astral Spire》构筑内容库：35 遗物 + 5 大羁绊 + 祝福池 + 4 格基础装备模板
+local Content = {}
+
+---五大流派羁绊（2 / 4 / 6 件激活质变）
+Content.synergies = {
+    flame = {
+        id = "flame",
+        name = "炽焰焚灭",
+        color = "ff6b35",
+        vfx = [[common\models\VfxSpellFireBurst.mdx]],
+        tiers = {
+            [2] = { desc = "攻击与技能附带火元素，技能伤害 +14%", attrs = { spellAmp = 14 }, burnPct = 0.12 },
+            [4] = { desc = "技能伤害 +28%，每 3 次攻击/施法触发烈焰爆震", attrs = { spellAmp = 28, dmgPct = 10 }, burnPct = 0.22, burstEvery = 3, burstMult = 0.55 },
+            [6] = { desc = "技能伤害 +45%，法术暴击 +18%，烈焰爆震伤害翻倍", attrs = { spellAmp = 45, spellCrit = 18, dmgPct = 18 }, burnPct = 0.35, burstEvery = 2, burstMult = 0.95 },
+        },
+    },
+    thunder = {
+        id = "thunder",
+        name = "疾雷连斩",
+        color = "5ce1e6",
+        vfx = [[common\models\VfxSlashCross.mdx]],
+        tiers = {
+            [2] = { desc = "攻速 +18%，每 4 次命中降下天雷", attrs = { aspd = 18 }, boltEvery = 4, boltMult = 0.45 },
+            [4] = { desc = "攻速 +32%，暴击 +12%，天雷额外连锁并减全技能 CD 0.3s", attrs = { aspd = 32, crit = 12 }, boltEvery = 3, boltMult = 0.72, cdrRefund = 0.3 },
+            [6] = { desc = "攻速 +50%，暴击 +22%，天雷必定暴击且减 CD 0.5s", attrs = { aspd = 50, crit = 22, critDmg = 30 }, boltEvery = 2, boltMult = 1.05, cdrRefund = 0.5 },
+        },
+    },
+    frost = {
+        id = "frost",
+        name = "极寒霜狱",
+        color = "74c0fc",
+        vfx = [[common\models\VfxSpellFrostNova.mdx]],
+        tiers = {
+            [2] = { desc = "护甲 +4，攻击附带减速并提升对冰冻/减速目标 12% 伤害", attrs = { armor = 4, dmgPct = 12 }, novaEvery = 0 },
+            [4] = { desc = "护甲 +8，暴伤 +28%，每 4 次施法释放寒霜新星", attrs = { armor = 8, critDmg = 28, spellCritDmg = 28, dmgPct = 20 }, novaEvery = 4, novaMult = 0.65 },
+            [6] = { desc = "护甲 +14，减伤 +16%，寒霜新星范围扩大并冻结目标", attrs = { armor = 14, dmgReduce = 16, critDmg = 45, spellCritDmg = 45, dmgPct = 32 }, novaEvery = 3, novaMult = 1.05 },
+        },
+    },
+    blood = {
+        id = "blood",
+        name = "嗜血狂战",
+        color = "e03131",
+        vfx = [[common\models\VfxSlashHeavyCleave.mdx]],
+        tiers = {
+            [2] = { desc = "吸血 +6%，击杀回复 4% 最大生命", attrs = { leech = 6, hp = 180 }, killHealPct = 0.04 },
+            [4] = { desc = "吸血 +12%，攻击 +18%，残血时最多额外 +30% 增伤", attrs = { leech = 12, hp = 380, dmgPct = 18 }, killHealPct = 0.07, lowHpAmp = 0.30 },
+            [6] = { desc = "吸血 +18%，攻击 +32%，每房首次致命伤锁血 1 点并回血 25%", attrs = { leech = 18, hp = 680, dmgPct = 32, armor = 6 }, killHealPct = 0.10, lowHpAmp = 0.50, cheatDeath = true },
+        },
+    },
+    arcane = {
+        id = "arcane",
+        name = "秘法洪流",
+        color = "cc5de8",
+        vfx = [[common\models\VfxSpellArcaneOrb.mdx]],
+        tiers = {
+            [2] = { desc = "冷却缩减 +10%，技能增伤 +12%", attrs = { cdr = 10, spellAmp = 12 }, echoChance = 0 },
+            [4] = { desc = "冷却缩减 +20%，技能增伤 +25%，每 3 次施法自动齐射奥术弹", attrs = { cdr = 20, spellAmp = 25, spellCrit = 10 }, echoEvery = 3, echoMult = 0.60 },
+            [6] = { desc = "冷却缩减 +32%，技能增伤 +44%，25% 概率触发双重施法回响", attrs = { cdr = 32, spellAmp = 44, spellCrit = 20 }, echoEvery = 2, echoMult = 0.90 },
+        },
+    },
+}
+
+Content.synergyOrder = { "flame", "thunder", "frost", "blood", "arcane" }
+
+---35 件遗物（每流派 6 件单标签 + 5 件传说双标签）
+Content.relics = {
+    -- 炽焰 (6)
+    { id = "r_flame_1", name = "余烬火石", tags = { "flame" }, rarity = 1, attrs = { dmg = 14, spellAmp = 8 }, desc = "攻击 +14，技能增伤 +8%" },
+    { id = "r_flame_2", name = "火蜥蜴之牙", tags = { "flame" }, rarity = 1, attrs = { str = 8, int = 8, spellAmp = 10 }, desc = "力/智 +8，技能增伤 +10%" },
+    { id = "r_flame_3", name = "熔核吊坠", tags = { "flame" }, rarity = 2, attrs = { dmg = 26, spellCrit = 8 }, desc = "攻击 +26，法术暴击 +8%" },
+    { id = "r_flame_4", name = "炎魔指环", tags = { "flame" }, rarity = 2, attrs = { spellAmp = 18, hp = 160 }, desc = "技能增伤 +18%，生命 +160" },
+    { id = "r_flame_5", name = "烈日圣杯", tags = { "flame" }, rarity = 3, attrs = { dmgPct = 14, spellAmp = 22 }, desc = "攻击 +14%，技能增伤 +22%" },
+    { id = "r_flame_6", name = "焚天龙鳞", tags = { "flame" }, rarity = 4, attrs = { dmgPct = 22, spellAmp = 30, armor = 5 }, desc = "攻击 +22%，技能增伤 +30%，护甲 +5" },
+    -- 疾雷 (6)
+    { id = "r_thunder_1", name = "静电护腕", tags = { "thunder" }, rarity = 1, attrs = { aspd = 12, agi = 8 }, desc = "攻速 +12%，敏捷 +8" },
+    { id = "r_thunder_2", name = "雷鸟羽箭", tags = { "thunder" }, rarity = 1, attrs = { crit = 7, dmg = 12 }, desc = "暴击 +7%，攻击 +12" },
+    { id = "r_thunder_3", name = "风暴线圈", tags = { "thunder" }, rarity = 2, attrs = { aspd = 20, crit = 9 }, desc = "攻速 +20%，暴击 +9%" },
+    { id = "r_thunder_4", name = "雷霆战鼓", tags = { "thunder" }, rarity = 2, attrs = { spd = 28, dmg = 24, aspd = 14 }, desc = "移速 +28，攻击 +24，攻速 +14%" },
+    { id = "r_thunder_5", name = "苍穹雷印", tags = { "thunder" }, rarity = 3, attrs = { crit = 14, critDmg = 28, aspd = 18 }, desc = "暴击 +14%，暴伤 +28%，攻速 +18%" },
+    { id = "r_thunder_6", name = "灭世雷核", tags = { "thunder" }, rarity = 4, attrs = { crit = 18, critDmg = 40, dmgPct = 18 }, desc = "暴击 +18%，暴伤 +40%，攻击 +18%" },
+    -- 极寒 (6)
+    { id = "r_frost_1", name = "霜纹徽章", tags = { "frost" }, rarity = 1, attrs = { armor = 3, hp = 140 }, desc = "护甲 +3，生命 +140" },
+    { id = "r_frost_2", name = "冰晶棱镜", tags = { "frost" }, rarity = 1, attrs = { int = 10, spellCrit = 6 }, desc = "智力 +10，法术暴击 +6%" },
+    { id = "r_frost_3", name = "永冻胸针", tags = { "frost" }, rarity = 2, attrs = { armor = 5, hp = 260, dmgReduce = 6 }, desc = "护甲 +5，生命 +260，减伤 +6%" },
+    { id = "r_frost_4", name = "凛冬号角", tags = { "frost" }, rarity = 2, attrs = { critDmg = 24, spellCritDmg = 24, armor = 4 }, desc = "双暴伤 +24%，护甲 +4" },
+    { id = "r_frost_5", name = "冰霜之心", tags = { "frost" }, rarity = 3, attrs = { hp = 420, armor = 7, spellAmp = 18 }, desc = "生命 +420，护甲 +7，技能增伤 +18%" },
+    { id = "r_frost_6", name = "极北王冠", tags = { "frost" }, rarity = 4, attrs = { hp = 560, armor = 10, dmgReduce = 12, spellAmp = 24 }, desc = "生命 +560，护甲 +10，减伤 +12%，技伤 +24%" },
+    -- 嗜血 (6)
+    { id = "r_blood_1", name = "血狼之牙", tags = { "blood" }, rarity = 1, attrs = { leech = 4, dmg = 14 }, desc = "吸血 +4%，攻击 +14" },
+    { id = "r_blood_2", name = "铁血绑带", tags = { "blood" }, rarity = 1, attrs = { hp = 180, str = 9 }, desc = "生命 +180，力量 +9" },
+    { id = "r_blood_3", name = "猩红圣契", tags = { "blood" }, rarity = 2, attrs = { leech = 7, hp = 260, dmg = 18 }, desc = "吸血 +7%，生命 +260，攻击 +18" },
+    { id = "r_blood_4", name = "狂战头骨", tags = { "blood" }, rarity = 2, attrs = { dmgPct = 14, crit = 8 }, desc = "攻击 +14%，暴击 +8%" },
+    { id = "r_blood_5", name = "饮血战旗", tags = { "blood" }, rarity = 3, attrs = { leech = 9, dmgPct = 18, hp = 360 }, desc = "吸血 +9%，攻击 +18%，生命 +360" },
+    { id = "r_blood_6", name = "不灭魔血", tags = { "blood" }, rarity = 4, attrs = { hp = 680, dmgPct = 24, leech = 10 }, desc = "生命 +680，攻击 +24%，吸血 +10%" },
+    -- 秘法 (6)
+    { id = "r_arcane_1", name = "秘法沙漏", tags = { "arcane" }, rarity = 1, attrs = { cdr = 6, int = 8 }, desc = "冷却缩减 +6%，智力 +8" },
+    { id = "r_arcane_2", name = "星尘卷轴", tags = { "arcane" }, rarity = 1, attrs = { spellAmp = 12, mp = 80 }, desc = "技能增伤 +12%，法力 +80" },
+    { id = "r_arcane_3", name = "虚空法球", tags = { "arcane" }, rarity = 2, attrs = { cdr = 10, spellAmp = 16 }, desc = "冷却缩减 +10%，技能增伤 +16%" },
+    { id = "r_arcane_4", name = "共鸣魔典", tags = { "arcane" }, rarity = 2, attrs = { spellCrit = 10, spellCritDmg = 24 }, desc = "法术暴击 +10%，法术暴伤 +24%" },
+    { id = "r_arcane_5", name = "星界法典", tags = { "arcane" }, rarity = 3, attrs = { cdr = 14, spellAmp = 26, int = 18 }, desc = "冷却缩减 +14%，技能增伤 +26%，智力 +18" },
+    { id = "r_arcane_6", name = "时空秘钥", tags = { "arcane" }, rarity = 4, attrs = { cdr = 18, spellAmp = 34, spellCrit = 14 }, desc = "冷却缩减 +18%，技能增伤 +34%，法暴 +14%" },
+    -- 传说双标签遗物 (5)
+    { id = "r_dual_1", name = "雷火太极印", tags = { "flame", "thunder" }, rarity = 4, attrs = { dmgPct = 16, spellAmp = 24, aspd = 18 }, desc = "[炽焰+疾雷] 攻击 +16%，技伤 +24%，攻速 +18%" },
+    { id = "r_dual_2", name = "冰火双生冠", tags = { "flame", "frost" },   rarity = 4, attrs = { spellAmp = 28, armor = 8, hp = 320 }, desc = "[炽焰+极寒] 技伤 +28%，护甲 +8，生命 +320" },
+    { id = "r_dual_3", name = "血雷战斧纹", tags = { "blood", "thunder" }, rarity = 4, attrs = { dmgPct = 20, crit = 14, leech = 8 }, desc = "[嗜血+疾雷] 攻击 +20%，暴击 +14%，吸血 +8%" },
+    { id = "r_dual_4", name = "寒渊秘法镜", tags = { "frost", "arcane" },  rarity = 4, attrs = { cdr = 14, armor = 8, spellCritDmg = 32 }, desc = "[极寒+秘法] CDR +14%，护甲 +8，法暴伤 +32%" },
+    { id = "r_dual_5", name = "绯红奥术核", tags = { "blood", "arcane" },  rarity = 4, attrs = { hp = 420, spellAmp = 28, leech = 8 }, desc = "[嗜血+秘法] 生命 +420，技伤 +28%，吸血 +8%" },
+}
+
+---通用技能祝福 + 5 位英雄专属改造祝福
+Content.blessings = {
+    -- 通用祝福 (8)
+    { id = "b_gen_power",   hero = nil, title = "战意凝聚", rarity = 2, attrs = { dmgPct = 15, dmg = 18 }, desc = "攻击 +18，总攻击 +15%" },
+    { id = "b_gen_arcane",  hero = nil, title = "秘能涌动", rarity = 2, attrs = { spellAmp = 22, cdr = 8 }, desc = "技能增伤 +22%，冷却缩减 +8%" },
+    { id = "b_gen_vital",   hero = nil, title = "巨灵体魄", rarity = 2, attrs = { hp = 320, armor = 5 }, desc = "最大生命 +320，护甲 +5" },
+    { id = "b_gen_crit",    hero = nil, title = "弱点洞悉", rarity = 3, attrs = { crit = 12, spellCrit = 12, critDmg = 25 }, desc = "双暴击 +12%，暴伤 +25%" },
+    { id = "b_gen_swift",   hero = nil, title = "疾行韵律", rarity = 2, attrs = { aspd = 22, spd = 30, cdr = 6 }, desc = "攻速 +22%，移速 +30，CDR +6%" },
+    { id = "b_gen_leech",   hero = nil, title = "汲魂刃纹", rarity = 2, attrs = { leech = 7, hp = 200 }, desc = "吸血 +7%，最大生命 +200" },
+    { id = "b_gen_aegis",   hero = nil, title = "圣殿加护", rarity = 3, attrs = { dmgReduce = 10, armor = 7, hp = 280 }, desc = "伤害减免 +10%，护甲 +7，生命 +280" },
+    { id = "b_gen_mastery", hero = nil, title = "武艺精进", rarity = 3, grantSkillPoint = 1, attrs = { dmgPct = 10, spellAmp = 10 }, desc = "立刻获得 +1 技能点，全伤害 +10%" },
+
+    -- 通用机制祝福与高风险禁忌契约 (10，全部带实战主动触发机制！)
+    { id = "b_mech_chain",      hero = nil, pool = "tactical", title = "【机制】雷链传导", rarity = 3, flag = "mech_chain_bolt", attrs = { spellAmp = 10 }, desc = "技能命中时在目标 320 码内弹射连锁雷弧，造成额外 45% 技能雷伤" },
+    { id = "b_mech_execute",    hero = nil, pool = "tactical", title = "【机制】星穹斩杀", rarity = 3, flag = "mech_execute", attrs = { crit = 8 }, desc = "对 32% 血量以下敌人造成 +42% 斩杀伤（对 Boss +20%）" },
+    { id = "b_mech_nova",       hero = nil, pool = "tactical", title = "【机制】寒霜施法环", rarity = 2, flag = "mech_cast_nova", attrs = { armor = 3 }, desc = "每施放 3 次技能以自身为中心引爆 360 码霜星新星并减速敌群" },
+    { id = "b_mech_overclock",  hero = nil, pool = "tactical", title = "【机制】星核超频", rarity = 3, flag = "mech_crit_cdr", attrs = { cdr = 12 }, desc = "冷却缩减 +12%，每次技能暴击立刻缩减全部技能 0.45 秒冷却" },
+    { id = "b_mech_glass",      hero = nil, pool = "tactical", title = "【禁忌】狂厄双刃", rarity = 4, flag = "mech_glass_cannon", attrs = { dmgPct = 34, spellAmp = 34, hp = -140 }, desc = "高风险爆发契约：总攻击与技能增伤 +34%，但最大生命 -140" },
+    { id = "b_mech_thorns",     hero = nil, pool = "tactical", title = "【机制】星甲反震", rarity = 2, flag = "mech_thorns_burst", attrs = { armor = 5, dmgReduce = 6 }, desc = "护甲 +5、减伤 +6%，受击时向周身 260 码反震星光冲击波" },
+    { id = "b_mech_orbit",      hero = nil, pool = "tactical", title = "【机制】御星追猎", rarity = 3, flag = "mech_auto_orb", attrs = { spd = 25 }, desc = "战斗中每 3 秒自动发射追踪星弹轰击最近敌人，移速 +25" },
+    { id = "b_mech_siphon",     hero = nil, pool = "tactical", title = "【机制】灵能虹吸", rarity = 2, flag = "mech_kill_siphon", attrs = { mp = 60 }, desc = "击杀敌人回复 7% 生命与 14% 法力，并短暂提速" },
+    { id = "b_mech_bosskiller", hero = nil, pool = "tactical", title = "【机制】破阵弑神", rarity = 3, flag = "mech_boss_slayer", attrs = { dmgPct = 10 }, desc = "对精英与守层首领伤害 +26%，大幅加快击破首领护盾与核心" },
+    { id = "b_mech_mana_surge", hero = nil, pool = "tactical", title = "【禁忌】极速咏唱", rarity = 4, flag = "mech_mana_surge", attrs = { cdr = 18, spellCrit = 14, armor = -3 }, desc = "禁忌施法契约：CDR +18%、法暴 +14%、耗蓝 -25%，但护甲 -3" },
+
+    -- H001 斗神·破军专属
+    { id = "b_h001_q", hero = "H001", title = "【觉醒】浴血狂澜", rarity = 4, flag = "warlord_q_wave", attrs = { dmgPct = 16 }, desc = "Q 断岳蓄力斩附带额外烈焰冲击波，伤害 +30%" },
+    { id = "b_h001_w", hero = "H001", title = "【觉醒】余震碎岳", rarity = 4, flag = "warlord_w_aftershock", attrs = { hp = 260 }, desc = "W 破阵跃击落地后触发二次余震，碎甲易伤 +12%" },
+
+    -- H004 铁幕统帅·霍克专属（主角或 AI 均可受益）
+    { id = "b_h004_w", hero = "H004", title = "【觉醒】不朽壁垒", rarity = 4, flag = "hawke_w_fortress", attrs = { armor = 8, hp = 360 }, desc = "W 圣盾壁垒护盾与群疗效果提升 40%" },
+    { id = "b_h004_e", hero = "H004", title = "【觉醒】震慑战吼", rarity = 4, flag = "hawke_e_shatter", attrs = { dmgReduce = 10 }, desc = "E 威慑破甲使目标承受全队伤害额外 +18%" },
+
+    -- H005 赤龙骑士专属
+    { id = "b_h005_d", hero = "H005", title = "【觉醒】永燃龙心", rarity = 4, flag = "dk_endless_flame", attrs = { spellAmp = 20 }, desc = "龙形态技能伤害 +28%，击杀回复 12% 法力延长变身" },
+    { id = "b_h005_q", hero = "H005", title = "【觉醒】双翼风暴", rarity = 4, flag = "dk_breath_nova", attrs = { int = 16 }, desc = "Q 技能必定附着烈焰并额外引发一次范围火爆" },
+
+    -- H007 逐风游侠专属
+    { id = "b_h007_q", hero = "H007", title = "【觉醒】回旋箭羽", rarity = 4, flag = "ranger_q_return", attrs = { agi = 16 }, desc = "Q 穿风贯矢折返造成 60% 二次伤害并自动叠印" },
+    { id = "b_h007_e", hero = "H007", title = "【觉醒】猎手本能", rarity = 4, flag = "ranger_e_reset", attrs = { crit = 14 }, desc = "E 灵风步期间技能暴击率 +20%，W 箭雨伤害 +25%" },
+
+    -- H008 青莲剑仙专属
+    { id = "b_h008_q", hero = "H008", title = "【觉醒】一剑破虚", rarity = 4, flag = "si_q_instant_giant", attrs = { spellAmp = 22 }, desc = "Q 青莲剑雨每次释放必定召唤太虚巨剑，伤害 +32%" },
+    { id = "b_h008_w", hero = "H008", title = "【觉醒】太极剑轮", rarity = 4, flag = "si_w_twin_blades", attrs = { aspd = 20 }, desc = "W 剑雷火同时释放雷/火双剑，直接触发过载元素聚爆" },
+
+    -- H009 星穹圣女·露米娜专属
+    { id = "b_h009_q", hero = "H009", title = "【觉醒】万花折射", rarity = 4, flag = "astral_q_prism", attrs = { spellAmp = 22 }, desc = "Q 星芒折射光束翻倍且对主目标触发二次折射，伤害 +30%" },
+    { id = "b_h009_w", hero = "H009", title = "【觉醒】星陨引力", rarity = 4, flag = "astral_w_burn", attrs = { spellAmp = 16, cdr = 8 }, desc = "W 星穹引力环范围 +30%，引爆后留下 3 段灼烧星阵持续伤害" },
+    { id = "b_h009_r", hero = "H009", title = "【觉醒】永恒极光", rarity = 4, flag = "astral_r_eternal", attrs = { int = 18, spellCrit = 10 }, desc = "R 头部光波扫射持续 +1.0 秒（最高 5.0 秒），每段叠加 6% 易伤" },
+}
+
+---4 格基础装备视觉模板（100% 复用 assets/common 16 套厚涂图标与 6 套地面模型）
+Content.equipTemplates = {
+    weapon = {
+        slot = "weapon",
+        slotName = "武器",
+        names = { "精铁长剑", "符文战剑", "暗铁战斧", "秘法魔杖", "星穹圣刃" },
+        icons = {
+            [[common\icons\BTNCommonLongsword.blp]],
+            [[common\icons\BTNCommonLongsword.blp]],
+            [[common\icons\BTNCommonBattleAxe.blp]],
+            [[common\icons\BTNCommonArcaneStaff.blp]],
+            [[common\icons\BTNCommonLongsword.blp]],
+        },
+        model = [[common\models\CommonRuneSword.mdx]],
+    },
+    armor = {
+        slot = "armor",
+        slotName = "护甲",
+        names = { "铁卫头盔", "纹章钢盾", "圣钢胸甲", "曜石战甲", "星辉神铠" },
+        icons = {
+            [[common\icons\BTNCommonIronHelm.blp]],
+            [[common\icons\BTNCommonTowerShield.blp]],
+            [[common\icons\BTNCommonPlateArmor.blp]],
+            [[common\icons\BTNCommonPlateArmor.blp]],
+            [[common\icons\BTNCommonTowerShield.blp]],
+        },
+        model = [[common\models\CommonKiteShield.mdx]],
+    },
+    trinket = {
+        slot = "trinket",
+        slotName = "饰品",
+        names = { "红宝石戒指", "符文腰带", "烈阳护符", "星界秘戒", "碎渊护符" },
+        icons = {
+            [[common\icons\BTNCommonRubyRing.blp]],
+            [[common\icons\BTNCommonRuneBelt.blp]],
+            [[common\icons\BTNCommonSunAmulet.blp]],
+            [[common\icons\BTNCommonRubyRing.blp]],
+            [[common\icons\BTNCommonSunAmulet.blp]],
+        },
+        model = [[common\models\CommonLootChest.mdx]],
+    },
+    boots = {
+        slot = "boots",
+        slotName = "机动",
+        names = { "疾行皮靴", "暗影披风", "踏风战靴", "虚空斗篷", "流光神靴" },
+        icons = {
+            [[common\icons\BTNCommonLeatherBoots.blp]],
+            [[common\icons\BTNCommonShadowCloak.blp]],
+            [[common\icons\BTNCommonLeatherBoots.blp]],
+            [[common\icons\BTNCommonShadowCloak.blp]],
+            [[common\icons\BTNCommonLeatherBoots.blp]],
+        },
+        model = [[common\models\CommonLootBeam.mdx]],
+    },
+}
+
+local SYNERGY_ICONS = {
+    flame   = [[common\icons\BTNCommonSunAmulet.blp]],
+    thunder = [[common\icons\BTNCommonLongsword.blp]],
+    frost   = [[common\icons\BTNCommonTowerShield.blp]],
+    blood   = [[common\icons\BTNCommonBattleAxe.blp]],
+    arcane  = [[common\icons\BTNCommonArcaneStaff.blp]],
+}
+for i = 1, #Content.relics do
+    local r = Content.relics[i]
+    if not r.icon then
+        local tag = r.tags and r.tags[1] or "arcane"
+        r.icon = (r.rarity == 4 and r.tags and #r.tags > 1)
+            and [[common\icons\BTNCommonRubyRing.blp]]
+            or (SYNERGY_ICONS[tag] or [[common\icons\BTNCommonScrollTome.blp]])
+    end
+end
+for i = 1, #Content.blessings do
+    local b = Content.blessings[i]
+    if not b.icon then
+        b.icon = b.hero ~= nil
+            and [[common\icons\BTNCommonTreasureChest.blp]]
+            or [[common\icons\BTNCommonScrollTome.blp]]
+    end
+end
+
+return Content

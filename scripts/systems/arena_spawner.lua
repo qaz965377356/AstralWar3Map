@@ -1,0 +1,170 @@
+---[L2] 通用房间 / 区域刷怪与清场判定系统（肉鸽爬塔 / 生存刷怪共用）
+---自动将生成单位登记进 Entity.register(scope) 并监听死亡；
+---全部敌军清空时回调 onClear；支持切房时按 scope 清理非英雄单位与残留投射物。
+
+local Bridge = require "bridge.engine_bridge"
+local Entity = require "core.entity"
+local Projectile = require "core.projectile"
+
+---@class ArenaSpawner
+local Arena = {}
+
+local _rooms = {} -- [scope] = { units = unit[], cleared = false, onClear = fn }
+local _unitScope = {} -- [unit] = scope
+local _deathBound = false
+
+local function onUnitKilled(deadUnit)
+    if deadUnit == nil then
+        return
+    end
+    local scope = _unitScope[deadUnit]
+    if scope == nil then
+        return
+    end
+    _unitScope[deadUnit] = nil
+    local room = _rooms[scope]
+    if room == nil then
+        return
+    end
+    for i = #room.units, 1, -1 do
+        if room.units[i] == deadUnit then
+            table.remove(room.units, i)
+            break
+        end
+    end
+    if #room.units == 0 and not room.cleared then
+        room.cleared = true
+        if type(room.onClear) == "function" then
+            room.onClear(scope)
+        end
+    end
+end
+
+local function ensureDeathListener()
+    if _deathBound then
+        return
+    end
+    _deathBound = true
+    if Bridge.Event ~= nil and type(Bridge.Event.onUnitDeath) == "function" then
+        Bridge.Event.onUnitDeath(function(dead)
+            onUnitKilled(dead)
+        end)
+    end
+end
+
+function Arena.init()
+    ensureDeathListener()
+end
+
+---在指定房间/波次作用域内按配置刷出敌军
+---@param opts { scope:string|nil, owner:any|nil, waves:table[], onClear:fun(scope:string)|nil }
+---@return unit[] spawned
+function Arena.startRoom(opts)
+    opts = opts or {}
+    ensureDeathListener()
+    local scope = opts.scope or "room"
+    local owner = opts.owner or (type(Bridge.Player.get) == "function" and Bridge.Player.get(12) or nil)
+    local waves = opts.waves or {}
+
+    local prevRoom = _rooms[scope]
+    if prevRoom ~= nil and type(prevRoom.units) == "table" then
+        for i = 1, #prevRoom.units do
+            _unitScope[prevRoom.units[i]] = nil
+        end
+    end
+
+    local room = {
+        units = {},
+        cleared = false,
+        onClear = opts.onClear,
+    }
+    _rooms[scope] = room
+
+    local spawned = {}
+    for w = 1, #waves do
+        local entry = waves[w]
+        local count = math.max(0, math.floor(entry.count or 1))
+        local uOwner = entry.owner or owner
+        local cx = entry.x or 0
+        local cy = entry.y or 0
+        local spread = entry.spread or 0
+        local facing = entry.facing or 270
+        for i = 1, count do
+            local ang = count > 1 and ((i - 1) / count) * math.pi * 2 or 0
+            local ux = cx + (spread > 0 and math.cos(ang) * spread or 0)
+            local uy = cy + (spread > 0 and math.sin(ang) * spread or 0)
+            local u = Bridge.Unit.create(uOwner, entry.unitType, ux, uy, facing)
+            if u ~= nil and u ~= 0 then
+                -- 清除怪物自带的 War3 原生魔法免疫技能，避免法师英雄无法造成技能伤害
+                if type(Bridge.Unit.removeAbility) == "function" and Bridge.Util and type(Bridge.Util.s2id) == "function" then
+                    for _, immId in ipairs({ "ACmi", "Amim", "ACm2", "ACm3" }) do
+                        pcall(Bridge.Unit.removeAbility, u, Bridge.Util.s2id(immId))
+                    end
+                end
+                if entry.hp ~= nil and type(Bridge.Unit.setMaxHp) == "function" then
+                    Bridge.Unit.setMaxHp(u, entry.hp, true)
+                    if type(Bridge.Unit.setHp) == "function" then
+                        Bridge.Unit.setHp(u, entry.hp)
+                    end
+                end
+                if entry.dmg ~= nil and type(Bridge.Unit.setBaseDamage) == "function" then
+                    Bridge.Unit.setBaseDamage(u, entry.dmg)
+                end
+                if entry.armor ~= nil and type(Bridge.Unit.setArmor) == "function" then
+                    Bridge.Unit.setArmor(u, entry.armor)
+                end
+                Entity.register(u, {
+                    kind = entry.kind or "enemy",
+                    scope = scope,
+                    tags = entry.tags or { "enemy" },
+                })
+                _unitScope[u] = scope
+                room.units[#room.units + 1] = u
+                spawned[#spawned + 1] = u
+            end
+        end
+    end
+
+    if #room.units == 0 and not room.cleared then
+        room.cleared = true
+        if type(room.onClear) == "function" then
+            room.onClear(scope)
+        end
+    end
+
+    return spawned
+end
+
+---读取某作用域内当前存活的刷怪单位数
+---@param scope string
+---@return integer
+function Arena.aliveCount(scope)
+    local room = _rooms[scope]
+    return room ~= nil and #room.units or 0
+end
+
+---清理某作用域（删除未死亡敌军 + 清空残留弹道 + 保留英雄）
+---@param scope string
+---@param opts { destroy:boolean|nil }|nil
+---@return integer removedCount
+function Arena.cleanupRoom(scope, opts)
+    local room = _rooms[scope]
+    if room ~= nil then
+        for i = 1, #room.units do
+            _unitScope[room.units[i]] = nil
+        end
+        _rooms[scope] = nil
+    end
+    Projectile.clearScope(scope)
+    return Entity.clearScope(scope, {
+        keepTags = { hero = true },
+        removeUnits = not (opts and opts.destroy == false),
+    })
+end
+
+function Arena.reset()
+    _rooms = {}
+    _unitScope = {}
+end
+
+return Arena

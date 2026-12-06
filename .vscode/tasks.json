@@ -1,0 +1,129 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "运行",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\w3x2lni\\bin\\w3x2lni-lua.exe",
+            "args": [
+                ".\\tools\\运行.lua",
+                "${workspaceFolder}"
+            ],
+            "dependsOn": [
+                "关闭war3",
+                "打包Obj"
+            ]
+        },
+        {
+            "label": "运行(多人)",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\多人模式\\多人模式.exe",
+            "args": [],
+            "dependsOn": [
+                "关闭war3",
+                "打包Obj"
+            ]
+        },
+        {
+            "label": "打包Obj",
+            "type": "shell",
+            "command": "py",
+            "args": [
+                "-3",
+                "docs/py/build_map.py",
+                "--out",
+                "map.w3x"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "快速打包(跳过测试)",
+            "type": "shell",
+            "command": "py",
+            "args": [
+                "-3",
+                "docs/py/build_map.py",
+                "--out",
+                "map.w3x",
+                "--skip-check"
+            ]
+        },
+        {
+            "label": "运行门禁与数值校验",
+            "type": "shell",
+            "command": "py",
+            "args": [
+                "-3",
+                "docs/py/check_gameplay.py"
+            ]
+        },
+        {
+            "label": "重新烘焙地形",
+            "type": "shell",
+            "command": "py",
+            "args": [
+                "-3",
+                "docs/py/spire_terrain_baker.py",
+                "--bake",
+                "--preview",
+                "--verify-only"
+            ]
+        },
+        {
+            "label": "打开地图",
+            "type": "shell",
+            "command": "${workspaceFolder}\\map.w3x",
+            "args": [],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            }
+        },
+        {
+            "label": "打开物编",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\objectedit\\ObjectEditor.exe",
+            "args": [
+                "${workspaceFolder}\\物编.xlsx"
+            ]
+        },
+        {
+            "label": "更新物编",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\xlsx2slk.exe",
+            "args": [
+                "-x",
+                "${workspaceFolder}\\物编.xlsx",
+                "-o",
+                "${workspaceFolder}\\map\\map"
+            ]
+        },
+        {
+            "label": "配置",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\配置.exe"
+        },
+        {
+            "label": "加密",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\加密.exe",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": [
+                "打包Obj"
+            ]
+        },
+        {
+            "label": "关闭war3",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-Command",
+                "taskkill /F /IM war3.exe 2>$null; exit 0"
+            ]
+        }
+    ]
+}

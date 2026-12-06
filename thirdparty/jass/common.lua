@@ -1,0 +1,2883 @@
+---@meta
+
+---代码类型
+---@class code:function
+
+---句柄基础类型
+---@class handle
+
+---代理类型
+---@class agent
+
+---事件类型
+---@class event
+
+---玩家类型
+---@class player
+
+---控件基础类型
+---@class widget:handle
+
+---单位类型
+---@class unit:widget
+
+---可破坏物类型
+---@class destructable:widget
+
+---物品类型
+---@class item:widget
+
+---技能类型
+---@class ability
+
+---增益效果类型
+---@class buff
+
+---玩家组类型
+---@class force
+
+---单位组类型
+---@class group
+
+---触发器类型
+---@class trigger:handle
+
+---触发器条件类型
+---@class triggercondition
+
+---触发器动作类型
+---@class triggeraction
+
+---计时器类型
+---@class timer
+
+---位置类型
+---@class location
+
+---区域类型
+---@class region
+
+---矩形区域类型
+---@class rect
+
+---布尔表达式类型
+---@class boolexpr
+
+---声音类型
+---@class sound:handle
+
+---条件函数类型
+---@class conditionfunc : boolexpr
+
+---过滤函数类型
+---@class filterfunc:boolexpr
+
+---单位池类型
+---@class unitpool
+
+---物品池类型
+---@class itempool
+
+---种族类型
+---@class race
+
+---联盟类型
+---@class alliancetype
+
+---种族偏好类型
+---@class racepreference
+
+---游戏状态类型
+---@class gamestate
+
+---整数游戏状态类型
+---@class igamestate
+
+---浮点游戏状态类型
+---@class fgamestate:gamestate
+
+---玩家状态类型
+---@class playerstate
+
+---玩家得分类型
+---@class playerscore
+
+---玩家游戏结果类型
+---@class playergameresult
+
+---单位状态类型
+---@class unitstate
+
+---AI难度类型
+---@class aidifficulty
+
+---事件ID类型
+---@class eventid
+
+---游戏事件类型
+---@class gameevent
+
+---玩家事件类型
+---@class playerevent
+
+---玩家单位事件类型
+---@class playerunitevent
+
+---单位事件类型
+---@class unitevent
+
+---限制操作类型
+---@class limitop
+
+---控件事件类型
+---@class widgetevent
+
+---对话框事件类型
+---@class dialogevent
+
+---单位类型枚举
+---@class unittype : integer
+
+---游戏速度类型
+---@class gamespeed
+
+---游戏难度类型
+---@class gamedifficulty
+
+---游戏类型
+---@class gametype
+
+---地图标记类型
+---@class mapflag
+
+---地图可见性类型
+---@class mapvisibility
+
+---地图设置类型
+---@class mapsetting
+
+---地图密度类型
+---@class mapdensity
+
+---地图控制类型
+---@class mapcontrol
+
+---小地图图标类型
+---@class minimapicon
+
+---玩家槽位状态类型
+---@class playerslotstate
+
+---音量组类型
+---@class volumegroup
+
+---镜头字段类型
+---@class camerafield
+
+---镜头设置类型
+---@class camerasetup
+
+---玩家颜色类型
+---@class playercolor
+
+---放置类型
+---@class placement
+
+---起始位置优先级类型
+---@class startlocprio
+
+---稀有度控制类型
+---@class raritycontrol
+
+---混合模式类型
+---@class blendmode
+
+---纹理映射标志类型
+---@class texmapflags
+
+---特效类型
+---@class effect:widget
+
+---特效类型枚举
+---@class effecttype
+
+---天气效果类型
+---@class weathereffect
+
+---地形变形类型
+---@class terraindeformation
+
+---迷雾状态类型
+---@class fogstate
+
+---迷雾修改器类型
+---@class fogmodifier
+
+---对话框类型
+---@class dialog
+
+---按钮类型
+---@class button
+
+---任务类型
+---@class quest
+
+---任务项目类型
+---@class questitem
+
+---失败条件类型
+---@class defeatcondition
+
+---计时器对话框类型
+---@class timerdialog
+
+---排行榜类型
+---@class leaderboard
+
+---多面板类型
+---@class multiboard
+
+---多面板项类型
+---@class multiboarditem
+
+---可追踪对象类型
+---@class trackable
+
+---游戏缓存类型
+---@class gamecache
+
+---版本类型
+---@class version
+
+---物品类型枚举
+---@class itemtype
+
+---文本标签类型
+---@class texttag
+
+---攻击类型
+---@class attacktype:handle
+
+---伤害类型
+---@class damagetype:handle
+
+---武器类型
+---@class weapontype:handle
+
+---声音类型枚举
+---@class soundtype:handle
+
+---闪电效果类型
+---@class lightning
+
+---路径类型
+---@class pathingtype
+
+---鼠标按钮类型
+---@class mousebuttontype
+
+---动画类型
+---@class animtype
+
+---子动画类型
+---@class subanimtype
+
+---图像类型
+---@class image
+
+---贴花类型
+---@class ubersplat
+
+---哈希表类型
+---@class hashtable
+
+---框架句柄类型
+---@class framehandle : integer
+
+---原始框架类型
+---@class originframetype
+
+---框架点类型
+---@class framepointtype
+
+---文本对齐类型
+---@class textaligntype
+
+---框架事件类型
+---@class frameeventtype
+
+---系统按键类型
+---@class oskeytype
+
+---技能整数字段类型
+---@class abilityintegerfield
+
+---技能实数字段类型
+---@class abilityrealfield
+
+---技能布尔字段类型
+---@class abilitybooleanfield
+
+---技能字符串字段类型
+---@class abilitystringfield
+
+---技能等级整数字段类型
+---@class abilityintegerlevelfield
+
+---技能等级实数字段类型
+---@class abilityreallevelfield
+
+---技能等级布尔字段类型
+---@class abilitybooleanlevelfield
+
+---技能等级字符串字段类型
+---@class abilitystringlevelfield
+
+---技能等级数组整数字段类型
+---@class abilityintegerlevelarrayfield
+
+---技能等级数组实数字段类型
+---@class abilityreallevelarrayfield
+
+---技能等级数组布尔字段类型
+---@class abilitybooleanlevelarrayfield
+
+---技能等级数组字符串字段类型
+---@class abilitystringlevelarrayfield
+
+---单位整数字段类型
+---@class unitintegerfield
+
+---单位实数字段类型
+---@class unitrealfield
+
+---单位布尔字段类型
+---@class unitbooleanfield
+
+---单位字符串字段类型
+---@class unitstringfield
+
+---单位武器整数字段类型
+---@class unitweaponintegerfield
+
+---单位武器实数字段类型
+---@class unitweaponrealfield
+
+---单位武器布尔字段类型
+---@class unitweaponbooleanfield
+
+---单位武器字符串字段类型
+---@class unitweaponstringfield
+
+---物品整数字段类型
+---@class itemintegerfield
+
+---物品实数字段类型
+---@class itemrealfield
+
+---物品布尔字段类型
+---@class itembooleanfield
+
+---物品字符串字段类型
+---@class itemstringfield
+
+---移动类型
+---@class movetype
+
+---目标标志类型
+---@class targetflag
+
+---护甲类型
+---@class armortype
+
+---英雄属性类型
+---@class heroattribute
+
+---防御类型
+---@class defensetype
+
+---恢复类型
+---@class regentype
+
+---单位类别类型
+---@class unitcategory
+
+---路径标志类型
+---@class pathingflag
+
+---命令按钮效果类型
+---@class commandbuttoneffect
+
+---JASS原生函数库
+---提供魔兽争霸III所有原生JASS函数接口
+---@class JASS
+---假
+---@field FALSE	boolean	_false
+---
+---真
+---@field TRUE	boolean	_true
+---
+---JASS最大数组大小
+---@field JASS_MAX_ARRAY_SIZE	integer	_8192
+---
+---中立被动玩家
+---@field PLAYER_NEUTRAL_PASSIVE	integer	_GetPlayerNeutralPassive()
+---
+---中立敌对玩家
+---@field PLAYER_NEUTRAL_AGGRESSIVE	integer	_GetPlayerNeutralAggressive()
+---
+---玩家颜色-红色
+---@field PLAYER_COLOR_RED	playercolor	_ConvertPlayerColor(0)
+---
+---玩家颜色-蓝色
+---@field PLAYER_COLOR_BLUE	playercolor	_ConvertPlayerColor(1)
+---
+---玩家颜色-青色
+---@field PLAYER_COLOR_CYAN	playercolor	_ConvertPlayerColor(2)
+---
+---玩家颜色-紫色
+---@field PLAYER_COLOR_PURPLE	playercolor	_ConvertPlayerColor(3)
+---
+---玩家颜色-黄色
+---@field PLAYER_COLOR_YELLOW	playercolor	_ConvertPlayerColor(4)
+---
+---玩家颜色-橙色
+---@field PLAYER_COLOR_ORANGE	playercolor	_ConvertPlayerColor(5)
+---
+---玩家颜色-绿色
+---@field PLAYER_COLOR_GREEN	playercolor	_ConvertPlayerColor(6)
+---
+---玩家颜色-粉色
+---@field PLAYER_COLOR_PINK	playercolor	_ConvertPlayerColor(7)
+---
+---玩家颜色-浅灰色
+---@field PLAYER_COLOR_LIGHT_GRAY	playercolor	_ConvertPlayerColor(8)
+---
+---玩家颜色-浅蓝色
+---@field PLAYER_COLOR_LIGHT_BLUE	playercolor	_ConvertPlayerColor(9)
+---
+---玩家颜色-水绿色
+---@field PLAYER_COLOR_AQUA	playercolor	_ConvertPlayerColor(10)
+---
+---玩家颜色-棕色
+---@field PLAYER_COLOR_BROWN	playercolor	_ConvertPlayerColor(11)
+---
+---玩家颜色-栗色
+---@field PLAYER_COLOR_MAROON	playercolor	_ConvertPlayerColor(12)
+---
+---玩家颜色-海军蓝
+---@field PLAYER_COLOR_NAVY	playercolor	_ConvertPlayerColor(13)
+---
+---玩家颜色-绿松石色
+---@field PLAYER_COLOR_TURQUOISE	playercolor	_ConvertPlayerColor(14)
+---
+---玩家颜色-紫罗兰色
+---@field PLAYER_COLOR_VIOLET	playercolor	_ConvertPlayerColor(15)
+---
+---玩家颜色-小麦色
+---@field PLAYER_COLOR_WHEAT	playercolor	_ConvertPlayerColor(16)
+---
+---玩家颜色-桃色
+---@field PLAYER_COLOR_PEACH	playercolor	_ConvertPlayerColor(17)
+---
+---玩家颜色-薄荷色
+---@field PLAYER_COLOR_MINT	playercolor	_ConvertPlayerColor(18)
+---
+---玩家颜色-薰衣草色
+---@field PLAYER_COLOR_LAVENDER	playercolor	_ConvertPlayerColor(19)
+---
+---玩家颜色-煤黑色
+---@field PLAYER_COLOR_COAL	playercolor	_ConvertPlayerColor(20)
+---
+---玩家颜色-雪白色
+---@field PLAYER_COLOR_SNOW	playercolor	_ConvertPlayerColor(21)
+---
+---玩家颜色-翠绿色
+---@field PLAYER_COLOR_EMERALD	playercolor	_ConvertPlayerColor(22)
+---
+---玩家颜色-花生色
+---@field PLAYER_COLOR_PEANUT	playercolor	_ConvertPlayerColor(23)
+---
+---种族-人类
+---@field RACE_HUMAN	race	_ConvertRace(1)
+---
+---种族-兽人
+---@field RACE_ORC	race	_ConvertRace(2)
+---
+---种族-亡灵
+---@field RACE_UNDEAD	race	_ConvertRace(3)
+---
+---种族-暗夜精灵
+---@field RACE_NIGHTELF	race	_ConvertRace(4)
+---
+---种族-恶魔
+---@field RACE_DEMON	race	_ConvertRace(5)
+---
+---种族-其他
+---@field RACE_OTHER	race	_ConvertRace(7)
+---
+---玩家游戏结果-胜利
+---@field PLAYER_GAME_RESULT_VICTORY	playergameresult	_ConvertPlayerGameResult(0)
+---
+---玩家游戏结果-失败
+---@field PLAYER_GAME_RESULT_DEFEAT	playergameresult	_ConvertPlayerGameResult(1)
+---
+---玩家游戏结果-平局
+---@field PLAYER_GAME_RESULT_TIE	playergameresult	_ConvertPlayerGameResult(2)
+---
+---玩家游戏结果-中立
+---@field PLAYER_GAME_RESULT_NEUTRAL	playergameresult	_ConvertPlayerGameResult(3)
+---
+---联盟类型-被动
+---@field ALLIANCE_PASSIVE	alliancetype	_ConvertAllianceType(0)
+---
+---联盟类型-帮助请求
+---@field ALLIANCE_HELP_REQUEST	alliancetype	_ConvertAllianceType(1)
+---
+---联盟类型-帮助响应
+---@field ALLIANCE_HELP_RESPONSE	alliancetype	_ConvertAllianceType(2)
+---
+---联盟类型-共享经验
+---@field ALLIANCE_SHARED_XP	alliancetype	_ConvertAllianceType(3)
+---
+---联盟类型-共享技能
+---@field ALLIANCE_SHARED_SPELLS	alliancetype	_ConvertAllianceType(4)
+---
+---联盟类型-共享视野
+---@field ALLIANCE_SHARED_VISION	alliancetype	_ConvertAllianceType(5)
+---
+---联盟类型-共享控制
+---@field ALLIANCE_SHARED_CONTROL	alliancetype	_ConvertAllianceType(6)
+---
+---联盟类型-共享高级控制
+---@field ALLIANCE_SHARED_ADVANCED_CONTROL	alliancetype	_ConvertAllianceType(7)
+---
+---联盟类型-可救援
+---@field ALLIANCE_RESCUABLE	alliancetype	_ConvertAllianceType(8)
+---
+---联盟类型-强制共享视野
+---@field ALLIANCE_SHARED_VISION_FORCED	alliancetype	_ConvertAllianceType(9)
+---
+---游戏版本-混乱之治
+---@field VERSION_REIGN_OF_CHAOS	version	_ConvertVersion(0)
+---
+---游戏版本-冰封王座
+---@field VERSION_FROZEN_THRONE	version	_ConvertVersion(1)
+---
+---攻击类型-普通
+---@field ATTACK_TYPE_NORMAL	attacktype	_ConvertAttackType(0)
+---
+---攻击类型-近战
+---@field ATTACK_TYPE_MELEE	attacktype	_ConvertAttackType(1)
+---
+---攻击类型-穿刺
+---@field ATTACK_TYPE_PIERCE	attacktype	_ConvertAttackType(2)
+---
+---攻击类型-攻城
+---@field ATTACK_TYPE_SIEGE	attacktype	_ConvertAttackType(3)
+---
+---攻击类型-魔法
+---@field ATTACK_TYPE_MAGIC	attacktype	_ConvertAttackType(4)
+---
+---攻击类型-混乱
+---@field ATTACK_TYPE_CHAOS	attacktype	_ConvertAttackType(5)
+---
+---攻击类型-英雄
+---@field ATTACK_TYPE_HERO	attacktype	_ConvertAttackType(6)
+---
+---伤害类型-未知
+---@field DAMAGE_TYPE_UNKNOWN	damagetype	_ConvertDamageType(0)
+---
+---伤害类型-普通
+---@field DAMAGE_TYPE_NORMAL	damagetype	_ConvertDamageType(4)
+---
+---伤害类型-增强
+---@field DAMAGE_TYPE_ENHANCED	damagetype	_ConvertDamageType(5)
+---
+---伤害类型-火焰
+---@field DAMAGE_TYPE_FIRE	damagetype	_ConvertDamageType(8)
+---
+---伤害类型-冰霜
+---@field DAMAGE_TYPE_COLD	damagetype	_ConvertDamageType(9)
+---
+---伤害类型-闪电
+---@field DAMAGE_TYPE_LIGHTNING	damagetype	_ConvertDamageType(10)
+---
+---伤害类型-毒素
+---@field DAMAGE_TYPE_POISON	damagetype	_ConvertDamageType(11)
+---
+---伤害类型-疾病
+---@field DAMAGE_TYPE_DISEASE	damagetype	_ConvertDamageType(12)
+---
+---伤害类型-神圣
+---@field DAMAGE_TYPE_DIVINE	damagetype	_ConvertDamageType(13)
+---
+---伤害类型-魔法
+---@field DAMAGE_TYPE_MAGIC	damagetype	_ConvertDamageType(14)
+---
+---伤害类型-声波
+---@field DAMAGE_TYPE_SONIC	damagetype	_ConvertDamageType(15)
+---
+---伤害类型-酸性
+---@field DAMAGE_TYPE_ACID	damagetype	_ConvertDamageType(16)
+---
+---伤害类型-力量
+---@field DAMAGE_TYPE_FORCE	damagetype	_ConvertDamageType(17)
+---
+---伤害类型-死亡
+---@field DAMAGE_TYPE_DEATH	damagetype	_ConvertDamageType(18)
+---
+---伤害类型-精神
+---@field DAMAGE_TYPE_MIND	damagetype	_ConvertDamageType(19)
+---
+---伤害类型-植物
+---@field DAMAGE_TYPE_PLANT	damagetype	_ConvertDamageType(20)
+---
+---伤害类型-防御
+---@field DAMAGE_TYPE_DEFENSIVE	damagetype	_ConvertDamageType(21)
+---
+---伤害类型-破坏
+---@field DAMAGE_TYPE_DEMOLITION	damagetype	_ConvertDamageType(22)
+---
+---伤害类型-慢性毒素
+---@field DAMAGE_TYPE_SLOW_POISON	damagetype	_ConvertDamageType(23)
+---
+---伤害类型-灵魂链接
+---@field DAMAGE_TYPE_SPIRIT_LINK	damagetype	_ConvertDamageType(24)
+---
+---伤害类型-暗影突袭
+---@field DAMAGE_TYPE_SHADOW_STRIKE	damagetype	_ConvertDamageType(25)
+---
+---伤害类型-通用
+---@field DAMAGE_TYPE_UNIVERSAL	damagetype	_ConvertDamageType(26)
+---
+---武器类型-未知
+---@field WEAPON_TYPE_WHOKNOWS	weapontype	_ConvertWeaponType(0)
+---
+---武器类型-金属轻砍
+---@field WEAPON_TYPE_METAL_LIGHT_CHOP	weapontype	_ConvertWeaponType(1)
+---武器类型-爪子重切
+---@field WEAPON_TYPE_CLAW_HEAVY_SLICE	weapontype	_ConvertWeaponType(21)
+---
+---武器类型-斧头中砍
+---@field WEAPON_TYPE_AXE_MEDIUM_CHOP	weapontype	_ConvertWeaponType(22)
+---
+---武器类型-岩石重击
+---@field WEAPON_TYPE_ROCK_HEAVY_BASH	weapontype	_ConvertWeaponType(23)
+---
+---路径类型-任意
+---@field PATHING_TYPE_ANY	pathingtype	_ConvertPathingType(0)
+---
+---路径类型-可通行
+---@field PATHING_TYPE_WALKABILITY	pathingtype	_ConvertPathingType(1)
+---
+---路径类型-可飞行
+---@field PATHING_TYPE_FLYABILITY	pathingtype	_ConvertPathingType(2)
+---
+---路径类型-可建造
+---@field PATHING_TYPE_BUILDABILITY	pathingtype	_ConvertPathingType(3)
+---
+---路径类型-矿工采集路径
+---@field PATHING_TYPE_PEONHARVESTPATHING	pathingtype	_ConvertPathingType(4)
+---
+---路径类型-荒地路径
+---@field PATHING_TYPE_BLIGHTPATHING	pathingtype	_ConvertPathingType(5)
+---
+---路径类型-漂浮能力
+---@field PATHING_TYPE_FLOATABILITY	pathingtype	_ConvertPathingType(6)
+---
+---路径类型-两栖路径
+---@field PATHING_TYPE_AMPHIBIOUSPATHING	pathingtype	_ConvertPathingType(7)
+---
+---种族偏好-人类
+---@field RACE_PREF_HUMAN	racepreference	_ConvertRacePref(1)
+---
+---种族偏好-兽人
+---@field RACE_PREF_ORC	racepreference	_ConvertRacePref(2)
+---
+---种族偏好-暗夜精灵
+---@field RACE_PREF_NIGHTELF	racepreference	_ConvertRacePref(4)
+---
+---种族偏好-亡灵
+---@field RACE_PREF_UNDEAD	racepreference	_ConvertRacePref(8)
+---
+---种族偏好-恶魔
+---@field RACE_PREF_DEMON	racepreference	_ConvertRacePref(16)
+---
+---种族偏好-随机
+---@field RACE_PREF_RANDOM	racepreference	_ConvertRacePref(32)
+---
+---种族偏好-用户可选
+---@field RACE_PREF_USER_SELECTABLE	racepreference	_ConvertRacePref(64)
+---
+---地图控制-玩家
+---@field MAP_CONTROL_USER	mapcontrol	_ConvertMapControl(0)
+---
+---地图控制-电脑
+---@field MAP_CONTROL_COMPUTER	mapcontrol	_ConvertMapControl(1)
+---
+---地图控制-可救援
+---@field MAP_CONTROL_RESCUABLE	mapcontrol	_ConvertMapControl(2)
+---
+---地图控制-中立
+---@field MAP_CONTROL_NEUTRAL	mapcontrol	_ConvertMapControl(3)
+---
+---地图控制-野怪
+---@field MAP_CONTROL_CREEP	mapcontrol	_ConvertMapControl(4)
+---
+---地图控制-无
+---@field MAP_CONTROL_NONE	mapcontrol	_ConvertMapControl(5)
+---
+---游戏类型-混战
+---@field GAME_TYPE_MELEE	gametype	_ConvertGameType(1)
+---
+---游戏类型-自由对战
+---@field GAME_TYPE_FFA	gametype	_ConvertGameType(2)
+---
+---游戏类型-使用地图设置
+---@field GAME_TYPE_USE_MAP_SETTINGS	gametype	_ConvertGameType(4)
+---
+---游戏类型-暴雪
+---@field GAME_TYPE_BLIZ	gametype	_ConvertGameType(8)
+---
+---游戏类型-一对一
+---@field GAME_TYPE_ONE_ON_ONE	gametype	_ConvertGameType(16)
+---
+---游戏类型-两队对战
+---@field GAME_TYPE_TWO_TEAM_PLAY	gametype	_ConvertGameType(32)
+---
+---游戏类型-三队对战
+---@field GAME_TYPE_THREE_TEAM_PLAY	gametype	_ConvertGameType(64)
+---
+---游戏类型-四队对战
+---@field GAME_TYPE_FOUR_TEAM_PLAY	gametype	_ConvertGameType(128)
+---
+---地图标记-隐藏地形
+---@field MAP_FOG_HIDE_TERRAIN	mapflag	_ConvertMapFlag(1)
+---
+---地图标记-地图已探索
+---@field MAP_FOG_MAP_EXPLORED	mapflag	_ConvertMapFlag(2)
+---
+---地图标记-始终可见
+---@field MAP_FOG_ALWAYS_VISIBLE	mapflag	_ConvertMapFlag(4)
+---
+---地图标记-使用让步
+---@field MAP_USE_HANDICAPS	mapflag	_ConvertMapFlag(8)
+---
+---地图标记-观察者
+---@field MAP_OBSERVERS	mapflag	_ConvertMapFlag(16)
+---
+---地图标记-死亡观察者
+---@field MAP_OBSERVERS_ON_DEATH	mapflag	_ConvertMapFlag(32)
+---
+---地图标记-固定颜色
+---@field MAP_FIXED_COLORS	mapflag	_ConvertMapFlag(128)
+---
+---地图标记-锁定资源交易
+---@field MAP_LOCK_RESOURCE_TRADING	mapflag	_ConvertMapFlag(256)
+---
+---地图标记-仅盟友资源交易
+---@field MAP_RESOURCE_TRADING_ALLIES_ONLY	mapflag	_ConvertMapFlag(512)
+---
+---地图标记-锁定联盟变更
+---@field MAP_LOCK_ALLIANCE_CHANGES	mapflag	_ConvertMapFlag(1024)
+---
+---地图标记-隐藏联盟变更
+---@field MAP_ALLIANCE_CHANGES_HIDDEN	mapflag	_ConvertMapFlag(2048)
+---
+---地图标记-作弊
+---@field MAP_CHEATS	mapflag	_ConvertMapFlag(4096)
+---
+---地图标记-隐藏作弊
+---@field MAP_CHEATS_HIDDEN	mapflag	_ConvertMapFlag(8192)
+---
+---地图标记-锁定速度
+---@field MAP_LOCK_SPEED	mapflag	_ConvertMapFlag(8192*2)
+---
+---地图标记-锁定随机种子
+---@field MAP_LOCK_RANDOM_SEED	mapflag	_ConvertMapFlag(8192*4)
+---
+---地图标记-共享高级控制
+---@field MAP_SHARED_ADVANCED_CONTROL	mapflag	_ConvertMapFlag(8192*8)
+---
+---地图标记-随机英雄
+---@field MAP_RANDOM_HERO	mapflag	_ConvertMapFlag(8192*16)
+---
+---地图标记-随机种族
+---@field MAP_RANDOM_RACES	mapflag	_ConvertMapFlag(8192*32)
+---
+---地图标记-重新加载
+---@field MAP_RELOADED	mapflag	_ConvertMapFlag(8192*64)
+---
+---放置类型-随机
+---@field MAP_PLACEMENT_RANDOM	placement	_ConvertPlacement(0)
+---
+---放置类型-固定
+---@field MAP_PLACEMENT_FIXED	placement	_ConvertPlacement(1)
+---
+---放置类型-使用地图设置
+---@field MAP_PLACEMENT_USE_MAP_SETTINGS	placement	_ConvertPlacement(2)
+---
+---放置类型-队伍在一起
+---@field MAP_PLACEMENT_TEAMS_TOGETHER	placement	_ConvertPlacement(3)
+---
+---起始位置优先级-低
+---@field MAP_LOC_PRIO_LOW	startlocprio	_ConvertStartLocPrio(0)
+---
+---起始位置优先级-高
+---@field MAP_LOC_PRIO_HIGH	startlocprio	_ConvertStartLocPrio(1)
+---
+---起始位置优先级-无
+---@field MAP_LOC_PRIO_NOT	startlocprio	_ConvertStartLocPrio(2)
+---
+---地图密度-无
+---@field MAP_DENSITY_NONE	mapdensity	_ConvertMapDensity(0)
+---
+---地图密度-轻
+---@field MAP_DENSITY_LIGHT	mapdensity	_ConvertMapDensity(1)
+---
+---地图密度-中
+---@field MAP_DENSITY_MEDIUM	mapdensity	_ConvertMapDensity(2)
+---
+---地图密度-重
+---@field MAP_DENSITY_HEAVY	mapdensity	_ConvertMapDensity(3)
+---
+---地图难度-简单
+---@field MAP_DIFFICULTY_EASY	gamedifficulty	_ConvertGameDifficulty(0)
+---
+---地图难度-普通
+---@field MAP_DIFFICULTY_NORMAL	gamedifficulty	_ConvertGameDifficulty(1)
+---
+---地图难度-困难
+---@field MAP_DIFFICULTY_HARD	gamedifficulty	_ConvertGameDifficulty(2)
+---
+---地图难度-疯狂
+---@field MAP_DIFFICULTY_INSANE	gamedifficulty	_ConvertGameDifficulty(3)
+---
+---地图速度-最慢
+---@field MAP_SPEED_SLOWEST	gamespeed	_ConvertGameSpeed(0)
+---
+---地图速度-慢
+---@field MAP_SPEED_SLOW	gamespeed	_ConvertGameSpeed(1)
+---
+---地图速度-正常
+---@field MAP_SPEED_NORMAL	gamespeed	_ConvertGameSpeed(2)
+---
+---地图速度-快
+---@field MAP_SPEED_FAST	gamespeed	_ConvertGameSpeed(3)
+---
+---地图速度-最快
+---@field MAP_SPEED_FASTEST	gamespeed	_ConvertGameSpeed(4)
+---
+---玩家槽位状态-空
+---@field PLAYER_SLOT_STATE_EMPTY	playerslotstate	_ConvertPlayerSlotState(0)
+---
+---玩家槽位状态-游戏中
+---@field PLAYER_SLOT_STATE_PLAYING	playerslotstate	_ConvertPlayerSlotState(1)
+---
+---玩家槽位状态-已离开
+---@field PLAYER_SLOT_STATE_LEFT	playerslotstate	_ConvertPlayerSlotState(2)
+---
+---音量组-单位移动
+---@field SOUND_VOLUMEGROUP_UNITMOVEMENT	volumegroup	_ConvertVolumeGroup(0)
+---
+---音量组-单位音效
+---@field SOUND_VOLUMEGROUP_UNITSOUNDS	volumegroup	_ConvertVolumeGroup(1)
+---
+---音量组-战斗
+---@field SOUND_VOLUMEGROUP_COMBAT	volumegroup	_ConvertVolumeGroup(2)
+---
+---音量组-技能
+---@field SOUND_VOLUMEGROUP_SPELLS	volumegroup	_ConvertVolumeGroup(3)
+---
+---音量组-界面
+---@field SOUND_VOLUMEGROUP_UI	volumegroup	_ConvertVolumeGroup(4)
+---
+---音量组-音乐
+---@field SOUND_VOLUMEGROUP_MUSIC	volumegroup	_ConvertVolumeGroup(5)
+---
+---音量组-环境音效
+---@field SOUND_VOLUMEGROUP_AMBIENTSOUNDS	volumegroup	_ConvertVolumeGroup(6)
+---
+---音量组-火焰
+---@field SOUND_VOLUMEGROUP_FIRE	volumegroup	_ConvertVolumeGroup(7)
+---
+---游戏状态-神干预
+---@field GAME_STATE_DIVINE_INTERVENTION	igamestate	_ConvertIGameState(0)
+---
+---游戏状态-已断开
+---@field GAME_STATE_DISCONNECTED	igamestate	_ConvertIGameState(1)
+---
+---游戏状态-时间
+---@field GAME_STATE_TIME_OF_DAY	fgamestate	_ConvertFGameState(2)
+---
+---玩家状态-游戏结果
+---@field PLAYER_STATE_GAME_RESULT	playerstate	_ConvertPlayerState(0)
+---
+---玩家状态-当前资源等级
+---@field PLAYER_STATE_RESOURCE_GOLD	playerstate	_ConvertPlayerState(1)
+---
+---玩家状态-木材资源
+---@field PLAYER_STATE_RESOURCE_LUMBER	playerstate	_ConvertPlayerState(2)
+---
+---玩家状态-英雄令牌资源
+---@field PLAYER_STATE_RESOURCE_HERO_TOKENS	playerstate	_ConvertPlayerState(3)
+---
+---玩家状态-食物上限
+---@field PLAYER_STATE_RESOURCE_FOOD_CAP	playerstate	_ConvertPlayerState(4)
+---
+---玩家状态-已用食物
+---@field PLAYER_STATE_RESOURCE_FOOD_USED	playerstate	_ConvertPlayerState(5)
+---
+---玩家状态-食物上限上限
+---@field PLAYER_STATE_FOOD_CAP_CEILING	playerstate	_ConvertPlayerState(6)
+---
+---玩家状态-给予赏金
+---@field PLAYER_STATE_GIVES_BOUNTY	playerstate	_ConvertPlayerState(7)
+---
+---玩家状态-联盟胜利
+---@field PLAYER_STATE_ALLIED_VICTORY	playerstate	_ConvertPlayerState(8)
+---
+---玩家状态-已放置
+---@field PLAYER_STATE_PLACED	playerstate	_ConvertPlayerState(9)
+---
+---玩家状态-死亡观察者
+---@field PLAYER_STATE_OBSERVER_ON_DEATH	playerstate	_ConvertPlayerState(10)
+---
+---玩家状态-观察者
+---@field PLAYER_STATE_OBSERVER	playerstate	_ConvertPlayerState(11)
+---
+---玩家状态-不可跟随
+---@field PLAYER_STATE_UNFOLLOWABLE	playerstate	_ConvertPlayerState(12)
+---
+---玩家状态-金币税率
+---@field PLAYER_STATE_GOLD_UPKEEP_RATE	playerstate	_ConvertPlayerState(13)
+---
+---玩家状态-木材税率
+---@field PLAYER_STATE_LUMBER_UPKEEP_RATE	playerstate	_ConvertPlayerState(14)
+---
+---玩家状态-已收集金币
+---@field PLAYER_STATE_GOLD_GATHERED	playerstate	_ConvertPlayerState(15)
+---
+---玩家状态-已收集木材
+---@field PLAYER_STATE_LUMBER_GATHERED	playerstate	_ConvertPlayerState(16)
+---
+---玩家状态-野怪不睡眠
+---@field PLAYER_STATE_NO_CREEP_SLEEP	playerstate	_ConvertPlayerState(25)
+---
+---单位状态-生命值
+---@field UNIT_STATE_LIFE	unitstate	_ConvertUnitState(0)
+---
+---单位状态-最大生命值
+---@field UNIT_STATE_MAX_LIFE	unitstate	_ConvertUnitState(1)
+---
+---单位状态-魔法值
+---@field UNIT_STATE_MANA	unitstate	_ConvertUnitState(2)
+---
+---单位状态-最大魔法值
+---@field UNIT_STATE_MAX_MANA	unitstate	_ConvertUnitState(3)
+---
+---AI难度-新手
+---@field AI_DIFFICULTY_NEWBIE	aidifficulty	_ConvertAIDifficulty(0)
+---
+---AI难度-普通
+---@field AI_DIFFICULTY_NORMAL	aidifficulty	_ConvertAIDifficulty(1)
+---
+---AI难度-疯狂
+---@field AI_DIFFICULTY_INSANE	aidifficulty	_ConvertAIDifficulty(2)
+---
+---玩家得分-训练单位数
+---@field PLAYER_SCORE_UNITS_TRAINED	playerscore	_ConvertPlayerScore(0)
+---
+---玩家得分-击杀单位数
+---@field PLAYER_SCORE_UNITS_KILLED	playerscore	_ConvertPlayerScore(1)
+---
+---玩家得分-建造建筑数
+---@field PLAYER_SCORE_STRUCT_BUILT	playerscore	_ConvertPlayerScore(2)
+---
+---玩家得分-摧毁建筑数
+---@field PLAYER_SCORE_STRUCT_RAZED	playerscore	_ConvertPlayerScore(3)
+---
+---玩家得分-科技百分比
+---@field PLAYER_SCORE_TECH_PERCENT	playerscore	_ConvertPlayerScore(4)
+---
+---玩家得分-最大食物产量
+---@field PLAYER_SCORE_FOOD_MAXPROD	playerscore	_ConvertPlayerScore(5)
+---
+---玩家得分-最大食物使用
+---@field PLAYER_SCORE_FOOD_MAXUSED	playerscore	_ConvertPlayerScore(6)
+---
+---玩家得分-击杀英雄数
+---@field PLAYER_SCORE_HEROES_KILLED	playerscore	_ConvertPlayerScore(7)
+---
+---玩家得分-获得物品数
+---@field PLAYER_SCORE_ITEMS_GAINED	playerscore	_ConvertPlayerScore(8)
+---
+---玩家得分-雇佣佣兵数
+---@field PLAYER_SCORE_MERCS_HIRED	playerscore	_ConvertPlayerScore(9)
+---
+---玩家得分-黄金采集总量
+---@field PLAYER_SCORE_GOLD_MINED_TOTAL	playerscore	_ConvertPlayerScore(10)
+---
+---玩家得分-维护费黄金采集
+---@field PLAYER_SCORE_GOLD_MINED_UPKEEP	playerscore	_ConvertPlayerScore(11)
+---
+---玩家得分-维护费黄金损失
+---@field PLAYER_SCORE_GOLD_LOST_UPKEEP	playerscore	_ConvertPlayerScore(12)
+---
+---玩家得分-税收黄金损失
+---@field PLAYER_SCORE_GOLD_LOST_TAX	playerscore	_ConvertPlayerScore(13)
+---
+---玩家得分-给予黄金
+---@field PLAYER_SCORE_GOLD_GIVEN	playerscore	_ConvertPlayerScore(14)
+---
+---玩家得分-接收黄金
+---@field PLAYER_SCORE_GOLD_RECEIVED	playerscore	_ConvertPlayerScore(15)
+---
+---玩家得分-木材总量
+---@field PLAYER_SCORE_LUMBER_TOTAL	playerscore	_ConvertPlayerScore(16)
+---
+---玩家得分-维护费木材损失
+---@field PLAYER_SCORE_LUMBER_LOST_UPKEEP	playerscore	_ConvertPlayerScore(17)
+---
+---玩家得分-税收木材损失
+---@field PLAYER_SCORE_LUMBER_LOST_TAX	playerscore	_ConvertPlayerScore(18)
+---
+---玩家得分-给予木材
+---@field PLAYER_SCORE_LUMBER_GIVEN	playerscore	_ConvertPlayerScore(19)
+---
+---玩家得分-接收木材
+---@field PLAYER_SCORE_LUMBER_RECEIVED	playerscore	_ConvertPlayerScore(20)
+---
+---玩家得分-单位总数
+---@field PLAYER_SCORE_UNIT_TOTAL	playerscore	_ConvertPlayerScore(21)
+---
+---玩家得分-英雄总数
+---@field PLAYER_SCORE_HERO_TOTAL	playerscore	_ConvertPlayerScore(22)
+---
+---玩家得分-资源总量
+---@field PLAYER_SCORE_RESOURCE_TOTAL	playerscore	_ConvertPlayerScore(23)
+---
+---玩家得分-总分
+---@field PLAYER_SCORE_TOTAL	playerscore	_ConvertPlayerScore(24)
+---
+---游戏事件-胜利
+---@field EVENT_GAME_VICTORY	gameevent	_ConvertGameEvent(0)
+---
+---游戏事件-关卡结束
+---@field EVENT_GAME_END_LEVEL	gameevent	_ConvertGameEvent(1)
+---
+---游戏事件-变量限制
+---@field EVENT_GAME_VARIABLE_LIMIT	gameevent	_ConvertGameEvent(2)
+---
+---游戏事件-状态限制
+---@field EVENT_GAME_STATE_LIMIT	gameevent	_ConvertGameEvent(3)
+---
+---游戏事件-计时器过期
+---@field EVENT_GAME_TIMER_EXPIRED	gameevent	_ConvertGameEvent(4)
+---
+---游戏事件-进入区域
+---@field EVENT_GAME_ENTER_REGION	gameevent	_ConvertGameEvent(5)
+---
+---游戏事件-离开区域
+---@field EVENT_GAME_LEAVE_REGION	gameevent	_ConvertGameEvent(6)
+---
+---游戏事件-可追踪对象被点击
+---@field EVENT_GAME_TRACKABLE_HIT	gameevent	_ConvertGameEvent(7)
+---
+---游戏事件-可追踪对象被追踪
+---@field EVENT_GAME_TRACKABLE_TRACK	gameevent	_ConvertGameEvent(8)
+---
+---游戏事件-显示技能
+---@field EVENT_GAME_SHOW_SKILL	gameevent	_ConvertGameEvent(9)
+---
+---游戏事件-建造子菜单
+---@field EVENT_GAME_BUILD_SUBMENU	gameevent	_ConvertGameEvent(10)
+---
+---玩家事件-状态限制
+---@field EVENT_PLAYER_STATE_LIMIT	playerevent	_ConvertPlayerEvent(11)
+---
+---玩家事件-联盟改变
+---@field EVENT_PLAYER_ALLIANCE_CHANGED	playerevent	_ConvertPlayerEvent(12)
+---
+---玩家事件-失败
+---@field EVENT_PLAYER_DEFEAT	playerevent	_ConvertPlayerEvent(13)
+---
+---玩家事件-胜利
+---@field EVENT_PLAYER_VICTORY	playerevent	_ConvertPlayerEvent(14)
+---
+---玩家事件-离开
+---@field EVENT_PLAYER_LEAVE	playerevent	_ConvertPlayerEvent(15)
+---
+---玩家事件-聊天
+---@field EVENT_PLAYER_CHAT	playerevent	_ConvertPlayerEvent(16)
+---
+---玩家事件-结束电影
+---@field EVENT_PLAYER_END_CINEMATIC	playerevent	_ConvertPlayerEvent(17)
+---
+---玩家单位事件-被攻击
+---@field EVENT_PLAYER_UNIT_ATTACKED	playerunitevent	_ConvertPlayerUnitEvent(18)
+---
+---玩家单位事件-被救援
+---@field EVENT_PLAYER_UNIT_RESCUED	playerunitevent	_ConvertPlayerUnitEvent(19)
+---
+---玩家单位事件-死亡
+---@field EVENT_PLAYER_UNIT_DEATH	playerunitevent	_ConvertPlayerUnitEvent(20)
+---
+---玩家单位事件-开始腐烂
+---@field EVENT_PLAYER_UNIT_DECAY	playerunitevent	_ConvertPlayerUnitEvent(21)
+---
+---玩家单位事件-被发现
+---@field EVENT_PLAYER_UNIT_DETECTED	playerunitevent	_ConvertPlayerUnitEvent(22)
+---
+---玩家单位事件-隐藏
+---@field EVENT_PLAYER_UNIT_HIDDEN	playerunitevent	_ConvertPlayerUnitEvent(23)
+---
+---玩家单位事件-被选中
+---@field EVENT_PLAYER_UNIT_SELECTED	playerunitevent	_ConvertPlayerUnitEvent(24)
+---
+---玩家单位事件-取消选中
+---@field EVENT_PLAYER_UNIT_DESELECTED	playerunitevent	_ConvertPlayerUnitEvent(25)
+---
+---玩家单位事件-开始建造
+---@field EVENT_PLAYER_UNIT_CONSTRUCT_START	playerunitevent	_ConvertPlayerUnitEvent(26)
+---
+---玩家单位事件-取消建造
+---@field EVENT_PLAYER_UNIT_CONSTRUCT_CANCEL	playerunitevent	_ConvertPlayerUnitEvent(27)
+---
+---玩家单位事件-完成建造
+---@field EVENT_PLAYER_UNIT_CONSTRUCT_FINISH	playerunitevent	_ConvertPlayerUnitEvent(28)
+---
+---玩家单位事件-开始升级
+---@field EVENT_PLAYER_UNIT_UPGRADE_START	playerunitevent	_ConvertPlayerUnitEvent(29)
+---
+---玩家单位事件-取消升级
+---@field EVENT_PLAYER_UNIT_UPGRADE_CANCEL	playerunitevent	_ConvertPlayerUnitEvent(30)
+---
+---玩家单位事件-完成升级
+---@field EVENT_PLAYER_UNIT_UPGRADE_FINISH	playerunitevent	_ConvertPlayerUnitEvent(31)
+---
+---玩家单位事件-开始训练
+---@field EVENT_PLAYER_UNIT_TRAIN_START	playerunitevent	_ConvertPlayerUnitEvent(32)
+---
+---玩家单位事件-取消训练
+---@field EVENT_PLAYER_UNIT_TRAIN_CANCEL	playerunitevent	_ConvertPlayerUnitEvent(33)
+---
+---玩家单位事件-完成训练
+---@field EVENT_PLAYER_UNIT_TRAIN_FINISH	playerunitevent	_ConvertPlayerUnitEvent(34)
+---
+---玩家单位事件-开始研究
+---@field EVENT_PLAYER_UNIT_RESEARCH_START	playerunitevent	_ConvertPlayerUnitEvent(35)
+---
+---玩家单位事件-取消研究
+---@field EVENT_PLAYER_UNIT_RESEARCH_CANCEL	playerunitevent	_ConvertPlayerUnitEvent(36)
+---
+---玩家单位事件-完成研究
+---@field EVENT_PLAYER_UNIT_RESEARCH_FINISH	playerunitevent	_ConvertPlayerUnitEvent(37)
+---
+---玩家单位事件-发布命令
+---@field EVENT_PLAYER_UNIT_ISSUED_ORDER	playerunitevent	_ConvertPlayerUnitEvent(38)
+---
+---玩家单位事件-发布点命令
+---@field EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER	playerunitevent	_ConvertPlayerUnitEvent(39)
+---
+---玩家单位事件-发布目标命令
+---@field EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER	playerunitevent	_ConvertPlayerUnitEvent(40)
+---
+---玩家单位事件-发布单位命令
+---@field EVENT_PLAYER_UNIT_ISSUED_UNIT_ORDER	playerunitevent	_ConvertPlayerUnitEvent(40)
+---
+---玩家英雄事件-升级
+---@field EVENT_PLAYER_HERO_LEVEL	playerunitevent	_ConvertPlayerUnitEvent(41)
+---
+---玩家英雄事件-学习技能
+---@field EVENT_PLAYER_HERO_SKILL	playerunitevent	_ConvertPlayerUnitEvent(42)
+---
+---玩家英雄事件-可复活
+---@field EVENT_PLAYER_HERO_REVIVABLE	playerunitevent	_ConvertPlayerUnitEvent(43)
+---
+---玩家英雄事件-开始复活
+---@field EVENT_PLAYER_HERO_REVIVE_START	playerunitevent	_ConvertPlayerUnitEvent(44)
+---
+---玩家英雄事件-取消复活
+---@field EVENT_PLAYER_HERO_REVIVE_CANCEL	playerunitevent	_ConvertPlayerUnitEvent(45)
+---
+---玩家英雄事件-完成复活
+---@field EVENT_PLAYER_HERO_REVIVE_FINISH	playerunitevent	_ConvertPlayerUnitEvent(46)
+---
+---玩家单位事件-召唤
+---@field EVENT_PLAYER_UNIT_SUMMON	playerunitevent	_ConvertPlayerUnitEvent(47)
+---
+---玩家单位事件-丢弃物品
+---@field EVENT_PLAYER_UNIT_DROP_ITEM	playerunitevent	_ConvertPlayerUnitEvent(48)
+---
+---玩家单位事件-拾取物品
+---@field EVENT_PLAYER_UNIT_PICKUP_ITEM	playerunitevent	_ConvertPlayerUnitEvent(49)
+---
+---玩家单位事件-使用物品
+---@field EVENT_PLAYER_UNIT_USE_ITEM	playerunitevent	_ConvertPlayerUnitEvent(50)
+---
+---玩家单位事件-装载
+---@field EVENT_PLAYER_UNIT_LOADED	playerunitevent	_ConvertPlayerUnitEvent(51)
+---
+---玩家单位事件-受到伤害
+---@field EVENT_PLAYER_UNIT_DAMAGED	playerunitevent	_ConvertPlayerUnitEvent(308)
+---
+---玩家单位事件-正在造成伤害
+---@field EVENT_PLAYER_UNIT_DAMAGING	playerunitevent	_ConvertPlayerUnitEvent(315)
+---
+---单位事件-受到伤害
+---@field EVENT_UNIT_DAMAGED	unitevent	_ConvertUnitEvent(52)
+---
+---单位事件-正在造成伤害
+---@field EVENT_UNIT_DAMAGING	unitevent	_ConvertUnitEvent(314)
+---
+---单位事件-死亡
+---@field EVENT_UNIT_DEATH	unitevent	_ConvertUnitEvent(53)
+---
+---单位事件-腐烂
+---@field EVENT_UNIT_DECAY	unitevent	_ConvertUnitEvent(54)
+---
+---单位事件-被发现
+---@field EVENT_UNIT_DETECTED	unitevent	_ConvertUnitEvent(55)
+---
+---单位事件-隐藏
+---@field EVENT_UNIT_HIDDEN	unitevent	_ConvertUnitEvent(56)
+---
+---单位事件-被选中
+---@field EVENT_UNIT_SELECTED	unitevent	_ConvertUnitEvent(57)
+---
+---单位事件-取消选中
+---@field EVENT_UNIT_DESELECTED	unitevent	_ConvertUnitEvent(58)
+---
+---单位事件-状态限制
+---@field EVENT_UNIT_STATE_LIMIT	unitevent	_ConvertUnitEvent(59)
+---
+---单位事件-获得目标
+---@field EVENT_UNIT_ACQUIRED_TARGET	unitevent	_ConvertUnitEvent(60)
+---
+---单位事件-目标进入范围
+---@field EVENT_UNIT_TARGET_IN_RANGE	unitevent	_ConvertUnitEvent(61)
+---
+---单位事件-被攻击
+---@field EVENT_UNIT_ATTACKED	unitevent	_ConvertUnitEvent(62)
+---
+---单位事件-被救援
+---@field EVENT_UNIT_RESCUED	unitevent	_ConvertUnitEvent(63)
+---
+---单位事件-取消建造
+---@field EVENT_UNIT_CONSTRUCT_CANCEL	unitevent	_ConvertUnitEvent(64)
+---
+---单位事件-完成建造
+---@field EVENT_UNIT_CONSTRUCT_FINISH	unitevent	_ConvertUnitEvent(65)
+---
+---单位事件-开始升级
+---@field EVENT_UNIT_UPGRADE_START	unitevent	_ConvertUnitEvent(66)
+---
+---单位事件-取消升级
+---@field EVENT_UNIT_UPGRADE_CANCEL	unitevent	_ConvertUnitEvent(67)
+---
+---单位事件-完成升级
+---@field EVENT_UNIT_UPGRADE_FINISH	unitevent	_ConvertUnitEvent(68)
+---
+---单位事件-开始训练
+---@field EVENT_UNIT_TRAIN_START	unitevent	_ConvertUnitEvent(69)
+---
+---单位事件-取消训练
+---@field EVENT_UNIT_TRAIN_CANCEL	unitevent	_ConvertUnitEvent(70)
+---
+---单位事件-完成训练
+---@field EVENT_UNIT_TRAIN_FINISH	unitevent	_ConvertUnitEvent(71)
+---
+---单位事件-开始研究
+---@field EVENT_UNIT_RESEARCH_START	unitevent	_ConvertUnitEvent(72)
+---
+---单位事件-取消研究
+---@field EVENT_UNIT_RESEARCH_CANCEL	unitevent	_ConvertUnitEvent(73)
+---
+---单位事件-完成研究
+---@field EVENT_UNIT_RESEARCH_FINISH	unitevent	_ConvertUnitEvent(74)
+---
+---单位事件-发布命令
+---@field EVENT_UNIT_ISSUED_ORDER	unitevent	_ConvertUnitEvent(75)
+---
+---单位事件-发布点命令
+---@field EVENT_UNIT_ISSUED_POINT_ORDER	unitevent	_ConvertUnitEvent(76)
+---
+---单位事件-发布目标命令
+---@field EVENT_UNIT_ISSUED_TARGET_ORDER	unitevent	_ConvertUnitEvent(77)
+---
+---单位英雄事件-升级
+---@field EVENT_UNIT_HERO_LEVEL	unitevent	_ConvertUnitEvent(78)
+---
+---单位英雄事件-学习技能
+---@field EVENT_UNIT_HERO_SKILL	unitevent	_ConvertUnitEvent(79)
+---
+---单位英雄事件-可复活
+---@field EVENT_UNIT_HERO_REVIVABLE	unitevent	_ConvertUnitEvent(80)
+---
+---单位英雄事件-开始复活
+---@field EVENT_UNIT_HERO_REVIVE_START	unitevent	_ConvertUnitEvent(81)
+---
+---单位英雄事件-取消复活
+---@field EVENT_UNIT_HERO_REVIVE_CANCEL	unitevent	_ConvertUnitEvent(82)
+---
+---单位英雄事件-完成复活
+---@field EVENT_UNIT_HERO_REVIVE_FINISH	unitevent	_ConvertUnitEvent(83)
+---
+---单位事件-召唤
+---@field EVENT_UNIT_SUMMON	unitevent	_ConvertUnitEvent(84)
+---
+---单位事件-丢弃物品
+---@field EVENT_UNIT_DROP_ITEM	unitevent	_ConvertUnitEvent(85)
+---
+---单位事件-拾取物品
+---@field EVENT_UNIT_PICKUP_ITEM	unitevent	_ConvertUnitEvent(86)
+---
+---单位事件-使用物品
+---@field EVENT_UNIT_USE_ITEM	unitevent	_ConvertUnitEvent(87)
+---
+---单位事件-装载
+---@field EVENT_UNIT_LOADED	unitevent	_ConvertUnitEvent(88)
+---
+---控件事件-死亡
+---@field EVENT_WIDGET_DEATH	widgetevent	_ConvertWidgetEvent(89)
+---
+---对话框事件-按钮点击
+---@field EVENT_DIALOG_BUTTON_CLICK	dialogevent	_ConvertDialogEvent(90)
+---
+---对话框事件-点击
+---@field EVENT_DIALOG_CLICK	dialogevent	_ConvertDialogEvent(91)
+---
+---游戏事件-游戏加载
+---@field EVENT_GAME_LOADED	gameevent	_ConvertGameEvent(256)
+---
+---游戏事件-锦标赛即将结束
+---@field EVENT_GAME_TOURNAMENT_FINISH_SOON	gameevent	_ConvertGameEvent(257)
+---
+---游戏事件-锦标赛立即结束
+---@field EVENT_GAME_TOURNAMENT_FINISH_NOW	gameevent	_ConvertGameEvent(258)
+---
+---游戏事件-游戏保存
+---@field EVENT_GAME_SAVE	gameevent	_ConvertGameEvent(259)
+---
+---游戏事件-自定义UI框架
+---@field EVENT_GAME_CUSTOM_UI_FRAME	gameevent	_ConvertGameEvent(310)
+---
+---玩家事件-左箭头按下
+---@field EVENT_PLAYER_ARROW_LEFT_DOWN	playerevent	_ConvertPlayerEvent(261)
+---
+---玩家事件-左箭头释放
+---@field EVENT_PLAYER_ARROW_LEFT_UP	playerevent	_ConvertPlayerEvent(262)
+---
+---玩家事件-右箭头按下
+---@field EVENT_PLAYER_ARROW_RIGHT_DOWN	playerevent	_ConvertPlayerEvent(263)
+---
+---玩家事件-右箭头释放
+---@field EVENT_PLAYER_ARROW_RIGHT_UP	playerevent	_ConvertPlayerEvent(264)
+---
+---玩家事件-下箭头按下
+---@field EVENT_PLAYER_ARROW_DOWN_DOWN	playerevent	_ConvertPlayerEvent(265)
+---
+---玩家事件-下箭头释放
+---@field EVENT_PLAYER_ARROW_DOWN_UP	playerevent	_ConvertPlayerEvent(266)
+---
+---玩家事件-上箭头按下
+---@field EVENT_PLAYER_ARROW_UP_DOWN	playerevent	_ConvertPlayerEvent(267)
+---
+---玩家事件-上箭头释放
+---@field EVENT_PLAYER_ARROW_UP_UP	playerevent	_ConvertPlayerEvent(268)
+---
+---玩家单位事件-出售单位
+---@field EVENT_PLAYER_UNIT_SELL	playerunitevent	_ConvertPlayerUnitEvent(269)
+---
+---玩家单位事件-更改所有者
+---@field EVENT_PLAYER_UNIT_CHANGE_OWNER	playerunitevent	_ConvertPlayerUnitEvent(270)
+---
+---玩家单位事件-出售物品
+---@field EVENT_PLAYER_UNIT_SELL_ITEM	playerunitevent	_ConvertPlayerUnitEvent(271)
+---
+---玩家单位事件-准备施放技能
+---@field EVENT_PLAYER_UNIT_SPELL_CHANNEL	playerunitevent	_ConvertPlayerUnitEvent(272)
+---
+---玩家单位事件-开始施放技能
+---@field EVENT_PLAYER_UNIT_SPELL_CAST	playerunitevent	_ConvertPlayerUnitEvent(273)
+---
+---玩家单位事件-发动技能效果
+---@field EVENT_PLAYER_UNIT_SPELL_EFFECT	playerunitevent	_ConvertPlayerUnitEvent(274)
+---
+---玩家单位事件-技能结束
+---@field EVENT_PLAYER_UNIT_SPELL_FINISH	playerunitevent	_ConvertPlayerUnitEvent(275)
+---
+---玩家单位事件-停止施放技能
+---@field EVENT_PLAYER_UNIT_SPELL_ENDCAST	playerunitevent	_ConvertPlayerUnitEvent(276)
+---
+---玩家单位事件-抵押物品
+---@field EVENT_PLAYER_UNIT_PAWN_ITEM	playerunitevent	_ConvertPlayerUnitEvent(277)
+---
+---单位事件-出售
+---@field EVENT_UNIT_SELL	unitevent	_ConvertUnitEvent(286)
+---
+---单位事件-更改所有者
+---@field EVENT_UNIT_CHANGE_OWNER	unitevent	_ConvertUnitEvent(287)
+---
+---单位事件-出售物品
+---@field EVENT_UNIT_SELL_ITEM	unitevent	_ConvertUnitEvent(288)
+---
+---单位事件-准备施放技能
+---@field EVENT_UNIT_SPELL_CHANNEL	unitevent	_ConvertUnitEvent(289)
+---
+---单位事件-开始施放技能
+---@field EVENT_UNIT_SPELL_CAST	unitevent	_ConvertUnitEvent(290)
+---
+---单位事件-发动技能效果
+---@field EVENT_UNIT_SPELL_EFFECT	unitevent	_ConvertUnitEvent(291)
+---
+---单位事件-技能结束
+---@field EVENT_UNIT_SPELL_FINISH	unitevent	_ConvertUnitEvent(292)
+---
+---单位事件-停止施放技能
+---@field EVENT_UNIT_SPELL_ENDCAST	unitevent	_ConvertUnitEvent(293)
+---
+---单位事件-抵押物品
+---@field EVENT_UNIT_PAWN_ITEM	unitevent	_ConvertUnitEvent(294)
+---
+---限制操作-小于
+---@field LESS_THAN	limitop	_ConvertLimitOp(0)
+---
+---限制操作-小于等于
+---@field LESS_THAN_OR_EQUAL	limitop	_ConvertLimitOp(1)
+---
+---限制操作-等于
+---@field EQUAL	limitop	_ConvertLimitOp(2)
+---
+---限制操作-大于等于
+---@field GREATER_THAN_OR_EQUAL	limitop	_ConvertLimitOp(3)
+---
+---限制操作-大于
+---@field GREATER_THAN	limitop	_ConvertLimitOp(4)
+---
+---限制操作-不等于
+---@field NOT_EQUAL	limitop	_ConvertLimitOp(5)
+---
+---单位类型-英雄
+---@field UNIT_TYPE_HERO	unittype	_ConvertUnitType(0)
+---
+---单位类型-死亡
+---@field UNIT_TYPE_DEAD	unittype	_ConvertUnitType(1)
+---
+---单位类型-建筑
+---@field UNIT_TYPE_STRUCTURE	unittype	_ConvertUnitType(2)
+---
+---单位类型-飞行
+---@field UNIT_TYPE_FLYING	unittype	_ConvertUnitType(3)
+---
+---单位类型-地面
+---@field UNIT_TYPE_GROUND	unittype	_ConvertUnitType(4)
+---
+---单位类型-攻击飞行单位
+---@field UNIT_TYPE_ATTACKS_FLYING	unittype	_ConvertUnitType(5)
+---
+---单位类型-攻击地面单位
+---@field UNIT_TYPE_ATTACKS_GROUND	unittype	_ConvertUnitType(6)
+---
+---单位类型-近战攻击者
+---@field UNIT_TYPE_MELEE_ATTACKER	unittype	_ConvertUnitType(7)
+---
+---单位类型-远程攻击者
+---@field UNIT_TYPE_RANGED_ATTACKER	unittype	_ConvertUnitType(8)
+---
+---单位类型-巨人
+---@field UNIT_TYPE_GIANT	unittype	_ConvertUnitType(9)
+---
+---单位类型-召唤物
+---@field UNIT_TYPE_SUMMONED	unittype	_ConvertUnitType(10)
+---
+---单位类型-眩晕
+---@field UNIT_TYPE_STUNNED	unittype	_ConvertUnitType(11)
+---
+---单位类型-感染瘟疫
+---@field UNIT_TYPE_PLAGUED	unittype	_ConvertUnitType(12)
+---
+---单位类型-被诱捕
+---@field UNIT_TYPE_SNARED	unittype	_ConvertUnitType(13)
+---
+---单位类型-亡灵
+---@field UNIT_TYPE_UNDEAD	unittype	_ConvertUnitType(14)
+---
+---单位类型-机械
+---@field UNIT_TYPE_MECHANICAL	unittype	_ConvertUnitType(15)
+---
+---单位类型-苦工
+---@field UNIT_TYPE_PEON	unittype	_ConvertUnitType(16)
+---
+---单位类型-自爆单位
+---@field UNIT_TYPE_SAPPER	unittype	_ConvertUnitType(17)
+---
+---单位类型-城镇大厅
+---@field UNIT_TYPE_TOWNHALL	unittype	_ConvertUnitType(18)
+---
+---单位类型-古树
+---@field UNIT_TYPE_ANCIENT	unittype	_ConvertUnitType(19)
+---
+---单位类型-牛头人
+---@field UNIT_TYPE_TAUREN	unittype	_ConvertUnitType(20)
+---
+---单位类型-中毒
+---@field UNIT_TYPE_POISONED	unittype	_ConvertUnitType(21)
+---
+---单位类型-被变形
+---@field UNIT_TYPE_POLYMORPHED	unittype	_ConvertUnitType(22)
+---
+---单位类型-睡眠
+---@field UNIT_TYPE_SLEEPING	unittype	_ConvertUnitType(23)
+---
+---单位类型-抗性
+---@field UNIT_TYPE_RESISTANT	unittype	_ConvertUnitType(24)
+---
+---单位类型-虚无
+---@field UNIT_TYPE_ETHEREAL	unittype	_ConvertUnitType(25)
+---
+---单位类型-魔法免疫
+---@field UNIT_TYPE_MAGIC_IMMUNE	unittype	_ConvertUnitType(26)
+---
+---物品类型-永久
+---@field ITEM_TYPE_PERMANENT	itemtype	_ConvertItemType(0)
+---
+---物品类型-充能
+---@field ITEM_TYPE_CHARGED	itemtype	_ConvertItemType(1)
+---
+---物品类型-能量提升
+---@field ITEM_TYPE_POWERUP	itemtype	_ConvertItemType(2)
+---
+---物品类型-神器
+---@field ITEM_TYPE_ARTIFACT	itemtype	_ConvertItemType(3)
+---
+---物品类型-可购买
+---@field ITEM_TYPE_PURCHASABLE	itemtype	_ConvertItemType(4)
+---
+---物品类型-战役
+---@field ITEM_TYPE_CAMPAIGN	itemtype	_ConvertItemType(5)
+---
+---物品类型-杂项
+---@field ITEM_TYPE_MISCELLANEOUS	itemtype	_ConvertItemType(6)
+---
+---物品类型-未知
+---@field ITEM_TYPE_UNKNOWN	itemtype	_ConvertItemType(7)
+---
+---物品类型-任意
+---@field ITEM_TYPE_ANY	itemtype	_ConvertItemType(8)
+---
+---物品类型-卷轴
+---@field ITEM_TYPE_TOME	itemtype	_ConvertItemType(2)
+---
+---镜头字段-目标距离
+---@field CAMERA_FIELD_TARGET_DISTANCE	camerafield	_ConvertCameraField(0)
+---
+---镜头字段-远裁剪面
+---@field CAMERA_FIELD_FARZ	camerafield	_ConvertCameraField(1)
+---
+---镜头字段-攻击角度
+---@field CAMERA_FIELD_ANGLE_OF_ATTACK	camerafield	_ConvertCameraField(2)
+---
+---镜头字段-视野
+---@field CAMERA_FIELD_FIELD_OF_VIEW	camerafield	_ConvertCameraField(3)
+---
+---镜头字段-滚动
+---@field CAMERA_FIELD_ROLL	camerafield	_ConvertCameraField(4)
+---
+---镜头字段-旋转
+---@field CAMERA_FIELD_ROTATION	camerafield	_ConvertCameraField(5)
+---
+---镜头字段-Z轴偏移
+---@field CAMERA_FIELD_ZOFFSET	camerafield	_ConvertCameraField(6)
+---
+---镜头字段-近裁剪面
+---@field CAMERA_FIELD_NEARZ	camerafield	_ConvertCameraField(7)
+---
+---镜头字段-本地俯仰角
+---@field CAMERA_FIELD_LOCAL_PITCH	camerafield	_ConvertCameraField(8)
+---
+---镜头字段-本地偏航角
+---@field CAMERA_FIELD_LOCAL_YAW	camerafield	_ConvertCameraField(9)
+---
+---镜头字段-本地滚动
+---@field CAMERA_FIELD_LOCAL_ROLL	camerafield	_ConvertCameraField(10)
+---
+---混合模式-无
+---@field BLEND_MODE_NONE	blendmode	_ConvertBlendMode(0)
+---
+---混合模式-不关心
+---@field BLEND_MODE_DONT_CARE	blendmode	_ConvertBlendMode(0)
+---
+---混合模式-关键透明度
+---@field BLEND_MODE_KEYALPHA	blendmode	_ConvertBlendMode(1)
+---
+---混合模式-混合
+---@field BLEND_MODE_BLEND	blendmode	_ConvertBlendMode(2)
+---
+---混合模式-叠加
+---@field BLEND_MODE_ADDITIVE	blendmode	_ConvertBlendMode(3)
+---
+---混合模式-调制
+---@field BLEND_MODE_MODULATE	blendmode	_ConvertBlendMode(4)
+---
+---混合模式-调制2倍
+---@field BLEND_MODE_MODULATE_2X	blendmode	_ConvertBlendMode(5)
+---
+---稀有度-频繁
+---@field RARITY_FREQUENT	raritycontrol	_ConvertRarityControl(0)
+---
+---稀有度-稀有
+---@field RARITY_RARE	raritycontrol	_ConvertRarityControl(1)
+---
+---纹理映射标志-无
+---@field TEXMAP_FLAG_NONE	texmapflags	_ConvertTexMapFlags(0)
+---
+---纹理映射标志-U轴环绕
+---@field TEXMAP_FLAG_WRAP_U	texmapflags	_ConvertTexMapFlags(1)
+---
+---纹理映射标志-V轴环绕
+---@field TEXMAP_FLAG_WRAP_V	texmapflags	_ConvertTexMapFlags(2)
+---
+---纹理映射标志-UV轴环绕
+---@field TEXMAP_FLAG_WRAP_UV	texmapflags	_ConvertTexMapFlags(3)
+---
+---战争迷雾-遮罩
+---@field FOG_OF_WAR_MASKED	fogstate	_ConvertFogState(1)
+---
+---战争迷雾-迷雾
+---@field FOG_OF_WAR_FOGGED	fogstate	_ConvertFogState(2)
+---
+---战争迷雾-可见
+---@field FOG_OF_WAR_VISIBLE	fogstate	_ConvertFogState(4)
+---
+---镜头边距-左
+---@field CAMERA_MARGIN_LEFT	integer	_0
+---
+---镜头边距-右
+---@field CAMERA_MARGIN_RIGHT	integer	_1
+---
+---镜头边距-上
+---@field CAMERA_MARGIN_TOP	integer	_2
+---
+---镜头边距-下
+---@field CAMERA_MARGIN_BOTTOM	integer	_3
+---
+---效果类型-效果
+---@field EFFECT_TYPE_EFFECT	effecttype	_ConvertEffectType(0)
+---
+---效果类型-目标
+---@field EFFECT_TYPE_TARGET	effecttype	_ConvertEffectType(1)
+---
+---效果类型-施法者
+---@field EFFECT_TYPE_CASTER	effecttype	_ConvertEffectType(2)
+---
+---效果类型-特殊
+---@field EFFECT_TYPE_SPECIAL	effecttype	_ConvertEffectType(3)
+---
+---效果类型-区域效果
+---@field EFFECT_TYPE_AREA_EFFECT	effecttype	_ConvertEffectType(4)
+---
+---效果类型-导弹
+---@field EFFECT_TYPE_MISSILE	effecttype	_ConvertEffectType(5)
+---
+---效果类型-闪电
+---@field EFFECT_TYPE_LIGHTNING	effecttype	_ConvertEffectType(6)
+---
+---声音类型-效果
+---@field SOUND_TYPE_EFFECT	soundtype	_ConvertSoundType(0)
+---
+---声音类型-循环效果
+---@field SOUND_TYPE_EFFECT_LOOPED	soundtype	_ConvertSoundType(1)
+---
+---防御类型
+---@field DEFENSE_TYPE_LIGHT	defensetype	_ConvertDefenseType(0)
+---
+---防御类型-中型
+---@field DEFENSE_TYPE_MEDIUM	defensetype	_ConvertDefenseType(1)
+---
+---防御类型-大型
+---@field DEFENSE_TYPE_LARGE	defensetype	_ConvertDefenseType(2)
+---
+---防御类型-城甲
+---@field DEFENSE_TYPE_FORT	defensetype	_ConvertDefenseType(3)
+---
+---防御类型-普通
+---@field DEFENSE_TYPE_NORMAL	defensetype	_ConvertDefenseType(4)
+---
+---防御类型-英雄
+---@field DEFENSE_TYPE_HERO	defensetype	_ConvertDefenseType(5)
+---
+---防御类型-神圣
+---@field DEFENSE_TYPE_DIVINE	defensetype	_ConvertDefenseType(6)
+---
+---防御类型-无
+---@field DEFENSE_TYPE_NONE	defensetype	_ConvertDefenseType(7)
+---
+---函数
+---@field ConvertRace fun(i:integer):race 转换种族
+---@field ConvertAllianceType fun(i:integer):alliancetype 转换联盟类型
+---@field ConvertRacePref fun(i:integer):racepreference 转换种族偏好
+---@field ConvertIGameState fun(i:integer):igamestate 转换整数游戏状态
+---@field ConvertFGameState fun(i:integer):fgamestate 转换实数游戏状态
+---@field ConvertPlayerState fun(i:integer):playerstate 转换玩家状态
+---@field ConvertPlayerScore fun(i:integer):playerscore 转换玩家分数
+---@field ConvertPlayerGameResult fun(i:integer):playergameresult 转换玩家游戏结果
+---@field ConvertUnitState fun(i:integer):unitstate 转换单位状态
+---@field ConvertAIDifficulty fun(i:integer):aidifficulty 转换AI难度
+---@field ConvertGameEvent fun(i:integer):gameevent 转换游戏事件
+---@field ConvertPlayerEvent fun(i:integer):playerevent 转换玩家事件
+---@field ConvertPlayerUnitEvent fun(i:integer):playerunitevent 转换玩家单位事件
+---@field ConvertWidgetEvent fun(i:integer):widgetevent 转换物件事件
+---@field ConvertDialogEvent fun(i:integer):dialogevent 转换对话框事件
+---@field ConvertUnitEvent fun(i:integer):unitevent 转换单位事件
+---@field ConvertLimitOp fun(i:integer):limitop 转换限制操作符
+---@field ConvertUnitType fun(i:integer):unittype 转换单位类型
+---@field ConvertGameSpeed fun(i:integer):gamespeed 转换游戏速度
+---@field ConvertPlacement fun(i:integer):placement 转换放置类型
+---@field ConvertStartLocPrio fun(i:integer):startlocprio 转换起始位置优先权
+---@field ConvertGameDifficulty fun(i:integer):gamedifficulty 转换游戏难度
+---@field ConvertGameType fun(i:integer):gametype 转换游戏类型
+---@field ConvertMapFlag fun(i:integer):mapflag 转换地图标志
+---@field ConvertMapVisibility fun(i:integer):mapvisibility 转换地图可见性
+---@field ConvertMapSetting fun(i:integer):mapsetting 转换地图设置
+---@field ConvertMapDensity fun(i:integer):mapdensity 转换地图密度
+---@field ConvertMapControl fun(i:integer):mapcontrol 转换地图控制
+---@field ConvertPlayerColor fun(i:integer):playercolor 转换玩家颜色
+---@field ConvertPlayerSlotState fun(i:integer):playerslotstate 转换玩家槽状态
+---@field ConvertVolumeGroup fun(i:integer):volumegroup 转换音量组
+---@field ConvertCameraField fun(i:integer):camerafield 转换镜头字段
+---@field ConvertBlendMode fun(i:integer):blendmode 转换混合模式
+---@field ConvertRarityControl fun(i:integer):raritycontrol 转换稀有度控制
+---@field ConvertTexMapFlags fun(i:integer):texmapflags 转换纹理贴图标志
+---@field ConvertFogState fun(i:integer):fogstate 转换迷雾状态
+---@field ConvertEffectType fun(i:integer):effecttype 转换特效类型
+---@field ConvertVersion fun(i:integer):version 转换版本
+---@field ConvertItemType fun(i:integer):itemtype 转换物品类型
+---@field ConvertAttackType fun(i:integer):attacktype 转换攻击类型
+---@field ConvertDamageType fun(i:integer):damagetype 转换伤害类型
+---@field ConvertWeaponType fun(i:integer):weapontype 转换武器类型
+---@field ConvertSoundType fun(i:integer):soundtype 转换声音类型
+---@field ConvertPathingType fun(i:integer):pathingtype 转换寻路类型
+---@field OrderId fun(orderIdString:string):integer 命令ID(字符串转整数)
+---@field OrderId2String fun(orderId:integer):string 命令ID转字符串
+---@field UnitId fun(unitIdString:string):integer 单位ID(字符串转整数)
+---@field UnitId2String fun(unitId:integer):string 单位ID转字符串
+---@field AbilityId fun(abilityIdString:string):integer 技能ID(字符串转整数)
+---@field AbilityId2String fun(abilityId:integer):string 技能ID转字符串
+---@field GetObjectName fun(objectId:integer):string 物体名称 [C]
+---@field Deg2Rad fun(degrees:number):number 转换 度 到 弧度
+---@field Rad2Deg fun(radians:number):number 转换 弧度 到 度
+---@field Sin fun(radians:number):number 正弦(弧度) 
+---@field Cos fun(radians:number):number 余弦(弧度) 
+---@field Tan fun(radians:number):number 正切(弧度) 
+---@field Asin fun(y:number):number 反正弦(弧度) 
+---@field Acos fun(x:number):number 反余弦(弧度) 
+---@field Atan fun(x:number):number 反正切(弧度) 
+---@field Atan2 fun(y:number,x:number):number 反正切(Y:X)(弧度) 
+---@field SquareRoot fun(x:number):number 平方根
+---@field Pow fun(x:number,power:number):number 求幂
+---@field I2R fun(i:integer):number 转换整数变量为实数
+---@field R2I fun(r:number):integer 转换实数为整数
+---@field I2S fun(i:integer):string 将整数转换为字符串
+---@field R2S fun(r:number):string 将实数转换为字符串
+---@field R2SW fun(r:number,width:integer,precision:integer):string 将实数转换为格式化字符串
+---@field S2I fun(s:string):integer 转换字串符为整数
+---@field S2R fun(s:string):number 转换字符串为实数
+---@field GetHandleId fun(h:handle):integer 获取句柄ID
+---@field SubString fun(source:string,start:integer,end_:integer):string 截取字符串 
+---@field StringLength fun(s:string):integer 字串符长度
+---@field StringCase fun(source:string,upper:boolean):string 将字串符转换为大小写字母
+---@field StringHash fun(s:string):integer 字符串哈希值
+---@field GetLocalizedString fun(source:string):string 本地字符串 
+---@field GetLocalizedHotkey fun(source:string):integer 本地热键
+---@field SetMapName fun(name:string) 设置地图名称
+---@field SetMapDescription fun(description:string) 设置地图说明
+---@field SetTeams fun(teamcount:integer) 设置队伍数量
+---@field SetPlayers fun(playercount:integer) 设置玩家数量
+---@field DefineStartLocation fun(whichStartLoc:integer,x:number,y:number) 定义起始位置(坐标)
+---@field DefineStartLocationLoc fun(whichStartLoc:integer,whichLocation:location) 定义起始位置(点)
+---@field SetStartLocPrioCount fun(whichStartLoc:integer,prioSlotCount:integer) 设置起始位置优先权数量
+---@field SetStartLocPrio fun(whichStartLoc:integer,prioSlotIndex:integer,otherStartLocIndex:integer,priority:startlocprio) 设置起始位置优先权
+---@field GetStartLocPrioSlot fun(whichStartLoc:integer,prioSlotIndex:integer):integer 获取起始位置优先权槽
+---@field GetStartLocPrio fun(whichStartLoc:integer,prioSlotIndex:integer):startlocprio 获取起始位置优先权
+---@field SetGameTypeSupported fun(whichGameType:gametype,value:boolean) 设置支持的游戏类型
+---@field SetMapFlag fun(whichMapFlag:mapflag,value:boolean) 设置地图参数
+---@field SetGamePlacement fun(whichPlacementType:placement) 设置游戏放置类型
+---@field SetGameSpeed fun(whichspeed:gamespeed) 设定游戏速度
+---@field SetGameDifficulty fun(whichdifficulty:gamedifficulty) 设置游戏难度 
+---@field SetResourceDensity fun(whichdensity:mapdensity) 设置资源密度
+---@field SetCreatureDensity fun(whichdensity:mapdensity) 设置生物密度
+---@field GetTeams fun():integer 队伍数量
+---@field GetPlayers fun():integer 玩家数量
+---@field IsGameTypeSupported fun(whichGameType:gametype):boolean 检查游戏类型是否支持
+---@field GetGameTypeSelected fun():gametype 获取选择的游戏类型
+---@field IsMapFlagSet fun(whichMapFlag:mapflag):boolean 地图参数
+---@field GetGamePlacement fun():placement 获取游戏放置类型
+---@field GetGameSpeed fun():gamespeed 当前游戏速度
+---@field GetGameDifficulty fun():gamedifficulty 难度等级
+---@field GetResourceDensity fun():mapdensity 获取资源密度
+---@field GetCreatureDensity fun():mapdensity 获取生物密度
+---@field GetStartLocationX fun(whichStartLocation:integer):number 获取起始位置X坐标
+---@field GetStartLocationY fun(whichStartLocation:integer):number 获取起始位置Y坐标
+---@field GetStartLocationLoc fun(whichStartLocation:integer):location 获取起始位置点
+---@field SetPlayerTeam fun(whichPlayer:player,whichTeam:integer) 设置玩家队伍
+---@field SetPlayerStartLocation fun(whichPlayer:player,startLocIndex:integer) 设置玩家起始位置
+---@field ForcePlayerStartLocation fun(whichPlayer:player,startLocIndex:integer) 强制设置玩家起始位置
+---@field SetPlayerColor fun(whichPlayer:player,color:playercolor) 改变玩家颜色 
+---@field SetPlayerAlliance fun(sourcePlayer:player,otherPlayer:player,whichAllianceSetting:alliancetype,value:boolean) 设置联盟状态(指定项目) 
+---@field SetPlayerTaxRate fun(sourcePlayer:player,otherPlayer:player,whichResource:playerstate,rate:integer) 设置税率 
+---@field SetPlayerRacePreference fun(whichPlayer:player,whichRacePreference:racepreference) 设置玩家种族偏好
+---@field SetPlayerRaceSelectable fun(whichPlayer:player,value:boolean) 设置玩家种族可选
+---@field SetPlayerController fun(whichPlayer:player,controlType:mapcontrol) 设置玩家控制者
+---@field SetPlayerName fun(whichPlayer:player,name:string) 设置玩家名字
+---@field SetPlayerOnScoreScreen fun(whichPlayer:player,flag:boolean) 显示/隐藏计分屏显示 
+---@field GetPlayerTeam fun(whichPlayer:player):integer 玩家在的队伍
+---@field GetPlayerStartLocation fun(whichPlayer:player):integer 获取玩家起始位置
+---@field GetPlayerColor fun(whichPlayer:player):playercolor 玩家的颜色
+---@field GetPlayerSelectable fun(whichPlayer:player):boolean 玩家是否可选
+---@field GetPlayerController fun(whichPlayer:player):mapcontrol 玩家控制者
+---@field GetPlayerSlotState fun(whichPlayer:player):playerslotstate 玩家游戏属性
+---@field GetPlayerTaxRate fun(sourcePlayer:player,otherPlayer:player,whichResource:playerstate):integer 玩家税率 
+---@field IsPlayerRacePrefSet fun(whichPlayer:player,pref:racepreference):boolean 玩家的种族选择
+---@field GetPlayerName fun(whichPlayer:player):string 玩家名字
+---@field CreateTimer fun():timer 新建计时器 
+---@field DestroyTimer fun(whichTimer:timer) 删除计时器 
+---@field TimerStart fun(whichTimer:timer,timeout:number,periodic:boolean,handlerFunc:code?) 运行计时器 [C]
+---@field TimerGetElapsed fun(whichTimer:timer):number 计时器经过的时间
+---@field TimerGetRemaining fun(whichTimer:timer):number 计时器剩余时间
+---@field TimerGetTimeout fun(whichTimer:timer):number 计时器初始的时间
+---@field PauseTimer fun(whichTimer:timer) 暂停计时器 
+---@field ResumeTimer fun(whichTimer:timer) 恢复计时器 
+---@field GetExpiredTimer fun():timer 事件响应 - 计时器期满
+---@field CreateGroup fun():group 新建的单位组 
+---@field DestroyGroup fun(whichGroup:group) 删除单位组 
+---@field GroupAddUnit fun(whichGroup:group,whichUnit:unit):boolean 添加单位 
+---@field GroupRemoveUnit fun(whichGroup:group,whichUnit:unit):boolean 移除单位 
+---@field GroupClear fun(whichGroup:group) 清除
+---@field GroupEnumUnitsOfType fun(whichGroup:group,unitname:string,filter:boolexpr?) 单位组选取单位(类型)
+---@field GroupEnumUnitsOfPlayer fun(whichGroup:group,whichPlayer:player,filter:boolexpr) 单位组选取单位(玩家)
+---@field GroupEnumUnitsOfTypeCounted fun(whichGroup:group,unitname:string,filter:boolexpr,countLimit:integer) 单位组选取单位(类型)(限制数量)
+---@field GroupEnumUnitsInRect fun(whichGroup:group,r:rect,filter:boolexpr?) 单位组选取单位(矩形区域)
+---@field GroupEnumUnitsInRectCounted fun(whichGroup:group,r:rect,filter:boolexpr,countLimit:integer) 单位组选取单位(矩形区域)(限制数量)
+---@field GroupEnumUnitsInRange fun(whichGroup:group,x:number,y:number,radius:number,filter:boolexpr?) 选取单位添加到单位组(坐标)
+---@field GroupEnumUnitsInRangeOfLoc fun(whichGroup:group,whichLocation:location,radius:number,filter:boolexpr) 选取单位添加到单位组(点)
+---@field GroupEnumUnitsInRangeCounted fun(whichGroup:group,x:number,y:number,radius:number,filter:boolexpr,countLimit:integer) 选取单位添加到单位组(坐标)(不建议使用)
+---@field GroupEnumUnitsInRangeOfLocCounted fun(whichGroup:group,whichLocation:location,radius:number,filter:boolexpr,countLimit:integer) 选取单位添加到单位组(点)(不建议使用)
+---@field GroupEnumUnitsSelected fun(whichGroup:group,whichPlayer:player,filter:boolexpr) 单位组选取单位(已选择)
+---@field GroupImmediateOrder fun(whichGroup:group,order:string):boolean 发送单位组命令到 没有目标
+---@field GroupImmediateOrderById fun(whichGroup:group,order:integer):boolean 发布命令(无目标)(ID)
+---@field GroupPointOrder fun(whichGroup:group,order:string,x:number,y:number):boolean 发布命令(指定坐标) 
+---@field GroupPointOrderLoc fun(whichGroup:group,order:string,whichLocation:location):boolean 发送单位组命令到 点
+---@field GroupPointOrderById fun(whichGroup:group,order:integer,x:number,y:number):boolean 发布命令(指定坐标)(ID)
+---@field GroupPointOrderByIdLoc fun(whichGroup:group,order:integer,whichLocation:location):boolean 发布命令(指定点)(ID)
+---@field GroupTargetOrder fun(whichGroup:group,order:string,targetWidget:widget):boolean 发送单位组命令到 单位
+---@field GroupTargetOrderById fun(whichGroup:group,order:integer,targetWidget:widget):boolean 发布命令(指定单位)(ID)
+---@field ForGroup fun(whichGroup:group,callback:code) 选取所有单位在单位组做 多动作
+---@field FirstOfGroup fun(whichGroup:group):unit 单位组中第一个单位
+---@field CreateForce fun():force 新建玩家组 
+---@field DestroyForce fun(whichForce:force) 删除玩家组 
+---@field ForceAddPlayer fun(whichForce:force,whichPlayer:player) 添加玩家 
+---@field ForceRemovePlayer fun(whichForce:force,whichPlayer:player) 移除玩家 
+---@field ForceClear fun(whichForce:force) 清除玩家
+---@field ForceEnumPlayers fun(whichForce:force,filter:boolexpr?) 玩家组选取玩家
+---@field ForceEnumPlayersCounted fun(whichForce:force,filter:boolexpr,countLimit:integer) 玩家组选取玩家(限制数量)
+---@field ForceEnumAllies fun(whichForce:force,whichPlayer:player,filter:boolexpr) 玩家组选取盟友
+---@field ForceEnumEnemies fun(whichForce:force,whichPlayer:player,filter:boolexpr) 玩家组选取敌人
+---@field ForForce fun(whichForce:force,callback:code) 选取所有玩家在玩家组做动作(单一的)
+---@field Rect fun(minx:number,miny:number,maxx:number,maxy:number):rect 将坐标转换为区域
+---@field RectFromLoc fun(min:location,max:location):rect 将点转换为区域
+---@field RemoveRect fun(whichRect:rect) 删除矩形区域 
+---@field SetRect fun(whichRect:rect,minx:number,miny:number,maxx:number,maxy:number) 设置矩形区域(指定坐标) 
+---@field SetRectFromLoc fun(whichRect:rect,min:location,max:location) 设置矩形区域(指定点) 
+---@field MoveRectTo fun(whichRect:rect,newCenterX:number,newCenterY:number) 移动矩形区域(指定坐标) 
+---@field MoveRectToLoc fun(whichRect:rect,newCenterLoc:location) 移动区域
+---@field GetRectCenterX fun(whichRect:rect):number 区域中心的 X 坐标
+---@field GetRectCenterY fun(whichRect:rect):number 区域中心的 Y 坐标
+---@field GetRectMinX fun(whichRect:rect):number 区域最小 X 坐标
+---@field GetRectMinY fun(whichRect:rect):number 区域最小 Y 坐标
+---@field GetRectMaxX fun(whichRect:rect):number 区域最大 X 坐标
+---@field GetRectMaxY fun(whichRect:rect):number 区域最大 Y 坐标
+---@field CreateRegion fun():region 新建区域 
+---@field RemoveRegion fun(whichRegion:region) 删除不规则区域 
+---@field RegionAddRect fun(whichRegion:region,r:rect) 添加区域 
+---@field RegionClearRect fun(whichRegion:region,r:rect) 移除区域 
+---@field RegionAddCell fun(whichRegion:region,x:number,y:number) 添加单元点(指定坐标) 
+---@field RegionAddCellAtLoc fun(whichRegion:region,whichLocation:location) 添加单元点(指定点) 
+---@field RegionClearCell fun(whichRegion:region,x:number,y:number) 移除单元点(指定坐标) 
+---@field RegionClearCellAtLoc fun(whichRegion:region,whichLocation:location) 移除单元点(指定点) 
+---@field Location fun(x:number,y:number):location 转换坐标到点
+---@field RemoveLocation fun(whichLocation:location) 清除点 
+---@field MoveLocation fun(whichLocation:location,newX:number,newY:number) 移动点 
+---@field GetLocationX fun(whichLocation:location):number X 坐标
+---@field GetLocationY fun(whichLocation:location):number Y 坐标
+---@field GetLocationZ fun(whichLocation:location):number 点的Z轴高度 
+---@field IsUnitInRegion fun(whichRegion:region,whichUnit:unit):boolean 在不规则区域内
+---@field IsPointInRegion fun(whichRegion:region,x:number,y:number):boolean 包含坐标
+---@field IsLocationInRegion fun(whichRegion:region,whichLocation:location):boolean 包含点
+---@field GetWorldBounds fun():rect 获取世界边界
+---@field CreateTrigger fun():trigger 新建触发 
+---@field DestroyTrigger fun(whichTrigger:trigger) 删除触发器 
+---@field ResetTrigger fun(whichTrigger:trigger) 重置触发器
+---@field EnableTrigger fun(whichTrigger:trigger) 打开触发器
+---@field DisableTrigger fun(whichTrigger:trigger) 关掉触发器
+---@field IsTriggerEnabled fun(whichTrigger:trigger):boolean 触发器打开
+---@field TriggerWaitOnSleeps fun(whichTrigger:trigger,flag:boolean) 触发器等待睡眠
+---@field IsTriggerWaitOnSleeps fun(whichTrigger:trigger):boolean 触发器是否等待睡眠
+---@field GetFilterUnit fun():unit 匹配的单位
+---@field GetEnumUnit fun():unit 选取的单位
+---@field GetFilterDestructable fun():destructable 匹配的可毁坏物
+---@field GetEnumDestructable fun():destructable 选取的可毁坏物
+---@field GetFilterItem fun():item 匹配的物品
+---@field GetEnumItem fun():item 选取的物品
+---@field GetFilterPlayer fun():player 匹配的玩家
+---@field GetEnumPlayer fun():player 选取的玩家
+---@field GetTriggeringTrigger fun():trigger 当前触发器
+---@field GetTriggerEventId fun():eventid 获取触发事件ID
+---@field GetTriggerEvalCount fun(whichTrigger:trigger):integer 触发器赋值统计
+---@field GetTriggerExecCount fun(whichTrigger:trigger):integer 触发器运行次数统计
+---@field ExecuteFunc fun(funcName:string) 运行函数 
+---@field And fun(operandA:boolexpr,operandB:boolexpr):boolexpr 布尔与运算
+---@field Or fun(operandA:boolexpr,operandB:boolexpr):boolexpr 布尔或运算
+---@field Not fun(operand:boolexpr):boolexpr 布尔非运算
+---@field Condition fun(func:code):conditionfunc 限制条件为
+---@field DestroyCondition fun(c:conditionfunc) 销毁条件
+---@field Filter fun(func:code):filterfunc 过滤器
+---@field DestroyFilter fun(f:filterfunc) 销毁过滤器
+---@field DestroyBoolExpr fun(e:boolexpr) 销毁布尔表达式
+---@field TriggerRegisterVariableEvent fun(whichTrigger:trigger,varName:string,opcode:limitop,limitval:number):event 变量的值
+---@field TriggerRegisterTimerEvent fun(whichTrigger:trigger,timeout:number,periodic:boolean):event 注册计时器事件
+---@field TriggerRegisterTimerExpireEvent fun(whichTrigger:trigger,t:timer):event 注册计时器过期事件
+---@field TriggerRegisterGameStateEvent fun(whichTrigger:trigger,whichState:gamestate,opcode:limitop,limitval:number):event 注册游戏状态事件
+---@field TriggerRegisterDialogEvent fun(whichTrigger:trigger,whichDialog:dialog):event 注册对话框事件
+---@field TriggerRegisterDialogButtonEvent fun(whichTrigger:trigger,whichButton:button):event 对话框按钮被点击 
+---@field GetEventGameState fun():gamestate 获取事件游戏状态
+---@field TriggerRegisterGameEvent fun(whichTrigger:trigger,whichGameEvent:gameevent):event 比赛游戏事件
+---@field GetWinningPlayer fun():player 获取获胜玩家
+---@field TriggerRegisterEnterRegion fun(whichTrigger:trigger,whichRegion:region,filter:boolexpr|nil):event 单位进入不规则区域(指定条件) 
+---@field GetTriggeringRegion fun():region 触发区域 
+---@field GetEnteringUnit fun():unit 正在进入的单位
+---@field TriggerRegisterLeaveRegion fun(whichTrigger:trigger,whichRegion:region,filter:boolexpr|nil):event 单位离开不规则区域(指定条件) 
+---@field GetLeavingUnit fun():unit 正在离开的单位
+---@field TriggerRegisterTrackableHitEvent fun(whichTrigger:trigger,t:trackable):event 鼠标点击可追踪物 
+---@field TriggerRegisterTrackableTrackEvent fun(whichTrigger:trigger,t:trackable):event 鼠标移动到追踪对象 
+---@field GetTriggeringTrackable fun():trackable 事件响应 - 触发可追踪物 
+---@field GetClickedButton fun():button 获取点击的按钮
+---@field GetClickedDialog fun():dialog 获取点击的对话框
+---@field GetTournamentFinishSoonTimeRemaining fun():number 比赛剩余时间
+---@field GetTournamentFinishNowRule fun():integer 比赛结束规则
+---@field GetTournamentFinishNowPlayer fun():player 获取比赛立即结束玩家
+---@field GetTournamentScore fun(whichPlayer:player):integer 对战比赛得分
+---@field GetSaveBasicFilename fun():string 存档文件名
+---@field TriggerRegisterPlayerEvent fun(whichTrigger:trigger,whichPlayer:player,whichPlayerEvent:playerevent):event 注册玩家事件
+---@field GetTriggerPlayer fun():player 触发玩家
+---@field TriggerRegisterPlayerUnitEvent fun(whichTrigger:trigger,whichPlayer:player,whichPlayerUnitEvent:playerunitevent,filter:boolexpr|nil):event 注册玩家单位事件
+---@field GetLevelingUnit fun():unit 英雄升级
+---@field GetLearningUnit fun():unit 学习技能的英雄
+---@field GetLearnedSkill fun():integer 学习技能 
+---@field GetLearnedSkillLevel fun():integer 学习的技能的等级
+---@field GetRevivableUnit fun():unit 可复活的英雄
+---@field GetRevivingUnit fun():unit 复活英雄
+---@field GetAttacker fun():unit 攻击的单位
+---@field GetRescuer fun():unit 获取营救单位
+---@field GetDyingUnit fun():unit 垂死的单位
+---@field GetKillingUnit fun():unit 获取击杀单位
+---@field GetDecayingUnit fun():unit 尸体腐烂单位
+---@field GetConstructingStructure fun():unit 正在建造的建筑
+---@field GetCancelledStructure fun():unit 取消建造中的建筑
+---@field GetConstructedStructure fun():unit 已建造的建筑
+---@field GetResearchingUnit fun():unit 研究科技单位
+---@field GetResearched fun():integer 研究的 科技-类型
+---@field GetTrainedUnitType fun():integer 获取训练单位类型
+---@field GetTrainedUnit fun():unit 获取训练单位
+---@field GetDetectedUnit fun():unit 获取被侦测单位
+---@field GetSummoningUnit fun():unit 正在召唤的单位
+---@field GetSummonedUnit fun():unit 已召唤单位
+---@field GetTransportUnit fun():unit 获取运输单位
+---@field GetLoadedUnit fun():unit 获取被装载单位
+---@field GetSellingUnit fun():unit 出售单位
+---@field GetSoldUnit fun():unit 被出售单位
+---@field GetBuyingUnit fun():unit 在购买的单位
+---@field GetSoldItem fun():item 卖出的物品
+---@field GetChangingUnit fun():unit 改变了所有者的单位
+---@field GetChangingUnitPrevOwner fun():player 前一个所有者
+---@field GetManipulatingUnit fun():unit 英雄操作物品
+---@field GetManipulatedItem fun():item 物品存在操作
+---@field GetOrderedUnit fun():unit 收到命令的单位
+---@field GetIssuedOrderId fun():integer 获取发布命令ID
+---@field GetOrderPointX fun():number 命令发布点X坐标 
+---@field GetOrderPointY fun():number 命令发布点Y坐标 
+---@field GetOrderPointLoc fun():location 目标的位置
+---@field GetOrderTarget fun():widget 获取命令目标
+---@field GetOrderTargetDestructable fun():destructable 目标的可毁坏物
+---@field GetOrderTargetItem fun():item 目标的物品
+---@field GetOrderTargetUnit fun():unit 目标的单位
+---@field GetSpellAbilityUnit fun():unit 技能单位
+---@field GetSpellAbilityId fun():integer 使用的技能
+---@field GetSpellAbility fun():ability 使用的技能
+---@field GetSpellTargetLoc fun():location 对其使用技能的目标点
+---@field GetSpellTargetX fun():number 获取技能目标X坐标
+---@field GetSpellTargetY fun():number 获取技能目标Y坐标
+---@field GetSpellTargetDestructable fun():destructable 对其使用技能的目标可毁坏物
+---@field GetSpellTargetItem fun():item 对其使用技能的目标物品
+---@field GetSpellTargetUnit fun():unit 对其使用技能的目标单位
+---@field TriggerRegisterPlayerAllianceChange fun(whichTrigger:trigger,whichPlayer:player,whichAlliance:alliancetype):event 联盟状态改变(特殊)
+---@field TriggerRegisterPlayerStateEvent fun(whichTrigger:trigger,whichPlayer:player,whichState:playerstate,opcode:limitop,limitval:number):event 属性
+---@field GetEventPlayerState fun():playerstate 获取事件玩家状态
+---@field TriggerRegisterPlayerChatEvent fun(whichTrigger:trigger,whichPlayer:player,chatMessageToDetect:string,exactMatchOnly:boolean):event 玩家输入聊天信息
+---@field GetEventPlayerChatString fun():string 输入的聊天字符
+---@field GetEventPlayerChatStringMatched fun():string 匹配的聊天字符
+---@field TriggerRegisterDeathEvent fun(whichTrigger:trigger,whichWidget:widget):event 可毁坏物死亡
+---@field GetTriggerUnit fun():unit 触发单位
+---@field TriggerRegisterUnitStateEvent fun(whichTrigger:trigger,whichUnit:unit,whichState:unitstate,opcode:limitop,limitval:number):event 注册单位状态事件
+---@field GetEventUnitState fun():unitstate 获取单位状态
+---@field TriggerRegisterUnitEvent fun(whichTrigger:trigger,whichUnit:unit,whichEvent:unitevent):event 详细单位的事件
+---@field GetEventDamage fun():number 被伤害的生命值
+---@field GetEventDamageSource fun():unit 伤害来源
+---@field GetEventDetectingPlayer fun():player 获取事件检测玩家
+---@field TriggerRegisterFilterUnitEvent fun(whichTrigger:trigger,whichUnit:unit,whichEvent:unitevent,filter:boolexpr):event 注册过滤单位事件
+---@field GetEventTargetUnit fun():unit 目标单位
+---@field TriggerRegisterUnitInRange fun(whichTrigger:trigger,whichUnit:unit,range:number,filter:boolexpr):event 注册单位范围事件
+---@field TriggerAddCondition fun(whichTrigger:trigger,condition:boolexpr):triggercondition 添加触发器限制条件
+---@field TriggerRemoveCondition fun(whichTrigger:trigger,whichCondition:triggercondition) 移除触发器条件
+---@field TriggerClearConditions fun(whichTrigger:trigger) 清空触发器条件
+---@field TriggerAddAction fun(whichTrigger:trigger,actionFunc:code):triggeraction 添加触发器动作
+---@field TriggerRemoveAction fun(whichTrigger:trigger,whichAction:triggeraction) 移除触发器动作
+---@field TriggerClearActions fun(whichTrigger:trigger) 清空触发器动作
+---@field TriggerSleepAction fun(timeout:number) 等待
+---@field TriggerWaitForSound fun(s:sound,offset:number) 触发器等待声音
+---@field TriggerEvaluate fun(whichTrigger:trigger):boolean 触发器条件成立
+---@field TriggerExecute fun(whichTrigger:trigger) 运行触发器 (忽略条件)
+---@field TriggerExecuteWait fun(whichTrigger:trigger) 触发器执行等待
+---@field TriggerSyncStart fun() 触发器同步开始
+---@field TriggerSyncReady fun() 触发器同步就绪
+---@field GetWidgetLife fun(whichWidget:widget):number 获取物件生命值
+---@field SetWidgetLife fun(whichWidget:widget,newLife:number) 设置物件生命值
+---@field GetWidgetX fun(whichWidget:widget):number 获取物件X坐标
+---@field GetWidgetY fun(whichWidget:widget):number 获取物件Y坐标
+---@field GetTriggerWidget fun():widget 获取触发物件
+---@field CreateDestructable fun(objectid:integer,x:number,y:number,face:number,scale:number,variation:integer):destructable 新建可破坏物
+---@field CreateDestructableZ fun(objectid:integer,x:number,y:number,z:number,face:number,scale:number,variation:integer):destructable 新建可破坏物 
+---@field CreateDeadDestructable fun(objectid:integer,x:number,y:number,face:number,scale:number,variation:integer):destructable 新建死亡可破坏物
+---@field CreateDeadDestructableZ fun(objectid:integer,x:number,y:number,z:number,face:number,scale:number,variation:integer):destructable 新建可破坏物(死亡的) 
+---@field RemoveDestructable fun(d:destructable) 删除 可毁坏物
+---@field KillDestructable fun(d:destructable) 杀死 可毁坏物
+---@field SetDestructableInvulnerable fun(d:destructable,flag:boolean) 设置可破坏物无敌
+---@field IsDestructableInvulnerable fun(d:destructable):boolean 可破坏物是否无敌
+---@field EnumDestructablesInRect fun(r:rect,filter:boolexpr?,actionFunc:code?) 选取可破坏物(矩形区域)
+---@field GetDestructableTypeId fun(d:destructable):integer 建筑的类型
+---@field GetDestructableX fun(d:destructable):number 可破坏物所在X轴坐标 
+---@field GetDestructableY fun(d:destructable):number 可破坏物所在Y轴坐标 
+---@field SetDestructableLife fun(d:destructable,life:number) 设置 可毁坏物 生命 (值)
+---@field GetDestructableLife fun(d:destructable):number 生命值 (可毁坏物)
+---@field SetDestructableMaxLife fun(d:destructable,max:number) 设置可破坏物最大生命值
+---@field GetDestructableMaxLife fun(d:destructable):number 最大生命值 (可毁坏物)
+---@field DestructableRestoreLife fun(d:destructable,life:number,birth:boolean) 复活 可毁坏物
+---@field QueueDestructableAnimation fun(d:destructable,whichAnimation:string) 排队可破坏物动画
+---@field SetDestructableAnimation fun(d:destructable,whichAnimation:string) 设置可破坏物动画
+---@field SetDestructableAnimationSpeed fun(d:destructable,speedFactor:number) 改变可破坏物动画播放速度 
+---@field ShowDestructable fun(d:destructable,flag:boolean) 显示/隐藏 
+---@field GetDestructableOccluderHeight fun(d:destructable):number 闭塞高度 (可毁坏物)
+---@field SetDestructableOccluderHeight fun(d:destructable,height:number) 设置闭塞高度
+---@field GetDestructableName fun(d:destructable):string 可毁坏物的名字
+---@field GetTriggerDestructable fun():destructable 获取触发可破坏物
+---@field CreateItem fun(itemid:integer,x:number,y:number):item 创建
+---@field RemoveItem fun(whichItem:item) 删除物品
+---@field GetItemPlayer fun(whichItem:item):player 物品的所有者
+---@field GetItemTypeId fun(i:item):integer 物品的类别
+---@field GetItemX fun(i:item):number 物品的X轴坐标 
+---@field GetItemY fun(i:item):number 物品的Y轴坐标 
+---@field SetItemPosition fun(i:item,x:number,y:number) 移动物品到坐标(立即)(指定坐标) 
+---@field SetItemDropOnDeath fun(whichItem:item,flag:boolean) 设置物品死亡掉落
+---@field SetItemDroppable fun(i:item,flag:boolean) 设置物品可丢弃
+---@field SetItemPawnable fun(i:item,flag:boolean) 设置物品能否变卖
+---@field SetItemPlayer fun(whichItem:item,whichPlayer:player,changeColor:boolean) 设置物品玩家
+---@field SetItemInvulnerable fun(whichItem:item,flag:boolean) 设置物品无敌
+---@field IsItemInvulnerable fun(whichItem:item):boolean 物品是无敌的
+---@field SetItemVisible fun(whichItem:item,show:boolean) 显示/隐藏 
+---@field IsItemVisible fun(whichItem:item):boolean 物品可见 
+---@field IsItemOwned fun(whichItem:item):boolean 物品所有者
+---@field IsItemPowerup fun(whichItem:item):boolean 物品是拾取时自动使用的 
+---@field IsItemSellable fun(whichItem:item):boolean 物品可被市场随机出售 
+---@field IsItemPawnable fun(whichItem:item):boolean 物品可被抵押 
+---@field IsItemIdPowerup fun(itemId:integer):boolean 物品ID是否自动使用
+---@field IsItemIdSellable fun(itemId:integer):boolean 物品ID是否可出售
+---@field IsItemIdPawnable fun(itemId:integer):boolean 物品ID是否可抵押
+---@field EnumItemsInRect fun(r:rect,filter:boolexpr,actionFunc:code|nil) 选取物品(矩形区域)
+---@field GetItemLevel fun(whichItem:item):integer 物品等级
+---@field GetItemType fun(whichItem:item):itemtype 获取物品类型
+---@field SetItemDropID fun(whichItem:item,unitId:integer) 设置重生神符的产生单位类型
+---@field GetItemName fun(whichItem:item):string 物品名
+---@field GetItemCharges fun(whichItem:item):integer 物品的数量
+---@field SetItemCharges fun(whichItem:item,charges:integer) 设置物品数量[使用次数]
+---@field GetItemUserData fun(whichItem:item):integer 物品自定义值
+---@field SetItemUserData fun(whichItem:item,data:integer) 设置物品自定义数据
+---@field CreateUnit fun(id:player,unitid:integer,x:number,y:number,face:number):unit 新建单位(指定坐标) 
+---@field CreateUnitByName fun(whichPlayer:player,unitname:string,x:number,y:number,face:number):unit 新建单位(指定名称)
+---@field CreateUnitAtLoc fun(id:player,unitid:integer,whichLocation:location,face:number):unit 新建单位(指定点) 
+---@field CreateUnitAtLocByName fun(id:player,unitname:string,whichLocation:location,face:number):unit 新建单位(指定点，按名称)
+---@field CreateCorpse fun(whichPlayer:player,unitid:integer,x:number,y:number,face:number):unit 新建尸体 
+---@field KillUnit fun(whichUnit:unit) 杀死单位
+---@field RemoveUnit fun(whichUnit:unit) 删除单位
+---@field ShowUnit fun(whichUnit:unit,show:boolean) 显示/隐藏 
+---@field SetUnitState fun(whichUnit:unit,whichUnitState:unitstate,newVal:number) 设置单位属性 
+---@field SetUnitX fun(whichUnit:unit,newX:number) 设置X坐标 
+---@field SetUnitY fun(whichUnit:unit,newY:number) 设置Y坐标 
+---@field SetUnitPosition fun(whichUnit:unit,newX:number,newY:number) 移动单位(立即)(指定坐标) 
+---@field SetUnitPositionLoc fun(whichUnit:unit,whichLocation:location) 移动单位 (立刻)
+---@field SetUnitFacing fun(whichUnit:unit,facingAngle:number) 设置单位面向角度 
+---@field SetUnitFacingTimed fun(whichUnit:unit,facingAngle:number,duration:number) 设置单位面对角度
+---@field SetUnitMoveSpeed fun(whichUnit:unit,newSpeed:number) 设置单位移动速度
+---@field SetUnitFlyHeight fun(whichUnit:unit,newHeight:number,rate:number) 设置单位飞行高度
+---@field SetUnitTurnSpeed fun(whichUnit:unit,newTurnSpeed:number) 设置单位转向速度
+---@field SetUnitPropWindow fun(whichUnit:unit,newPropWindowAngle:number) 改变单位转向角度(弧度制) 
+---@field SetUnitAcquireRange fun(whichUnit:unit,newAcquireRange:number) 设置单位主动攻击范围
+---@field SetUnitCreepGuard fun(whichUnit:unit,creepGuard:boolean) 锁定指定单位的警戒点 
+---@field GetUnitAcquireRange fun(whichUnit:unit):number 单位射程 (当前)
+---@field GetUnitTurnSpeed fun(whichUnit:unit):number 转向速度 (当前)
+---@field GetUnitPropWindow fun(whichUnit:unit):number 当前转向角度(弧度制) 
+---@field GetUnitFlyHeight fun(whichUnit:unit):number 飞行高度 (当前)
+---@field GetUnitDefaultAcquireRange fun(whichUnit:unit):number 单位射程 (默认)
+---@field GetUnitDefaultTurnSpeed fun(whichUnit:unit):number 转向速度 (默认)
+---@field GetUnitDefaultPropWindow fun(whichUnit:unit):number 获取单位默认转向角度
+---@field GetUnitDefaultFlyHeight fun(whichUnit:unit):number 飞行高度 (默认)
+---@field SetUnitOwner fun(whichUnit:unit,whichPlayer:player,changeColor:boolean) 改变单位所有者
+---@field SetUnitColor fun(whichUnit:unit,whichColor:playercolor) 改变单位颜色
+---@field SetUnitScale fun(whichUnit:unit,scaleX:number,scaleY:number,scaleZ:number) 改变单位尺寸(按倍数) 
+---@field SetUnitTimeScale fun(whichUnit:unit,timeScale:number) 改变单位动画播放速度(按倍数) 
+---@field SetUnitBlendTime fun(whichUnit:unit,blendTime:number) 设置单位混合时间
+---@field SetUnitVertexColor fun(whichUnit:unit,red:integer,green:integer,blue:integer,alpha:integer) 改变单位的颜色(RGB=0-255) 
+---@field QueueUnitAnimation fun(whichUnit:unit,whichAnimation:string) 排队单位动画
+---@field SetUnitAnimation fun(whichUnit:unit,whichAnimation:string) 播放单位动作
+---@field SetUnitAnimationByIndex fun(whichUnit:unit,whichAnimation:integer) 播放单位指定序号动动作 
+---@field SetUnitAnimationWithRarity fun(whichUnit:unit,whichAnimation:string,rarity:raritycontrol) 播放单位动作 (指定概率)
+---@field AddUnitAnimationProperties fun(whichUnit:unit,animProperties:string,add:boolean) 添加/删除 单位动画附加名 
+---@field SetUnitLookAt fun(whichUnit:unit,whichBone:string,lookAtTarget:unit,offsetX:number,offsetY:number,offsetZ:number) 锁定单位脸面对方向
+---@field ResetUnitLookAt fun(whichUnit:unit) 重置单位面对方向
+---@field SetUnitRescuable fun(whichUnit:unit,byWhichPlayer:player,flag:boolean) 设置可否营救(对玩家) 
+---@field SetUnitRescueRange fun(whichUnit:unit,range:number) 设置营救单位的营救距离
+---@field SetHeroStr fun(whichHero:unit,newStr:integer,permanent:boolean) 设置英雄力量 
+---@field SetHeroAgi fun(whichHero:unit,newAgi:integer,permanent:boolean) 设置英雄敏捷 
+---@field SetHeroInt fun(whichHero:unit,newInt:integer,permanent:boolean) 设置英雄智力 
+---@field GetHeroStr fun(whichHero:unit,includeBonuses:boolean):integer 英雄力量 
+---@field GetHeroAgi fun(whichHero:unit,includeBonuses:boolean):integer 英雄敏捷 
+---@field GetHeroInt fun(whichHero:unit,includeBonuses:boolean):integer 英雄智力 
+---@field UnitStripHeroLevel fun(whichHero:unit,howManyLevels:integer):boolean 降低等级 
+---@field GetHeroXP fun(whichHero:unit):integer 英雄的经验值
+---@field SetHeroXP fun(whichHero:unit,newXpVal:integer,showEyeCandy:boolean) 设置英雄经验值
+---@field GetHeroSkillPoints fun(whichHero:unit):integer 未用完的技能点数
+---@field UnitModifySkillPoints fun(whichHero:unit,skillPointDelta:integer):boolean 添加剩余技能点 
+---@field AddHeroXP fun(whichHero:unit,xpToAdd:integer,showEyeCandy:boolean) 增加经验值 
+---@field SetHeroLevel fun(whichHero:unit,level:integer,showEyeCandy:boolean) 设置英雄等级
+---@field GetHeroLevel fun(whichHero:unit):integer 英雄等级
+---@field GetUnitLevel fun(whichUnit:unit):integer 单位等级
+---@field GetHeroProperName fun(whichHero:unit):string 英雄的姓名
+---@field SuspendHeroXP fun(whichHero:unit,flag:boolean) 允许/禁止经验获取 
+---@field IsSuspendedXP fun(whichHero:unit):boolean 是禁止获得经验
+---@field SelectHeroSkill fun(whichHero:unit,abilcode:integer) 英雄学习技能
+---@field GetUnitAbilityLevel fun(whichUnit:unit,abilcode:integer):integer 单位技能等级 
+---@field DecUnitAbilityLevel fun(whichUnit:unit,abilcode:integer):integer 降低技能等级 
+---@field IncUnitAbilityLevel fun(whichUnit:unit,abilcode:integer):integer 提升技能等级 
+---@field SetUnitAbilityLevel fun(whichUnit:unit,abilcode:integer,level:integer):integer 设置技能等级 
+---@field ReviveHero fun(whichHero:unit,x:number,y:number,doEyecandy:boolean):boolean 立即复活(指定坐标) 
+---@field ReviveHeroLoc fun(whichHero:unit,loc:location,doEyecandy:boolean):boolean 复活英雄（立即）
+---@field SetUnitExploded fun(whichUnit:unit,exploded:boolean) 设置单位爆炸
+---@field SetUnitInvulnerable fun(whichUnit:unit,flag:boolean) 设置单位 无敌/可攻击
+---@field PauseUnit fun(whichUnit:unit,flag:boolean) 暂停/恢复 
+---@field IsUnitPaused fun(whichHero:unit):boolean 单位是否暂停
+---@field SetUnitPathing fun(whichUnit:unit,flag:boolean) 设置碰撞 打开/关闭
+---@field ClearSelection fun() 清除所有选定
+---@field SelectUnit fun(whichUnit:unit,flag:boolean) 选择单位
+---@field GetUnitPointValue fun(whichUnit:unit):integer 单位的 附加值
+---@field GetUnitPointValueByType fun(unitType:integer):integer 单位-类型的 附加值
+---@field UnitAddItem fun(whichUnit:unit,whichItem:item):boolean 给予物品 
+---@field UnitAddItemById fun(whichUnit:unit,itemId:integer):item 单位添加物品(按ID)
+---@field UnitAddItemToSlotById fun(whichUnit:unit,itemId:integer,itemSlot:integer):boolean 新建物品到指定物品栏 
+---@field UnitRemoveItem fun(whichUnit:unit,whichItem:item) 单位移除物品
+---@field UnitRemoveItemFromSlot fun(whichUnit:unit,itemSlot:integer):item 从物品栏移除物品
+---@field UnitHasItem fun(whichUnit:unit,whichItem:item):boolean 英雄已有物品
+---@field UnitItemInSlot fun(whichUnit:unit,itemSlot:integer):item 单位持有物品
+---@field UnitInventorySize fun(whichUnit:unit):integer 获取单位物品栏大小
+---@field UnitDropItemPoint fun(whichUnit:unit,whichItem:item,x:number,y:number):boolean 发布丢弃物品命令(指定坐标) 
+---@field UnitDropItemSlot fun(whichUnit:unit,whichItem:item,slot:integer):boolean 移动物品到物品栏 
+---@field UnitDropItemTarget fun(whichUnit:unit,whichItem:item,target:widget):boolean 单位丢弃物品(目标)
+---@field UnitUseItem fun(whichUnit:unit,whichItem:item):boolean 使用物品
+---@field UnitUseItemPoint fun(whichUnit:unit,whichItem:item,x:number,y:number):boolean 使用物品(指定坐标)
+---@field UnitUseItemTarget fun(whichUnit:unit,whichItem:item,target:widget):boolean 对单位使用物品
+---@field GetUnitX fun(whichUnit:unit):number 单位所在X轴坐标 
+---@field GetUnitY fun(whichUnit:unit):number 单位所在Y轴坐标 
+---@field GetUnitLoc fun(whichUnit:unit):location 单位的位置
+---@field GetUnitFacing fun(whichUnit:unit):number 单位面向角度
+---@field GetUnitMoveSpeed fun(whichUnit:unit):number 单位移动速度 (当前)
+---@field GetUnitDefaultMoveSpeed fun(whichUnit:unit):number 单位移动速度 (默认)
+---@field GetUnitState fun(whichUnit:unit,whichUnitState:unitstate):number 获取单位属性
+---@field GetOwningPlayer fun(whichUnit:unit):player 单位的所有者
+---@field GetUnitTypeId fun(whichUnit:unit):integer 单位的类型
+---@field GetUnitRace fun(whichUnit:unit):race 单位的种族
+---@field GetUnitName fun(whichUnit:unit):string 单位名字
+---@field GetUnitFoodUsed fun(whichUnit:unit):integer 获取单位使用人口
+---@field GetUnitFoodMade fun(whichUnit:unit):integer 获取单位提供人口
+---@field GetFoodMade fun(unitId:integer):integer 单位-类型 提供的人口
+---@field GetFoodUsed fun(unitId:integer):integer 单位-类型 使用的人口
+---@field SetUnitUseFood fun(whichUnit:unit,useFood:boolean) 允许/禁止 人口占用 
+---@field GetUnitRallyPoint fun(whichUnit:unit):location 聚集点
+---@field GetUnitRallyUnit fun(whichUnit:unit):unit 拥有源聚集点单位
+---@field GetUnitRallyDestructable fun(whichUnit:unit):destructable 单位 聚集点
+---@field IsUnitInGroup fun(whichUnit:unit,whichGroup:group):boolean 单位在 单位组
+---@field IsUnitInForce fun(whichUnit:unit,whichForce:force):boolean 是玩家组里玩家的单位
+---@field IsUnitOwnedByPlayer fun(whichUnit:unit,whichPlayer:player):boolean 是玩家的单位
+---@field IsUnitAlly fun(whichUnit:unit,whichPlayer:player):boolean 单位所属玩家的同盟玩家
+---@field IsUnitEnemy fun(whichUnit:unit,whichPlayer:player):boolean 单位所属玩家的敌对玩家
+---@field IsUnitVisible fun(whichUnit:unit,whichPlayer:player):boolean 单位对于玩家可见
+---@field IsUnitDetected fun(whichUnit:unit,whichPlayer:player):boolean 被检测到
+---@field IsUnitInvisible fun(whichUnit:unit,whichPlayer:player):boolean 单位对于玩家不可见
+---@field IsUnitFogged fun(whichUnit:unit,whichPlayer:player):boolean 单位被战争迷雾遮挡
+---@field IsUnitMasked fun(whichUnit:unit,whichPlayer:player):boolean 单位被黑色阴影遮挡
+---@field IsUnitSelected fun(whichUnit:unit,whichPlayer:player):boolean 玩家已选定单位
+---@field IsUnitRace fun(whichUnit:unit,whichRace:race):boolean 单位种族检查
+---@field IsUnitType fun(whichUnit:unit,whichUnitType:unittype):boolean 检查单位 分类
+---@field IsUnit fun(whichUnit:unit,whichSpecifiedUnit:unit):boolean 是否是同一单位
+---@field IsUnitInRange fun(whichUnit:unit,otherUnit:unit,distance:number):boolean 在指定单位范围内 
+---@field IsUnitInRangeXY fun(whichUnit:unit,x:number,y:number,distance:number):boolean 在指定坐标范围内 
+---@field IsUnitInRangeLoc fun(whichUnit:unit,whichLocation:location,distance:number):boolean 在指定点范围内 
+---@field IsUnitHidden fun(whichUnit:unit):boolean 单位是否隐藏
+---@field IsUnitIllusion fun(whichUnit:unit):boolean 单位是否是幻象
+---@field IsUnitInTransport fun(whichUnit:unit,whichTransport:unit):boolean 单位是否在运输中
+---@field IsUnitLoaded fun(whichUnit:unit):boolean 单位是否被装载
+---@field IsHeroUnitId fun(unitId:integer):boolean 单位类型是英雄单位
+---@field IsUnitIdType fun(unitId:integer,whichUnitType:unittype):boolean 检查单位-类型 分类
+---@field UnitShareVision fun(whichUnit:unit,whichPlayer:player,share:boolean) 共享视野 
+---@field UnitSuspendDecay fun(whichUnit:unit,suspend:boolean) 暂停尸体腐烂 
+---@field UnitAddType fun(whichUnit:unit,whichUnitType:unittype):boolean 添加类别 
+---@field UnitRemoveType fun(whichUnit:unit,whichUnitType:unittype):boolean 删除类别 
+---@field UnitAddAbility fun(whichUnit:unit,abilityId:integer):boolean 添加技能 
+---@field UnitRemoveAbility fun(whichUnit:unit,abilityId:integer):boolean 删除技能 
+---@field UnitMakeAbilityPermanent fun(whichUnit:unit,permanent:boolean,abilityId:integer):boolean 设置技能永久性 
+---@field UnitRemoveBuffs fun(whichUnit:unit,removePositive:boolean,removeNegative:boolean) 删除魔法效果(指定极性) 
+---@field UnitRemoveBuffsEx fun(whichUnit:unit,removePositive:boolean,removeNegative:boolean,magic:boolean,physical:boolean,timedLife:boolean,aura:boolean,autoDispel:boolean) 删除魔法效果(详细类别) 
+---@field UnitHasBuffsEx fun(whichUnit:unit,removePositive:boolean,removeNegative:boolean,magic:boolean,physical:boolean,timedLife:boolean,aura:boolean,autoDispel:boolean):boolean 单位是否有Buff 
+---@field UnitCountBuffsEx fun(whichUnit:unit,removePositive:boolean,removeNegative:boolean,magic:boolean,physical:boolean,timedLife:boolean,aura:boolean,autoDispel:boolean):integer 拥有Buff数量 
+---@field UnitAddSleep fun(whichUnit:unit,add:boolean) 单位添加睡眠
+---@field UnitCanSleep fun(whichUnit:unit):boolean 单位可以睡眠
+---@field UnitAddSleepPerm fun(whichUnit:unit,add:boolean) 设置单位睡眠(无论何时)
+---@field UnitCanSleepPerm fun(whichUnit:unit):boolean 单位在睡觉
+---@field UnitIsSleeping fun(whichUnit:unit):boolean 单位是否正在睡眠
+---@field UnitWakeUp fun(whichUnit:unit) 唤醒单位
+---@field UnitApplyTimedLife fun(whichUnit:unit,buffId:integer,duration:number) 设置生命周期 
+---@field UnitIgnoreAlarm fun(whichUnit:unit,flag:boolean):boolean 单位忽略警报
+---@field UnitIgnoreAlarmToggled fun(whichUnit:unit):boolean 单位忽略警报切换
+---@field UnitResetCooldown fun(whichUnit:unit) 重设单位技能Cooldown
+---@field UnitSetConstructionProgress fun(whichUnit:unit,constructionPercentage:integer) 设置建筑物 建筑升级比
+---@field UnitSetUpgradeProgress fun(whichUnit:unit,upgradePercentage:integer) 设置建筑物 科技升级比
+---@field UnitPauseTimedLife fun(whichUnit:unit,flag:boolean) 暂停/恢复生命周期 
+---@field UnitSetUsesAltIcon fun(whichUnit:unit,flag:boolean) 设置单位使用替代图标
+---@field UnitDamagePoint fun(whichUnit:unit,delay:number,radius:number,x:number,y:number,amount:number,attack:boolean,ranged:boolean,attackType:attacktype,damageType:damagetype,weaponType:weapontype):boolean 伤害区域 
+---@field UnitDamageTarget fun(whichUnit:unit,target:widget,amount:number,attack:boolean,ranged:boolean,attackType:attacktype,damageType:damagetype,weaponType:weapontype):boolean 伤害目标 
+---@field IssueImmediateOrder fun(whichUnit:unit,order:string):boolean 给单位发送命令到 没有目标
+---@field IssueImmediateOrderById fun(whichUnit:unit,order:integer):boolean 发布命令(无目标)(ID)
+---@field IssuePointOrder fun(whichUnit:unit,order:string,x:number,y:number):boolean 发布命令(指定坐标)
+---@field IssuePointOrderLoc fun(whichUnit:unit,order:string,whichLocation:location):boolean 给单位发送命令到 点
+---@field IssuePointOrderById fun(whichUnit:unit,order:integer,x:number,y:number):boolean 发布命令(指定坐标)(ID)
+---@field IssuePointOrderByIdLoc fun(whichUnit:unit,order:integer,whichLocation:location):boolean 发布命令(指定点)(ID)
+---@field IssueTargetOrder fun(whichUnit:unit,order:string,targetWidget:widget):boolean 给单位发送命令到 单位
+---@field IssueTargetOrderById fun(whichUnit:unit,order:integer,targetWidget:widget):boolean 发布命令(指定单位)(ID)
+---@field IssueInstantPointOrder fun(whichUnit:unit,order:string,x:number,y:number,instantTargetWidget:widget):boolean 发布即时命令(坐标)
+---@field IssueInstantPointOrderById fun(whichUnit:unit,order:integer,x:number,y:number,instantTargetWidget:widget):boolean 发布即时命令(坐标)(ID)
+---@field IssueInstantTargetOrder fun(whichUnit:unit,order:string,targetWidget:widget,instantTargetWidget:widget):boolean 发布即时命令(目标)
+---@field IssueInstantTargetOrderById fun(whichUnit:unit,order:integer,targetWidget:widget,instantTargetWidget:widget):boolean 发布即时目标命令(ID)
+---@field IssueBuildOrder fun(whichPeon:unit,unitToBuild:string,x:number,y:number):boolean 发布建造命令
+---@field IssueBuildOrderById fun(whichPeon:unit,unitId:integer,x:number,y:number):boolean 发布建造命令(指定坐标) 
+---@field IssueNeutralImmediateOrder fun(forWhichPlayer:player,neutralStructure:unit,unitToBuild:string):boolean 发布中介命令(无目标)
+---@field IssueNeutralImmediateOrderById fun(forWhichPlayer:player,neutralStructure:unit,unitId:integer):boolean 发布中介命令(无目标)(ID)
+---@field IssueNeutralPointOrder fun(forWhichPlayer:player,neutralStructure:unit,unitToBuild:string,x:number,y:number):boolean 发布中介命令(指定坐标)
+---@field IssueNeutralPointOrderById fun(forWhichPlayer:player,neutralStructure:unit,unitId:integer,x:number,y:number):boolean 发布中介命令(指定坐标)(ID)
+---@field IssueNeutralTargetOrder fun(forWhichPlayer:player,neutralStructure:unit,unitToBuild:string,target:widget):boolean 发布中介命令(指定单位)
+---@field IssueNeutralTargetOrderById fun(forWhichPlayer:player,neutralStructure:unit,unitId:integer,target:widget):boolean 发布中介命令(指定单位)(ID)
+---@field GetUnitCurrentOrder fun(whichUnit:unit):integer 单位当前的命令
+---@field SetResourceAmount fun(whichUnit:unit,amount:integer) 设置金矿资源
+---@field AddResourceAmount fun(whichUnit:unit,amount:integer) 添加金矿资源
+---@field GetResourceAmount fun(whichUnit:unit):integer 黄金资源数量
+---@field WaygateGetDestinationX fun(waygate:unit):number 传送门目的地X坐标
+---@field WaygateGetDestinationY fun(waygate:unit):number 传送门目的地Y坐标
+---@field WaygateSetDestination fun(waygate:unit,x:number,y:number) 设置传送门目的坐标 
+---@field WaygateActivate fun(waygate:unit,activate:boolean) 激活传送门
+---@field WaygateIsActive fun(waygate:unit):boolean 传送门是否激活
+---@field AddItemToAllStock fun(itemId:integer,currentStock:integer,stockMax:integer) 增加 物品-类型 (到所有商店)
+---@field AddItemToStock fun(whichUnit:unit,itemId:integer,currentStock:integer,stockMax:integer) 添加物品到商店
+---@field AddUnitToAllStock fun(unitId:integer,currentStock:integer,stockMax:integer) 增加 单位-类型 (到所有商店)
+---@field AddUnitToStock fun(whichUnit:unit,unitId:integer,currentStock:integer,stockMax:integer) 添加单位到商店
+---@field RemoveItemFromAllStock fun(itemId:integer) 删除 物品-类型 (从所有商店)
+---@field RemoveItemFromStock fun(whichUnit:unit,itemId:integer) 从商店移除物品
+---@field RemoveUnitFromAllStock fun(unitId:integer) 删除 单位-类型 (从所有商店)
+---@field RemoveUnitFromStock fun(whichUnit:unit,unitId:integer) 从商店移除单位
+---@field SetAllItemTypeSlots fun(slots:integer) 限制物品的位置 (从所有商店)
+---@field SetAllUnitTypeSlots fun(slots:integer) 限制单位的位置 (从所有商店)
+---@field SetItemTypeSlots fun(whichUnit:unit,slots:integer) 限制物品的位置 (从商店)
+---@field SetUnitTypeSlots fun(whichUnit:unit,slots:integer) 限制单位的位置 (从商店)
+---@field GetUnitUserData fun(whichUnit:unit):integer 单位自定义值
+---@field SetUnitUserData fun(whichUnit:unit,data:integer) 设置单位自定义数据
+---@field Player fun(number:integer):player 获取玩家 
+---@field GetLocalPlayer fun():player 本地玩家 
+---@field IsPlayerAlly fun(whichPlayer:player,otherPlayer:player):boolean 玩家是玩家的同盟
+---@field IsPlayerEnemy fun(whichPlayer:player,otherPlayer:player):boolean 玩家是玩家的敌人
+---@field IsPlayerInForce fun(whichPlayer:player,whichForce:force):boolean 玩家在玩家组
+---@field IsPlayerObserver fun(whichPlayer:player):boolean 玩家是裁判或观察者 
+---@field IsVisibleToPlayer fun(x:number,y:number,whichPlayer:player):boolean 坐标可见
+---@field IsLocationVisibleToPlayer fun(whichLocation:location,whichPlayer:player):boolean 点对于玩家可见
+---@field IsFoggedToPlayer fun(x:number,y:number,whichPlayer:player):boolean 坐标在迷雾中
+---@field IsLocationFoggedToPlayer fun(whichLocation:location,whichPlayer:player):boolean 点被迷雾遮挡
+---@field IsMaskedToPlayer fun(x:number,y:number,whichPlayer:player):boolean 坐标在黑色阴影中
+---@field IsLocationMaskedToPlayer fun(whichLocation:location,whichPlayer:player):boolean 点被黑色阴影遮挡
+---@field GetPlayerRace fun(whichPlayer:player):race 玩家的种族
+---@field GetPlayerId fun(whichPlayer:player):integer 玩家ID - 1 
+---@field GetPlayerUnitCount fun(whichPlayer:player,includeIncomplete:boolean):integer 单位数量
+---@field GetPlayerTypedUnitCount fun(whichPlayer:player,unitName:string,includeIncomplete:boolean,includeUpgrades:boolean):integer 获取玩家指定类型单位数量
+---@field GetPlayerStructureCount fun(whichPlayer:player,includeIncomplete:boolean):integer 获得建筑数量
+---@field GetPlayerState fun(whichPlayer:player,whichPlayerState:playerstate):integer 获得玩家属性
+---@field GetPlayerScore fun(whichPlayer:player,whichPlayerScore:playerscore):integer 获得玩家得分
+---@field GetPlayerAlliance fun(sourcePlayer:player,otherPlayer:player,whichAllianceSetting:alliancetype):boolean 玩家与玩家结盟
+---@field GetPlayerHandicap fun(whichPlayer:player):number 获取玩家障碍
+---@field GetPlayerHandicapXP fun(whichPlayer:player):number 获取玩家经验障碍
+---@field SetPlayerHandicap fun(whichPlayer:player,handicap:number) 设置生命上限 
+---@field SetPlayerHandicapXP fun(whichPlayer:player,handicap:number) 设置经验获得率 
+---@field SetPlayerTechMaxAllowed fun(whichPlayer:player,techid:integer,maximum:integer) 设置玩家科技最大允许
+---@field GetPlayerTechMaxAllowed fun(whichPlayer:player,techid:integer):integer 获取玩家科技最大允许
+---@field AddPlayerTechResearched fun(whichPlayer:player,techid:integer,levels:integer) 增加科技等级
+---@field SetPlayerTechResearched fun(whichPlayer:player,techid:integer,setToLevel:integer) 设置玩家科技已研究
+---@field GetPlayerTechResearched fun(whichPlayer:player,techid:integer,specificonly:boolean):boolean 获取玩家科技已研究
+---@field GetPlayerTechCount fun(whichPlayer:player,techid:integer,specificonly:boolean):integer 获取玩家科技数量
+---@field SetPlayerUnitsOwner fun(whichPlayer:player,newOwner:integer) 设置玩家单位所有者
+---@field CripplePlayer fun(whichPlayer:player,toWhichPlayers:force,flag:boolean) 使玩家残废
+---@field SetPlayerAbilityAvailable fun(whichPlayer:player,abilid:integer,avail:boolean) 允许/禁用 技能 
+---@field SetPlayerState fun(whichPlayer:player,whichPlayerState:playerstate,value:integer) 设置玩家属性
+---@field RemovePlayer fun(whichPlayer:player,gameResult:playergameresult) 踢除玩家
+---@field CachePlayerHeroData fun(whichPlayer:player) 缓存玩家英雄数据
+---@field SetFogStateRect fun(forWhichPlayer:player,whichState:fogstate,where:rect,useSharedVision:boolean) 设置地图迷雾(矩形区域) 
+---@field SetFogStateRadius fun(forWhichPlayer:player,whichState:fogstate,centerx:number,centerY:number,radius:number,useSharedVision:boolean) 设置地图迷雾(圆范围) 
+---@field SetFogStateRadiusLoc fun(forWhichPlayer:player,whichState:fogstate,center:location,radius:number,useSharedVision:boolean) 设置迷雾状态半径(点)
+---@field FogMaskEnable fun(enable:boolean) 启用/禁用黑色阴影 
+---@field IsFogMaskEnabled fun():boolean 允许黑色阴影
+---@field FogEnable fun(enable:boolean) 启用/禁用 战争迷雾 
+---@field IsFogEnabled fun():boolean 允许战争迷雾
+---@field CreateFogModifierRect fun(forWhichPlayer:player,whichState:fogstate,where:rect,useSharedVision:boolean,afterUnits:boolean):fogmodifier 新建可见度修正器(矩形区域) 
+---@field CreateFogModifierRadius fun(forWhichPlayer:player,whichState:fogstate,centerx:number,centerY:number,radius:number,useSharedVision:boolean,afterUnits:boolean):fogmodifier 新建可见度修正器(圆范围) 
+---@field CreateFogModifierRadiusLoc fun(forWhichPlayer:player,whichState:fogstate,center:location,radius:number,useSharedVision:boolean,afterUnits:boolean):fogmodifier 创建迷雾修正器半径(点)
+---@field DestroyFogModifier fun(whichFogModifier:fogmodifier) 删除可见度修正器
+---@field FogModifierStart fun(whichFogModifier:fogmodifier) 允许可见度修正器
+---@field FogModifierStop fun(whichFogModifier:fogmodifier) 禁止可见度修正器
+---@field VersionGet fun():version 获取版本 
+---@field VersionCompatible fun(whichVersion:version):boolean 版本兼容
+---@field VersionSupported fun(whichVersion:version):boolean 版本支持
+---@field EndGame fun(doScoreScreen:boolean) 结束游戏 
+---@field ChangeLevel fun(newLevel:string,doScoreScreen:boolean) 切换关卡 
+---@field RestartGame fun(doScoreScreen:boolean) 重新开始游戏
+---@field ReloadGame fun() 重新加载游戏
+---@field SetCampaignMenuRace fun(r:race) 设置战役菜单种族 
+---@field SetCampaignMenuRaceEx fun(campaignIndex:integer) 设置战役菜单种族扩展
+---@field ForceCampaignSelectScreen fun() 强制战役选择屏幕
+---@field LoadGame fun(saveFileName:string,doScoreScreen:boolean) 加载游戏
+---@field SaveGame fun(saveFileName:string) 保存进度 
+---@field RenameSaveDirectory fun(sourceDirName:string,destDirName:string):boolean 重命名保存目录
+---@field RemoveSaveDirectory fun(sourceDirName:string):boolean 删除存档文件夹
+---@field CopySaveGame fun(sourceSaveName:string,destSaveName:string):boolean 复制保存游戏
+---@field SaveGameExists fun(saveName:string):boolean 游戏进度是存在的
+---@field SyncSelections fun() 同步选择
+---@field SetFloatGameState fun(whichFloatGameState:fgamestate,value:number) 设置浮点游戏状态
+---@field GetFloatGameState fun(whichFloatGameState:fgamestate):number 获取浮点游戏状态
+---@field SetIntegerGameState fun(whichIntegerGameState:igamestate,value:integer) 设置整数游戏状态
+---@field GetIntegerGameState fun(whichIntegerGameState:igamestate):integer 获取整数游戏状态
+---@field SetTutorialCleared fun(cleared:boolean) 设置教程已清除
+---@field SetMissionAvailable fun(campaignNumber:integer,missionNumber:integer,available:boolean) 设置战役完成
+---@field SetCampaignAvailable fun(campaignNumber:integer,available:boolean) 设置战役可用
+---@field SetOpCinematicAvailable fun(campaignNumber:integer,available:boolean) 设置开场动画可用
+---@field SetEdCinematicAvailable fun(campaignNumber:integer,available:boolean) 设置结束动画可用
+---@field GetDefaultDifficulty fun():gamedifficulty 获取默认难度
+---@field SetDefaultDifficulty fun(g:gamedifficulty) 设置默认难度
+---@field SetCustomCampaignButtonVisible fun(whichButton:integer,visible:boolean) 设置自定义战役按钮可见
+---@field GetCustomCampaignButtonVisible fun(whichButton:integer):boolean 获取自定义战役按钮可见
+---@field DoNotSaveReplay fun() 关闭游戏录像功能 
+---@field DialogCreate fun():dialog 新建对话框 
+---@field DialogDestroy fun(whichDialog:dialog) 删除 
+---@field DialogClear fun(whichDialog:dialog) 清除对话框
+---@field DialogSetMessage fun(whichDialog:dialog,messageText:string) 设置对话框消息
+---@field DialogAddButton fun(whichDialog:dialog,buttonText:string,hotkey:integer):button 添加对话框按钮 
+---@field DialogAddQuitButton fun(whichDialog:dialog,doScoreScreen:boolean,buttonText:string,hotkey:integer):button 添加退出游戏按钮 
+---@field DialogDisplay fun(whichPlayer:player,whichDialog:dialog,flag:boolean) 显示/隐藏 
+---@field ReloadGameCachesFromDisk fun():boolean 读取所有缓存
+---@field InitGameCache fun(campaignFile:string):gamecache 新建游戏缓存 
+---@field SaveGameCache fun(whichCache:gamecache):boolean 保存游戏缓存
+---@field StoreInteger fun(cache:gamecache,missionKey:string,key:string,value:integer) 记录整数
+---@field StoreReal fun(cache:gamecache,missionKey:string,key:string,value:number) 记录实数
+---@field StoreBoolean fun(cache:gamecache,missionKey:string,key:string,value:boolean) 记录布尔值
+---@field StoreUnit fun(cache:gamecache,missionKey:string,key:string,whichUnit:unit):boolean 保存单位
+---@field StoreString fun(cache:gamecache,missionKey:string,key:string,value:string):boolean 记录字符串
+---@field SyncStoredInteger fun(cache:gamecache,missionKey:string,key:string) 同步保存整数
+---@field SyncStoredReal fun(cache:gamecache,missionKey:string,key:string) 同步保存实数
+---@field SyncStoredBoolean fun(cache:gamecache,missionKey:string,key:string) 同步保存布尔
+---@field SyncStoredUnit fun(cache:gamecache,missionKey:string,key:string) 同步保存单位
+---@field SyncStoredString fun(cache:gamecache,missionKey:string,key:string) 同步保存字符串
+---@field HaveStoredInteger fun(cache:gamecache,missionKey:string,key:string):boolean 是否有保存整数
+---@field HaveStoredReal fun(cache:gamecache,missionKey:string,key:string):boolean 是否有保存实数
+---@field HaveStoredBoolean fun(cache:gamecache,missionKey:string,key:string):boolean 是否有保存布尔
+---@field HaveStoredUnit fun(cache:gamecache,missionKey:string,key:string):boolean 是否有保存单位
+---@field HaveStoredString fun(cache:gamecache,missionKey:string,key:string):boolean 是否有保存字符串
+---@field FlushGameCache fun(cache:gamecache) 删除缓存 [C]
+---@field FlushStoredMission fun(cache:gamecache,missionKey:string) 删除类别
+---@field FlushStoredInteger fun(cache:gamecache,missionKey:string,key:string) 清除保存整数
+---@field FlushStoredReal fun(cache:gamecache,missionKey:string,key:string) 清除保存实数
+---@field FlushStoredBoolean fun(cache:gamecache,missionKey:string,key:string) 清除保存布尔
+---@field FlushStoredUnit fun(cache:gamecache,missionKey:string,key:string) 清除保存单位
+---@field FlushStoredString fun(cache:gamecache,missionKey:string,key:string) 清除保存字符串
+---@field GetStoredInteger fun(cache:gamecache,missionKey:string,key:string):integer 缓存读取整数 [C]
+---@field GetStoredReal fun(cache:gamecache,missionKey:string,key:string):number 缓存读取实数 [C]
+---@field GetStoredBoolean fun(cache:gamecache,missionKey:string,key:string):boolean 读取布尔值
+---@field GetStoredString fun(cache:gamecache,missionKey:string,key:string):string 读取字符串 [C]
+---@field RestoreUnit fun(cache:gamecache,missionKey:string,key:string,forWhichPlayer:player,x:number,y:number,facing:number):unit 恢复单位
+---@field InitHashtable fun():hashtable [1.24] 新建哈希表 [C]
+---@field SaveInteger fun(table:hashtable,parentKey:integer,childKey:integer,value:integer) [1.24] 保存整数 [C]
+---@field SaveReal fun(table:hashtable,parentKey:integer,childKey:integer,value:number) [1.24] 保存实数 [C]
+---@field SaveBoolean fun(table:hashtable,parentKey:integer,childKey:integer,value:boolean) [1.24] 保存布尔 [C]
+---@field SaveStr fun(table:hashtable,parentKey:integer,childKey:integer,value:string):boolean [1.24] 保存字符串 [C]
+---@field SavePlayerHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichPlayer:player):boolean [1.24] 保存玩家 [C]
+---@field SaveWidgetHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichWidget:widget):boolean 保存小部件句柄
+---@field SaveDestructableHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichDestructable:destructable):boolean [1.24] 保存可破坏物 [C]
+---@field SaveItemHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichItem:item):boolean [1.24] 保存物品 [C]
+---@field SaveUnitHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichUnit:unit):boolean [1.24] 保存单位 [C]
+---@field SaveAbilityHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichAbility:ability):boolean 保存技能
+---@field SaveTimerHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTimer:timer):boolean [1.24] 保存计时器 [C]
+---@field SaveTriggerHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTrigger:trigger):boolean [1.24] 保存触发器 [C]
+---@field SaveTriggerConditionHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTriggercondition:triggercondition):boolean [1.24] 保存触发条件 [C]
+---@field SaveTriggerActionHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTriggeraction:triggeraction):boolean [1.24] 保存触发动作 [C]
+---@field SaveTriggerEventHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichEvent:event):boolean [1.24] 保存触发事件 [C]
+---@field SaveForceHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichForce:force):boolean [1.24] 保存玩家组 [C]
+---@field SaveGroupHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichGroup:group):boolean [1.24] 保存单位组 [C]
+---@field SaveLocationHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichLocation:location):boolean [1.24] 保存点 [C]
+---@field SaveRectHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichRect:rect):boolean [1.24] 保存区域(矩型) [C]
+---@field SaveBooleanExprHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichBoolexpr:boolexpr):boolean [1.24] 保存布尔表达式 [C]
+---@field SaveSoundHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichSound:sound):boolean [1.24] 保存音效 [C]
+---@field SaveEffectHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichEffect:effect):boolean [1.24] 保存特效 [C]
+---@field SaveUnitPoolHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichUnitpool:unitpool):boolean [1.24] 保存单位池 [C]
+---@field SaveItemPoolHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichItempool:itempool):boolean [1.24] 保存物品池 [C]
+---@field SaveQuestHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichQuest:quest):boolean [1.24] 保存任务 [C]
+---@field SaveQuestItemHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichQuestitem:questitem):boolean [1.24] 保存任务要求 [C]
+---@field SaveDefeatConditionHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichDefeatcondition:defeatcondition):boolean [1.24] 保存失败条件 [C]
+---@field SaveTimerDialogHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTimerdialog:timerdialog):boolean [1.24] 保存计时器窗口 [C]
+---@field SaveLeaderboardHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichLeaderboard:leaderboard):boolean [1.24] 保存排行榜 [C]
+---@field SaveMultiboardHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichMultiboard:multiboard):boolean [1.24] 保存多面板 [C]
+---@field SaveMultiboardItemHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichMultiboarditem:multiboarditem):boolean [1.24] 保存多面板项目 [C]
+---@field SaveTrackableHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTrackable:trackable):boolean [1.24] 保存可追踪物 [C]
+---@field SaveDialogHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichDialog:dialog):boolean [1.24] 保存对话框 [C]
+---@field SaveButtonHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichButton:button):boolean [1.24] 保存对话框按钮 [C]
+---@field SaveTextTagHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichTexttag:texttag):boolean [1.24] 保存漂浮文字 [C]
+---@field SaveLightningHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichLightning:lightning):boolean [1.24] 保存闪电效果 [C]
+---@field SaveImageHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichImage:image):boolean [1.24] 保存图像 [C]
+---@field SaveUbersplatHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichUbersplat:ubersplat):boolean [1.24] 保存地面纹理变化 [C]
+---@field SaveRegionHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichRegion:region):boolean [1.24] 保存区域(不规则) [C]
+---@field SaveFogStateHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichFogState:fogstate):boolean [1.24] 保存迷雾状态 [C]
+---@field SaveFogModifierHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichFogModifier:fogmodifier):boolean [1.24] 保存可见度修正器 [C]
+---@field SaveAgentHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichAgent:agent):boolean [1.24] 保存实体对象 [C]
+---@field SaveHashtableHandle fun(table:hashtable,parentKey:integer,childKey:integer,whichHashtable:hashtable):boolean [1.24] 保存哈希表 [C]
+---@field LoadInteger fun(table:hashtable,parentKey:integer,childKey:integer):integer [1.24] 从哈希表提取整数 [C]
+---@field LoadReal fun(table:hashtable,parentKey:integer,childKey:integer):number [1.24] 从哈希表提取实数 [C]
+---@field LoadBoolean fun(table:hashtable,parentKey:integer,childKey:integer):boolean [1.24] 从哈希表提取布尔 [C]
+---@field LoadStr fun(table:hashtable,parentKey:integer,childKey:integer):string [1.24] 从哈希表提取字符串 [C]
+---@field LoadPlayerHandle fun(table:hashtable,parentKey:integer,childKey:integer):player [1.24] 从哈希表提取玩家 [C]
+---@field LoadWidgetHandle fun(table:hashtable,parentKey:integer,childKey:integer):widget 加载小部件
+---@field LoadDestructableHandle fun(table:hashtable,parentKey:integer,childKey:integer):destructable [1.24] 从哈希表提取可破坏物 [C]
+---@field LoadItemHandle fun(table:hashtable,parentKey:integer,childKey:integer):item [1.24] 从哈希表提取物品 [C]
+---@field LoadUnitHandle fun(table:hashtable,parentKey:integer,childKey:integer):unit [1.24] 从哈希表提取单位 [C]
+---@field LoadAbilityHandle fun(table:hashtable,parentKey:integer,childKey:integer):ability 加载技能
+---@field LoadTimerHandle fun(table:hashtable,parentKey:integer,childKey:integer):timer [1.24] 从哈希表提取计时器 [C]
+---@field LoadTriggerHandle fun(table:hashtable,parentKey:integer,childKey:integer):trigger [1.24] 从哈希表提取触发器 [C]
+---@field LoadTriggerConditionHandle fun(table:hashtable,parentKey:integer,childKey:integer):triggercondition [1.24] 从哈希表提取触发条件 [C]
+---@field LoadTriggerActionHandle fun(table:hashtable,parentKey:integer,childKey:integer):triggeraction [1.24] 从哈希表提取触发动作 [C]
+---@field LoadTriggerEventHandle fun(table:hashtable,parentKey:integer,childKey:integer):event [1.24] 从哈希表提取触发事件 [C]
+---@field LoadForceHandle fun(table:hashtable,parentKey:integer,childKey:integer):force [1.24] 从哈希表提取玩家组 [C]
+---@field LoadGroupHandle fun(table:hashtable,parentKey:integer,childKey:integer):group [1.24] 从哈希表提取单位组 [C]
+---@field LoadLocationHandle fun(table:hashtable,parentKey:integer,childKey:integer):location [1.24] 从哈希表提取点 [C]
+---@field LoadRectHandle fun(table:hashtable,parentKey:integer,childKey:integer):rect [1.24] 从哈希表提取区域(矩型) [C]
+---@field LoadBooleanExprHandle fun(table:hashtable,parentKey:integer,childKey:integer):boolexpr [1.24] 从哈希表提取布尔表达式 [C]
+---@field LoadSoundHandle fun(table:hashtable,parentKey:integer,childKey:integer):sound [1.24] 从哈希表提取音效 [C]
+---@field LoadEffectHandle fun(table:hashtable,parentKey:integer,childKey:integer):effect [1.24] 从哈希表提取特效 [C]
+---@field LoadUnitPoolHandle fun(table:hashtable,parentKey:integer,childKey:integer):unitpool [1.24] 从哈希表提取单位池 [C]
+---@field LoadItemPoolHandle fun(table:hashtable,parentKey:integer,childKey:integer):itempool [1.24] 从哈希表提取物品池 [C]
+---@field LoadQuestHandle fun(table:hashtable,parentKey:integer,childKey:integer):quest [1.24] 从哈希表提取任务 [C]
+---@field LoadQuestItemHandle fun(table:hashtable,parentKey:integer,childKey:integer):questitem [1.24] 从哈希表提取任务要求 [C]
+---@field LoadDefeatConditionHandle fun(table:hashtable,parentKey:integer,childKey:integer):defeatcondition [1.24] 从哈希表提取失败条件 [C]
+---@field LoadTimerDialogHandle fun(table:hashtable,parentKey:integer,childKey:integer):timerdialog [1.24] 从哈希表提取计时器窗口 [C]
+---@field LoadLeaderboardHandle fun(table:hashtable,parentKey:integer,childKey:integer):leaderboard [1.24] 从哈希表提取排行榜 [C]
+---@field LoadMultiboardHandle fun(table:hashtable,parentKey:integer,childKey:integer):multiboard [1.24] 从哈希表提取多面板 [C]
+---@field LoadMultiboardItemHandle fun(table:hashtable,parentKey:integer,childKey:integer):multiboarditem [1.24] 从哈希表提取多面板项目 [C]
+---@field LoadTrackableHandle fun(table:hashtable,parentKey:integer,childKey:integer):trackable [1.24] 从哈希表提取可追踪物 [C]
+---@field LoadDialogHandle fun(table:hashtable,parentKey:integer,childKey:integer):dialog [1.24] 从哈希表提取对话框 [C]
+---@field LoadButtonHandle fun(table:hashtable,parentKey:integer,childKey:integer):button [1.24] 从哈希表提取对话框按钮 [C]
+---@field LoadTextTagHandle fun(table:hashtable,parentKey:integer,childKey:integer):texttag [1.24] 从哈希表提取漂浮文字 [C]
+---@field LoadLightningHandle fun(table:hashtable,parentKey:integer,childKey:integer):lightning [1.24] 从哈希表提取闪电效果 [C]
+---@field LoadImageHandle fun(table:hashtable,parentKey:integer,childKey:integer):image [1.24] 从哈希表提取图象 [C]
+---@field LoadUbersplatHandle fun(table:hashtable,parentKey:integer,childKey:integer):ubersplat [1.24] 从哈希表提取地面纹理变化 [C]
+---@field LoadRegionHandle fun(table:hashtable,parentKey:integer,childKey:integer):region [1.24] 从哈希表提取区域(不规则) [C]
+---@field LoadFogStateHandle fun(table:hashtable,parentKey:integer,childKey:integer):fogstate [1.24] 从哈希表提取迷雾状态 [C]
+---@field LoadFogModifierHandle fun(table:hashtable,parentKey:integer,childKey:integer):fogmodifier [1.24] 从哈希表提取可见度修正器 [C]
+---@field LoadHashtableHandle fun(table:hashtable,parentKey:integer,childKey:integer):hashtable [1.24] 从哈希表提取哈希表 [C]
+---@field HaveSavedInteger fun(table:hashtable,parentKey:integer,childKey:integer):boolean 是否有保存整数
+---@field HaveSavedReal fun(table:hashtable,parentKey:integer,childKey:integer):boolean 是否有保存实数
+---@field HaveSavedBoolean fun(table:hashtable,parentKey:integer,childKey:integer):boolean 是否有保存布尔
+---@field HaveSavedString fun(table:hashtable,parentKey:integer,childKey:integer):boolean 是否有保存字符串
+---@field HaveSavedHandle fun(table:hashtable,parentKey:integer,childKey:integer):boolean 是否有保存句柄
+---@field RemoveSavedInteger fun(table:hashtable,parentKey:integer,childKey:integer) 移除保存整数
+---@field RemoveSavedReal fun(table:hashtable,parentKey:integer,childKey:integer) 移除保存实数
+---@field RemoveSavedBoolean fun(table:hashtable,parentKey:integer,childKey:integer) 移除保存布尔
+---@field RemoveSavedString fun(table:hashtable,parentKey:integer,childKey:integer) 移除保存字符串
+---@field RemoveSavedHandle fun(table:hashtable,parentKey:integer,childKey:integer) 移除保存句柄
+---@field FlushParentHashtable fun(table:hashtable) [1.24] 清空哈希表 [C]
+---@field FlushChildHashtable fun(table:hashtable,parentKey:integer) [1.24] 清空哈希表主索引 [C]
+---@field GetRandomInt fun(lowBound:integer,highBound:integer):integer 随机数字
+---@field GetRandomReal fun(lowBound:number,highBound:number):number 随机数
+---@field CreateUnitPool fun():unitpool 新建单位池 
+---@field DestroyUnitPool fun(whichPool:unitpool) 删除单位池 
+---@field UnitPoolAddUnitType fun(whichPool:unitpool,unitId:integer,weight:number) 添加单位类型 
+---@field UnitPoolRemoveUnitType fun(whichPool:unitpool,unitId:integer) 删除单位类型 
+---@field PlaceRandomUnit fun(whichPool:unitpool,forWhichPlayer:player,x:number,y:number,facing:number):unit 选择放置单位 
+---@field CreateItemPool fun():itempool 新建物品池 
+---@field DestroyItemPool fun(whichItemPool:itempool) 删除物品池 
+---@field ItemPoolAddItemType fun(whichItemPool:itempool,itemId:integer,weight:number) 添加物品类型 
+---@field ItemPoolRemoveItemType fun(whichItemPool:itempool,itemId:integer) 删除物品类型 
+---@field PlaceRandomItem fun(whichItemPool:itempool,x:number,y:number):item 选择放置物品 
+---@field ChooseRandomCreep fun(level:integer):integer 随机中立单位类型
+---@field ChooseRandomNPBuilding fun():integer 随机中立建筑类型
+---@field ChooseRandomItem fun(level:integer):integer 随机选择物品
+---@field ChooseRandomItemEx fun(whichType:itemtype,level:integer):integer 选择随机物品(扩展)
+---@field SetRandomSeed fun(seed:integer) 设置随机种子
+---@field SetTerrainFog fun(a:number,b:number,c:number,d:number,e:number) 设置地形迷雾
+---@field ResetTerrainFog fun() 重置地形迷雾
+---@field SetUnitFog fun(a:number,b:number,c:number,d:number,e:number) 设置单位迷雾
+---@field SetTerrainFogEx fun(style:integer,zstart:number,zend:number,density:number,red:number,green:number,blue:number) 设置迷雾 
+---@field DisplayTextToPlayer fun(toPlayer:player,x:number,y:number,message:string) 对玩家显示文本消息(自动限时) 
+---@field DisplayTimedTextToPlayer fun(toPlayer:player,x:number,y:number,duration:number,message:string) 对玩家显示文本消息(指定时间) 
+---@field DisplayTimedTextFromPlayer fun(toPlayer:player,x:number,y:number,duration:number,message:string) 对玩家显示文本消息(指定时间)(玩家)
+---@field ClearTextMessages fun() 清空文本信息(所有玩家) 
+---@field SetDayNightModels fun(terrainDNCFile:string,unitDNCFile:string) 设置昼夜模型
+---@field SetSkyModel fun(skyModelFile:string) 设置天空
+---@field EnableUserControl fun(b:boolean) 启用/禁用玩家控制权(所有玩家) 
+---@field EnableUserUI fun(b:boolean) 启用用户UI
+---@field SuspendTimeOfDay fun(b:boolean) 暂停昼夜循环
+---@field SetTimeOfDayScale fun(r:number) 设置昼夜时间流逝速度 
+---@field GetTimeOfDayScale fun():number 获取昼夜时间流逝速度
+---@field ShowInterface fun(flag:boolean,fadeDuration:number) 开启/关闭 信箱模式(所有玩家) 
+---@field PauseGame fun(flag:boolean) 暂停/恢复游戏 
+---@field UnitAddIndicator fun(whichUnit:unit,red:integer,green:integer,blue:integer,alpha:integer) 闪动指示器(对单位) 
+---@field AddIndicator fun(whichWidget:widget,red:integer,green:integer,blue:integer,alpha:integer) 添加指示器
+---@field PingMinimap fun(x:number,y:number,duration:number) 小地图信号(所有玩家) 
+---@field PingMinimapEx fun(x:number,y:number,duration:number,red:integer,green:integer,blue:integer,extraEffects:boolean) 小地图信号(指定颜色)(所有玩家) 
+---@field EnableOcclusion fun(flag:boolean) 允许/禁止闭塞(所有玩家) 
+---@field SetIntroShotText fun(introText:string) 设置开场文字
+---@field SetIntroShotModel fun(introModelPath:string) 设置开场模型
+---@field EnableWorldFogBoundary fun(b:boolean) 允许/禁止 边界染色(所有玩家) 
+---@field PlayModelCinematic fun(modelName:string) 播放模型动画
+---@field PlayCinematic fun(movieName:string) 播放电影
+---@field ForceUIKey fun(key:string) 强制UI按键
+---@field ForceUICancel fun() 强制UI取消
+---@field DisplayLoadDialog fun() 显示加载对话框
+---@field SetAltMinimapIcon fun(iconPath:string) 改变小地图的特殊图标
+---@field DisableRestartMission fun(flag:boolean) 禁用 重新开始任务按钮
+---@field CreateTextTag fun():texttag 新建漂浮文字 
+---@field DestroyTextTag fun(t:texttag) 销毁漂浮文字
+---@field SetTextTagText fun(t:texttag,s:string,height:number) 改变文字内容 
+---@field SetTextTagPos fun(t:texttag,x:number,y:number,heightOffset:number) 改变位置(坐标) 
+---@field SetTextTagPosUnit fun(t:texttag,whichUnit:unit,heightOffset:number) 设置漂浮文字位置(单位)
+---@field SetTextTagColor fun(t:texttag,red:integer,green:integer,blue:integer,alpha:integer) 改变颜色 
+---@field SetTextTagVelocity fun(t:texttag,xvel:number,yvel:number) 设置速率 
+---@field SetTextTagVisibility fun(t:texttag,flag:boolean) 显示/隐藏 (所有玩家) 
+---@field SetTextTagSuspended fun(t:texttag,flag:boolean) 设置漂浮文字暂停
+---@field SetTextTagPermanent fun(t:texttag,flag:boolean) 设置漂浮文字永久
+---@field SetTextTagAge fun(t:texttag,age:number) 设置漂浮文字年龄
+---@field SetTextTagLifespan fun(t:texttag,lifespan:number) 设置漂浮文字生命期
+---@field SetTextTagFadepoint fun(t:texttag,fadepoint:number) 设置漂浮文字淡出点
+---@field SetReservedLocalHeroButtons fun(reserved:integer) 保留英雄按钮
+---@field GetAllyColorFilterState fun():integer 结盟滤色镜的设置值
+---@field SetAllyColorFilterState fun(state:integer) 设置结盟滤色镜
+---@field GetCreepCampFilterState fun():boolean 野生单位显示是开启的
+---@field SetCreepCampFilterState fun(state:boolean) 显示/隐藏野生生物图标在小地图
+---@field EnableMinimapFilterButtons fun(enableAlly:boolean,enableCreep:boolean) 允许/禁止小地图按钮
+---@field EnableDragSelect fun(state:boolean,ui:boolean) 允许/禁止框选
+---@field EnablePreSelect fun(state:boolean,ui:boolean) 允许/禁止预选
+---@field EnableSelect fun(state:boolean,ui:boolean) 允许/禁止选择
+---@field CreateTrackable fun(trackableModelPath:string,x:number,y:number,facing:number):trackable 新建可追踪物 
+---@field CreateQuest fun():quest 新建任务 
+---@field DestroyQuest fun(whichQuest:quest) 销毁任务
+---@field QuestSetTitle fun(whichQuest:quest,title:string) 设置任务标题
+---@field QuestSetDescription fun(whichQuest:quest,description:string) 设置任务描述
+---@field QuestSetIconPath fun(whichQuest:quest,iconPath:string) 设置任务图标路径
+---@field QuestSetRequired fun(whichQuest:quest,required:boolean) 设置任务必须
+---@field QuestSetCompleted fun(whichQuest:quest,completed:boolean) 设置任务完成
+---@field QuestSetDiscovered fun(whichQuest:quest,discovered:boolean) 设置任务发现
+---@field QuestSetFailed fun(whichQuest:quest,failed:boolean) 设置任务失败
+---@field QuestSetEnabled fun(whichQuest:quest,enabled:boolean) 启用/禁用 任务 
+---@field IsQuestRequired fun(whichQuest:quest):boolean 任务是必须完成的
+---@field IsQuestCompleted fun(whichQuest:quest):boolean 任务完成
+---@field IsQuestDiscovered fun(whichQuest:quest):boolean 任务已发现
+---@field IsQuestFailed fun(whichQuest:quest):boolean 任务失败
+---@field IsQuestEnabled fun(whichQuest:quest):boolean 允许任务
+---@field QuestCreateItem fun(whichQuest:quest):questitem 创建任务条件
+---@field QuestItemSetDescription fun(whichQuestItem:questitem,description:string) 设置任务条件描述
+---@field QuestItemSetCompleted fun(whichQuestItem:questitem,completed:boolean) 设置任务条件完成
+---@field IsQuestItemCompleted fun(whichQuestItem:questitem):boolean 任务条件完成
+---@field CreateDefeatCondition fun():defeatcondition 创建失败条件
+---@field DestroyDefeatCondition fun(whichCondition:defeatcondition) 销毁失败条件
+---@field DefeatConditionSetDescription fun(whichCondition:defeatcondition,description:string) 设置失败条件描述
+---@field FlashQuestDialogButton fun() 闪动任务对话框按钮
+---@field ForceQuestDialogUpdate fun() 强制任务对话框更新
+---@field CreateTimerDialog fun(t:timer):timerdialog 新建计时器窗口 
+---@field DestroyTimerDialog fun(whichDialog:timerdialog) 销毁计时器窗口
+---@field TimerDialogSetTitle fun(whichDialog:timerdialog,title:string) 设置计时器窗口标题
+---@field TimerDialogSetTitleColor fun(whichDialog:timerdialog,red:integer,green:integer,blue:integer,alpha:integer) 改变计时器窗口文字颜色 
+---@field TimerDialogSetTimeColor fun(whichDialog:timerdialog,red:integer,green:integer,blue:integer,alpha:integer) 改变计时器窗口计时颜色 
+---@field TimerDialogSetSpeed fun(whichDialog:timerdialog,speedMultFactor:number) 设置计时器窗口速率 
+---@field TimerDialogDisplay fun(whichDialog:timerdialog,display:boolean) 显示/隐藏 计时器窗口(所有玩家) 
+---@field IsTimerDialogDisplayed fun(whichDialog:timerdialog):boolean 判断计时器窗口是否显示
+---@field TimerDialogSetRealTimeRemaining fun(whichDialog:timerdialog,timeRemaining:number) 设置计时器窗口剩余时间
+---@field CreateLeaderboard fun():leaderboard 新建排行榜 
+---@field DestroyLeaderboard fun(lb:leaderboard) 销毁排行榜
+---@field LeaderboardDisplay fun(lb:leaderboard,show:boolean) 显示/隐藏 
+---@field IsLeaderboardDisplayed fun(lb:leaderboard):boolean 排行榜是否显示
+---@field LeaderboardGetItemCount fun(lb:leaderboard):integer 行数
+---@field LeaderboardSetSizeByItemCount fun(lb:leaderboard,count:integer) 设置排行榜大小
+---@field LeaderboardAddItem fun(lb:leaderboard,label:string,value:integer,p:player) 添加排行榜项目
+---@field LeaderboardRemoveItem fun(lb:leaderboard,index:integer) 移除排行榜项目
+---@field LeaderboardRemovePlayerItem fun(lb:leaderboard,p:player) 移除排行榜玩家项目
+---@field LeaderboardClear fun(lb:leaderboard) 清空 
+---@field LeaderboardSortItemsByValue fun(lb:leaderboard,ascending:boolean) 按值排序排行榜项目
+---@field LeaderboardSortItemsByPlayer fun(lb:leaderboard,ascending:boolean) 按玩家排序排行榜项目
+---@field LeaderboardSortItemsByLabel fun(lb:leaderboard,ascending:boolean) 按标签排序排行榜项目
+---@field LeaderboardHasPlayerItem fun(lb:leaderboard,p:player):boolean 排行榜是否有玩家项目
+---@field LeaderboardGetPlayerIndex fun(lb:leaderboard,p:player):integer 获取排行榜玩家索引
+---@field LeaderboardSetLabel fun(lb:leaderboard,label:string) 设置排行榜标签
+---@field LeaderboardGetLabelText fun(lb:leaderboard):string 获取排行榜标签文本
+---@field PlayerSetLeaderboard fun(toPlayer:player,lb:leaderboard) 设置玩家使用的排行榜 
+---@field PlayerGetLeaderboard fun(toPlayer:player):leaderboard 获取玩家排行榜
+---@field LeaderboardSetLabelColor fun(lb:leaderboard,red:integer,green:integer,blue:integer,alpha:integer) 设置文字颜色 
+---@field LeaderboardSetValueColor fun(lb:leaderboard,red:integer,green:integer,blue:integer,alpha:integer) 设置数值颜色 
+---@field LeaderboardSetStyle fun(lb:leaderboard,showLabel:boolean,showNames:boolean,showValues:boolean,showIcons:boolean) 设置排行榜样式
+---@field LeaderboardSetItemValue fun(lb:leaderboard,whichItem:integer,val:integer) 设置排行榜项目值
+---@field LeaderboardSetItemLabel fun(lb:leaderboard,whichItem:integer,val:string) 设置排行榜项目标签
+---@field LeaderboardSetItemStyle fun(lb:leaderboard,whichItem:integer,showLabel:boolean,showValue:boolean,showIcon:boolean) 设置排行榜项目样式
+---@field LeaderboardSetItemLabelColor fun(lb:leaderboard,whichItem:integer,red:integer,green:integer,blue:integer,alpha:integer) 设置排行榜项目标签颜色
+---@field LeaderboardSetItemValueColor fun(lb:leaderboard,whichItem:integer,red:integer,green:integer,blue:integer,alpha:integer) 设置排行榜项目值颜色
+---@field CreateMultiboard fun():multiboard 新建多面板 
+---@field DestroyMultiboard fun(lb:multiboard) 销毁多面板
+---@field MultiboardDisplay fun(lb:multiboard,show:boolean) 显示/隐藏 
+---@field IsMultiboardDisplayed fun(lb:multiboard):boolean 多列面板 是已显示的
+---@field MultiboardMinimize fun(lb:multiboard,minimize:boolean) 最大/最小化 
+---@field IsMultiboardMinimized fun(lb:multiboard):boolean 多列面板 是最小化的
+---@field MultiboardClear fun(lb:multiboard) 清除 多列面板
+---@field MultiboardSetTitleText fun(lb:multiboard,label:string) 改变 多列面板 标题
+---@field MultiboardGetTitleText fun(lb:multiboard):string 多列面板 的标题
+---@field MultiboardSetTitleTextColor fun(lb:multiboard,red:integer,green:integer,blue:integer,alpha:integer) 设置标题颜色 
+---@field MultiboardGetRowCount fun(lb:multiboard):integer 获得多列面板 的行数
+---@field MultiboardGetColumnCount fun(lb:multiboard):integer 获得多列面板 的列数
+---@field MultiboardSetColumnCount fun(lb:multiboard,count:integer) 改变多列面板'列数'
+---@field MultiboardSetRowCount fun(lb:multiboard,count:integer) 改变多列面板'行数'
+---@field MultiboardSetItemsStyle fun(lb:multiboard,showValues:boolean,showIcons:boolean) 设置所有项目显示风格 
+---@field MultiboardSetItemsValue fun(lb:multiboard,value:string) 设置所有项目文本 
+---@field MultiboardSetItemsValueColor fun(lb:multiboard,red:integer,green:integer,blue:integer,alpha:integer) 设置所有项目颜色 
+---@field MultiboardSetItemsWidth fun(lb:multiboard,width:number) 设置所有项目宽度 
+---@field MultiboardSetItemsIcon fun(lb:multiboard,iconPath:string) 设置所有项目图标 
+---@field MultiboardGetItem fun(lb:multiboard,row:integer,column:integer):multiboarditem 多面板项目 
+---@field MultiboardReleaseItem fun(mbi:multiboarditem) 删除多面板项目 
+---@field MultiboardSetItemStyle fun(mbi:multiboarditem,showValue:boolean,showIcon:boolean) 设置指定项目显示风格 
+---@field MultiboardSetItemValue fun(mbi:multiboarditem,val:string) 设置指定项目文本 
+---@field MultiboardSetItemValueColor fun(mbi:multiboarditem,red:integer,green:integer,blue:integer,alpha:integer) 设置指定项目颜色 
+---@field MultiboardSetItemWidth fun(mbi:multiboarditem,width:number) 设置指定项目宽度 
+---@field MultiboardSetItemIcon fun(mbi:multiboarditem,iconFileName:string) 设置指定项目图标 
+---@field MultiboardSuppressDisplay fun(flag:boolean) 显示/隐藏多面板模式 
+---@field SetCameraPosition fun(x:number,y:number) 设置相机位置
+---@field SetCameraQuickPosition fun(x:number,y:number) 设置空格键转向点(所有玩家) 
+---@field SetCameraBounds fun(x1:number,y1:number,x2:number,y2:number,x3:number,y3:number,x4:number,y4:number) 设置可用镜头区域(所有玩家) 
+---@field StopCamera fun() 停止播放镜头(所有玩家) 
+---@field ResetToGameCamera fun(duration:number) 重置游戏镜头(所有玩家) 
+---@field PanCameraTo fun(x:number,y:number) 平移相机到
+---@field PanCameraToTimed fun(x:number,y:number,duration:number) 平移镜头(所有玩家)(限时) 
+---@field PanCameraToWithZ fun(x:number,y:number,zOffsetDest:number) 平移相机到指定Z
+---@field PanCameraToTimedWithZ fun(x:number,y:number,zOffsetDest:number,duration:number) 指定高度平移镜头(所有玩家)(限时) 
+---@field SetCinematicCamera fun(cameraModelFile:string) 播放电影镜头(所有玩家) 
+---@field SetCameraRotateMode fun(x:number,y:number,radiansToSweep:number,duration:number) 指定点旋转镜头(所有玩家)(弧度)(限时) 
+---@field SetCameraField fun(whichField:camerafield,value:number,duration:number) 设置镜头属性(所有玩家)(限时) 
+---@field AdjustCameraField fun(whichField:camerafield,offset:number,duration:number) 调整相机字段
+---@field SetCameraTargetController fun(whichUnit:unit,xoffset:number,yoffset:number,inheritOrientation:boolean) 锁定镜头到单位(所有玩家) 
+---@field SetCameraOrientController fun(whichUnit:unit,xoffset:number,yoffset:number) 锁定镜头到单位(固定镜头源)(所有玩家) 
+---@field CreateCameraSetup fun():camerasetup 创建相机设置
+---@field CameraSetupSetField fun(whichSetup:camerasetup,whichField:camerafield,value:number,duration:number) 相机设置字段
+---@field CameraSetupGetField fun(whichSetup:camerasetup,whichField:camerafield):number 镜头属性(指定镜头) 
+---@field CameraSetupSetDestPosition fun(whichSetup:camerasetup,x:number,y:number,duration:number) 相机设置目标位置
+---@field CameraSetupGetDestPositionLoc fun(whichSetup:camerasetup):location 摄象机的目标
+---@field CameraSetupGetDestPositionX fun(whichSetup:camerasetup):number 获取相机目标X坐标
+---@field CameraSetupGetDestPositionY fun(whichSetup:camerasetup):number 获取相机目标Y坐标
+---@field CameraSetupApply fun(whichSetup:camerasetup,doPan:boolean,panTimed:boolean) 应用相机设置
+---@field CameraSetupApplyWithZ fun(whichSetup:camerasetup,zDestOffset:number) 应用相机设置(带Z)
+---@field CameraSetupApplyForceDuration fun(whichSetup:camerasetup,doPan:boolean,forceDuration:number) 应用镜头(所有玩家)(限时) 
+---@field CameraSetupApplyForceDurationWithZ fun(whichSetup:camerasetup,zDestOffset:number,forceDuration:number) 应用相机设置强制持续时间(带Z)
+---@field CameraSetTargetNoise fun(mag:number,velocity:number) 设置相机目标噪音
+---@field CameraSetSourceNoise fun(mag:number,velocity:number) 设置相机源噪音
+---@field CameraSetTargetNoiseEx fun(mag:number,velocity:number,vertOnly:boolean) 摇晃镜头目标(所有玩家) 
+---@field CameraSetSourceNoiseEx fun(mag:number,velocity:number,vertOnly:boolean) 摇晃镜头源(所有玩家) 
+---@field CameraSetSmoothingFactor fun(factor:number) 设置相机平滑因子
+---@field SetCineFilterTexture fun(filename:string) 设置电影滤镜纹理
+---@field SetCineFilterBlendMode fun(whichMode:blendmode) 设置电影滤镜混合模式
+---@field SetCineFilterTexMapFlags fun(whichFlags:texmapflags) 设置电影滤镜纹理映射标志
+---@field SetCineFilterStartUV fun(minu:number,minv:number,maxu:number,maxv:number) 设置电影滤镜起始UV
+---@field SetCineFilterEndUV fun(minu:number,minv:number,maxu:number,maxv:number) 设置电影滤镜结束UV
+---@field SetCineFilterStartColor fun(red:integer,green:integer,blue:integer,alpha:integer) 设置电影滤镜起始颜色
+---@field SetCineFilterEndColor fun(red:integer,green:integer,blue:integer,alpha:integer) 设置电影滤镜结束颜色
+---@field SetCineFilterDuration fun(duration:number) 设置电影滤镜持续时间
+---@field DisplayCineFilter fun(flag:boolean) 显示电影滤镜
+---@field IsCineFilterDisplayed fun():boolean 是否显示电影滤镜
+---@field SetCinematicScene fun(portraitUnitId:integer,color:playercolor,speakerTitle:string,text:string,sceneDuration:number,voiceoverDuration:number) 设置电影场景 
+---@field EndCinematicScene fun() 结束电影场景
+---@field ForceCinematicSubtitles fun(flag:boolean) 强制电影字幕
+---@field GetCameraMargin fun(whichMargin:integer):number 获取镜头边距 
+---@field GetCameraBoundMinX fun():number 获取镜头X最小边界 
+---@field GetCameraBoundMinY fun():number 获取镜头Y最小边界 
+---@field GetCameraBoundMaxX fun():number 获取镜头X最大边界 
+---@field GetCameraBoundMaxY fun():number 获取镜头Y最大边界 
+---@field GetCameraField fun(whichField:camerafield):number 当前摄象机的数值
+---@field GetCameraTargetPositionX fun():number 当前摄象机的目标的 X 坐标
+---@field GetCameraTargetPositionY fun():number 当前摄象机的目标的 Y 坐标
+---@field GetCameraTargetPositionZ fun():number 当前摄象机的目标的 Z 坐标
+---@field GetCameraTargetPositionLoc fun():location 当前摄象机的目标
+---@field GetCameraEyePositionX fun():number 当前摄象机的位置的 X 坐标
+---@field GetCameraEyePositionY fun():number 当前摄象机的位置的 Y 坐标
+---@field GetCameraEyePositionZ fun():number 当前摄象机的位置的 Z 坐标
+---@field GetCameraEyePositionLoc fun():location 当前照相机的位置
+---@field NewSoundEnvironment fun(environmentName:string) 新建声音环境
+---@field CreateSound fun(fileName:string,looping:boolean,is3D:boolean,stopwhenoutofrange:boolean,fadeInRate:integer,fadeOutRate:integer,eaxSetting:string):sound 创建声音
+---@field CreateSoundFilenameWithLabel fun(fileName:string,looping:boolean,is3D:boolean,stopwhenoutofrange:boolean,fadeInRate:integer,fadeOutRate:integer,SLKEntryName:string):sound 创建带标签的声音文件名
+---@field CreateSoundFromLabel fun(soundLabel:string,looping:boolean,is3D:boolean,stopwhenoutofrange:boolean,fadeInRate:integer,fadeOutRate:integer):sound 从标签创建声音
+---@field CreateMIDISound fun(soundLabel:string,fadeInRate:integer,fadeOutRate:integer):sound 创建MIDI声音
+---@field SetSoundParamsFromLabel fun(soundHandle:sound,soundLabel:string) 从标签设置声音参数
+---@field SetSoundDistanceCutoff fun(soundHandle:sound,cutoff:number) 设置声音距离截止
+---@field SetSoundChannel fun(soundHandle:sound,channel:integer) 设置声音通道
+---@field SetSoundVolume fun(soundHandle:sound,volume:integer) 设置音效音量 
+---@field SetSoundPitch fun(soundHandle:sound,pitch:number) 设置声音音调
+---@field SetSoundPlayPosition fun(soundHandle:sound,millisecs:integer) 设置音效播放时间点 
+---@field SetSoundDistances fun(soundHandle:sound,minDist:number,maxDist:number) 设置3D声音距离
+---@field SetSoundConeAngles fun(soundHandle:sound,inside:number,outside:number,outsideVolume:integer) 设置声音锥角
+---@field SetSoundConeOrientation fun(soundHandle:sound,x:number,y:number,z:number) 设置声音锥方向
+---@field SetSoundPosition fun(soundHandle:sound,x:number,y:number,z:number) 设置3D音效位置(指定坐标) 
+---@field SetSoundVelocity fun(soundHandle:sound,x:number,y:number,z:number) 设置声音速度
+---@field AttachSoundToUnit fun(soundHandle:sound,whichUnit:unit) 附加声音到单位
+---@field StartSound fun(soundHandle:sound) 开始播放声音
+---@field StopSound fun(soundHandle:sound,killWhenDone:boolean,fadeOut:boolean) 停止声音
+---@field KillSoundWhenDone fun(soundHandle:sound) 完成时销毁声音
+---@field SetMapMusic fun(musicName:string,random:boolean,index:integer) 设置背景音乐列表 
+---@field ClearMapMusic fun() 清除地图音乐
+---@field PlayMusic fun(musicName:string) 播放音乐
+---@field PlayMusicEx fun(musicName:string,frommsecs:integer,fadeinmsecs:integer) 播放音乐(扩展)
+---@field StopMusic fun(fadeOut:boolean) 停止音乐
+---@field ResumeMusic fun() 恢复音乐
+---@field PlayThematicMusic fun(musicFileName:string) 播放主题音乐 [C]
+---@field PlayThematicMusicEx fun(musicFileName:string,frommsecs:integer) 跳播主题音乐 
+---@field EndThematicMusic fun() 停止主题音乐[C]
+---@field SetMusicVolume fun(volume:integer) 设置背景音乐音量 
+---@field SetMusicPlayPosition fun(millisecs:integer) 设置背景音乐播放时间点 
+---@field SetThematicMusicPlayPosition fun(millisecs:integer) 设置主题音乐播放时间点 
+---@field SetSoundDuration fun(soundHandle:sound,duration:integer) 设置声音持续时间
+---@field GetSoundDuration fun(soundHandle:sound):integer 获取声音持续时间
+---@field GetSoundFileDuration fun(musicFileName:string):integer 获取声音文件持续时间
+---@field VolumeGroupSetVolume fun(vgroup:volumegroup,scale:number) 设置多通道音量 
+---@field VolumeGroupReset fun() 重置音量组
+---@field GetSoundIsPlaying fun(soundHandle:sound):boolean 获取声音是否播放中
+---@field GetSoundIsLoading fun(soundHandle:sound):boolean 获取声音是否加载中
+---@field RegisterStackedSound fun(soundHandle:sound,byPosition:boolean,rectwidth:number,rectheight:number) 注册堆叠声音
+---@field UnregisterStackedSound fun(soundHandle:sound,byPosition:boolean,rectwidth:number,rectheight:number) 注销堆叠声音
+---@field AddWeatherEffect fun(where:rect,effectID:integer):weathereffect 新建天气效果 
+---@field RemoveWeatherEffect fun(whichEffect:weathereffect) 移除天气效果
+---@field EnableWeatherEffect fun(whichEffect:weathereffect,enable:boolean) 打开/关闭天气效果
+---@field TerrainDeformCrater fun(x:number,y:number,radius:number,depth:number,duration:integer,permanent:boolean):terraindeformation 新建地形变化:弹坑 
+---@field TerrainDeformRipple fun(x:number,y:number,radius:number,depth:number,duration:integer,count:integer,spaceWaves:number,timeWaves:number,radiusStartPct:number,limitNeg:boolean):terraindeformation 新建地形变化:波纹 
+---@field TerrainDeformWave fun(x:number,y:number,dirX:number,dirY:number,distance:number,speed:number,radius:number,depth:number,trailTime:integer,count:integer):terraindeformation 新建地形变化:冲击波 
+---@field TerrainDeformRandom fun(x:number,y:number,radius:number,minDelta:number,maxDelta:number,duration:integer,updateInterval:integer):terraindeformation 新建地形变化:随机 
+---@field TerrainDeformStop fun(deformation:terraindeformation,duration:integer) 停止地形变化 
+---@field TerrainDeformStopAll fun() 停止所有地域变形
+---@field AddSpecialEffect fun(modelName:string,x:number,y:number):effect 新建特效(创建到坐标) 
+---@field AddSpecialEffectLoc fun(modelName:string,where:location):effect 新建特效(创建到点) 
+---@field AddSpecialEffectTarget fun(modelName:string,targetWidget:widget,attachPointName:string):effect 新建特效(创建到单位) 
+---@field DestroyEffect fun(whichEffect:effect) 销毁特效
+---@field AddSpellEffect fun(abilityString:string,t:effecttype,x:number,y:number):effect 添加法术效果
+---@field AddSpellEffectLoc fun(abilityString:string,t:effecttype,where:location):effect 添加法术效果(位置)
+---@field AddSpellEffectById fun(abilityId:integer,t:effecttype,x:number,y:number):effect 新建特效(指定技能，创建到坐标) 
+---@field AddSpellEffectByIdLoc fun(abilityId:integer,t:effecttype,where:location):effect 新建特效(指定技能，创建到点) 
+---@field AddSpellEffectTarget fun(modelName:string,t:effecttype,targetWidget:widget,attachPoint:string):effect 添加法术效果目标
+---@field AddSpellEffectTargetById fun(abilityId:integer,t:effecttype,targetWidget:widget,attachPoint:string):effect 新建特效(指定技能，创建到单位) 
+---@field AddLightning fun(codeName:string,checkVisibility:boolean,x1:number,y1:number,x2:number,y2:number):lightning 新建闪电效果 
+---@field AddLightningEx fun(codeName:string,checkVisibility:boolean,x1:number,y1:number,z1:number,x2:number,y2:number,z2:number):lightning 新建闪电效果(指定Z轴) 
+---@field DestroyLightning fun(whichBolt:lightning):boolean 销毁闪电
+---@field MoveLightning fun(whichBolt:lightning,checkVisibility:boolean,x1:number,y1:number,x2:number,y2:number):boolean 移动闪电
+---@field MoveLightningEx fun(whichBolt:lightning,checkVisibility:boolean,x1:number,y1:number,z1:number,x2:number,y2:number,z2:number):boolean 移动闪电效果(指定坐标) 
+---@field GetLightningColorA fun(whichBolt:lightning):number 获取闪电颜色A
+---@field GetLightningColorR fun(whichBolt:lightning):number 获取闪电颜色R
+---@field GetLightningColorG fun(whichBolt:lightning):number 获取闪电颜色G
+---@field GetLightningColorB fun(whichBolt:lightning):number 获取闪电颜色B
+---@field SetLightningColor fun(whichBolt:lightning,r:number,g:number,b:number,a:number):boolean 设置闪电颜色
+---@field GetAbilityEffect fun(abilityString:string,t:effecttype,index:integer):string 获取技能效果
+---@field GetAbilityEffectById fun(abilityId:integer,t:effecttype,index:integer):string 获取技能效果(按ID)
+---@field GetAbilitySound fun(abilityString:string,t:soundtype):string 获取技能声音
+---@field GetAbilitySoundById fun(abilityId:integer,t:soundtype):string 获取技能声音(按ID)
+---@field GetTerrainCliffLevel fun(x:number,y:number):integer 地形悬崖高度(指定坐标) 
+---@field SetWaterBaseColor fun(red:integer,green:integer,blue:integer,alpha:integer) 设置水颜色 
+---@field SetWaterDeforms fun(val:boolean) 设置 水变形 开/关
+---@field GetTerrainType fun(x:number,y:number):integer 指定坐标地形 
+---@field GetTerrainVariance fun(x:number,y:number):integer 地形样式(指定坐标) 
+---@field SetTerrainType fun(x:number,y:number,terrainType:integer,variation:integer,area:integer,shape:integer) 改变地形类型(指定坐标) 
+---@field IsTerrainPathable fun(x:number,y:number,t:pathingtype):boolean 地形通行状态关闭(指定坐标) 
+---@field SetTerrainPathable fun(x:number,y:number,t:pathingtype,flag:boolean) 设置地形通行状态(指定坐标) 
+---@field CreateImage fun(file:string,sizeX:number,sizeY:number,sizeZ:number,posX:number,posY:number,posZ:number,originX:number,originY:number,originZ:number,imageType:integer):image 新建图像 
+---@field DestroyImage fun(whichImage:image) 删除图像
+---@field ShowImage fun(whichImage:image,flag:boolean) 显示/隐藏 
+---@field SetImageConstantHeight fun(whichImage:image,flag:boolean,height:number) 改变图像高度
+---@field SetImagePosition fun(whichImage:image,x:number,y:number,z:number) 改变图像位置(指定坐标) 
+---@field SetImageColor fun(whichImage:image,red:integer,green:integer,blue:integer,alpha:integer) 改变图像颜色 
+---@field SetImageRender fun(whichImage:image,flag:boolean) 改变图像着色状态
+---@field SetImageRenderAlways fun(whichImage:image,flag:boolean) 改变图像永久着色状态
+---@field SetImageAboveWater fun(whichImage:image,flag:boolean,useWaterAlpha:boolean) 改变图像水上状态
+---@field SetImageType fun(whichImage:image,imageType:integer) 改变图像类型
+---@field CreateUbersplat fun(x:number,y:number,name:string,red:integer,green:integer,blue:integer,alpha:integer,forcePaused:boolean,noBirthTime:boolean):ubersplat 新建地面纹理变化 
+---@field DestroyUbersplat fun(whichSplat:ubersplat) 删除地面纹理
+---@field ResetUbersplat fun(whichSplat:ubersplat) 重置地面纹理
+---@field FinishUbersplat fun(whichSplat:ubersplat) 完成地面纹理
+---@field ShowUbersplat fun(whichSplat:ubersplat,flag:boolean) 显示/隐藏 地面纹理变化
+---@field SetUbersplatRender fun(whichSplat:ubersplat,flag:boolean) 改变地面纹理着色状态
+---@field SetUbersplatRenderAlways fun(whichSplat:ubersplat,flag:boolean) 改变地面纹理永久着色状态
+---@field SetBlight fun(whichPlayer:player,x:number,y:number,radius:number,addBlight:boolean) 创建/删除荒芜地表(圆范围)(指定坐标) 
+---@field SetBlightRect fun(whichPlayer:player,r:rect,addBlight:boolean) 创建/删除荒芜地表(矩形区域) 
+---@field SetBlightPoint fun(whichPlayer:player,x:number,y:number,addBlight:boolean) 设置荒芜点
+---@field SetBlightLoc fun(whichPlayer:player,whichLocation:location,radius:number,addBlight:boolean) 设置荒芜位置
+---@field CreateBlightedGoldmine fun(id:player,x:number,y:number,face:number):unit 新建不死族金矿 
+---@field IsPointBlighted fun(x:number,y:number):boolean 坐标点被荒芜地表覆盖 
+---@field SetDoodadAnimation fun(x:number,y:number,radius:number,doodadID:integer,nearestOnly:boolean,animName:string,animRandom:boolean) 播放圆范围内地形装饰物动画 
+---@field SetDoodadAnimationRect fun(r:rect,doodadID:integer,animName:string,animRandom:boolean) 播放矩形区域内地形装饰物动画 
+---@field StartMeleeAI fun(num:player,script:string) 启动对战 AI
+---@field StartCampaignAI fun(num:player,script:string) 启动战役 AI
+---@field CommandAI fun(num:player,command:integer,data:integer) 发送 AI 命令
+---@field PauseCompAI fun(p:player,pause:boolean) 暂停/恢复 AI脚本运行 
+---@field GetAIDifficulty fun(num:player):aidifficulty 对战 AI
+---@field RemoveGuardPosition fun(hUnit:unit) 忽略单位的警戒点
+---@field RecycleGuardPosition fun(hUnit:unit) 恢复指定单位的警戒点
+---@field RemoveAllGuardPositions fun(num:player) 忽略所有单位的警戒点
+---@field Cheat fun(cheatStr:string) ** Cheat标签 **
+---@field IsNoVictoryCheat fun():boolean 无法胜利 
+---@field IsNoDefeatCheat fun():boolean 无法失败 
+---@field Preload fun(filename:string) 预读文件
+---@field PreloadEnd fun(timeout:number) 开始预读
+---@field PreloadStart fun() 开始预读
+---@field PreloadRefresh fun() 预读刷新
+---@field PreloadEndEx fun() 预读结束(扩展)
+---@field PreloadGenClear fun() 预读生成清除
+---@field PreloadGenStart fun() 预读生成开始
+---@field PreloadGenEnd fun(filename:string) 预读生成结束
+---@field Preloader fun(filename:string) 预读一批文件
+
+local jass = {}
+
+---@cast jass JASS
+return jass

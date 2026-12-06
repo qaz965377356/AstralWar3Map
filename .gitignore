@@ -1,0 +1,18 @@
+# 工具目录与离线二进制（约 178 MB，详见 docs/工具链与环境配置指南.md）
+tools/
+
+# 打包镜像副产物（保留主产出 AstralSpire.w3x，忽略重复镜像）
+map.w3x
+
+# Python / Node / 编辑器缓存与系统临时文件
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+node_modules/
+*.log
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db

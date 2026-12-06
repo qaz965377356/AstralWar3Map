@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""《碎渊高塔 / Astral Spire》一键出包脚本：门禁校验 -> 同步 imp.ini & 镜像脚本 -> 直连 w3x2lni 后端生成 AstralSpire.w3x。"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_SRC = ROOT / "scripts"
+SCRIPTS_MIRROR = ROOT / "map" / "scripts"
+MAP_DIR = ROOT / "map"
+RES_DIR = MAP_DIR / "resource"
+IMP_PATH = MAP_DIR / "table" / "imp.ini"
+DEFAULT_OUT = ROOT / "AstralSpire.w3x"
+
+
+def find_w2l_root() -> Path:
+    env = os.environ.get("W2L_DIR")
+    if env and (Path(env) / "bin" / "w3x2lni-lua.exe").is_file():
+        return Path(env)
+    candidates = [
+        ROOT / "tools" / "w3x2lni",
+        ROOT.parent / "AI框架1.4.16.1" / "tools" / "w3x2lni",
+    ]
+    for p in candidates:
+        if (p / "bin" / "w3x2lni-lua.exe").is_file():
+            return p
+    raise FileNotFoundError("未找到 w3x2lni 工具目录（可设置 W2L_DIR 环境变量）")
+
+
+def sync_imp_ini() -> int:
+    entries = []
+    for p in sorted(RES_DIR.rglob("*")):
+        if p.is_file():
+            rel = str(p.relative_to(RES_DIR)).replace("/", "\\")
+            if rel.lower() == "war3mapmap.blp":
+                continue
+            entries.append(rel.replace("\\", "\\\\"))
+    lines = ["import = {"] + [f'    "{e}",' for e in entries] + ["}", ""]
+    IMP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    IMP_PATH.write_text("\n".join(lines), encoding="utf-8")
+    return len(entries)
+
+
+def mirror_scripts() -> int:
+    if SCRIPTS_MIRROR.exists():
+        shutil.rmtree(SCRIPTS_MIRROR)
+    count = 0
+    for src in sorted(SCRIPTS_SRC.rglob("*.lua")):
+        rel = src.relative_to(SCRIPTS_SRC)
+        dst = SCRIPTS_MIRROR / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+        count += 1
+    main_lua = SCRIPTS_SRC / "main.lua"
+    if main_lua.is_file():
+        shutil.copy2(main_lua, MAP_DIR / "map" / "main.lua")
+    return count
+
+
+def run_w2l_obj(w2l_root: Path, map_dir: Path, out_path: Path) -> None:
+    lua_exe = w2l_root / "bin" / "w3x2lni-lua.exe"
+    script_dir = w2l_root / "script"
+    runner = (
+        "package.path = '?.lua;?/init.lua;' .. package.path\n"
+        "package.cpath = '../bin/?.dll;' .. package.cpath\n"
+        "local fs = require 'bee.filesystem'\n"
+        "package.loaded['backend.w2l_path'] = fs.current_path():parent_path()\n"
+        "_W2L_MODE = 'CLI'\n"
+        "arg = {\n"
+        "    [0] = 'w2l.exe',\n"
+        "    'obj',\n"
+        f"    [[{map_dir}]],\n"
+        f"    [[{out_path}]],\n"
+        "}\n"
+        "require 'backend'\n"
+    )
+    res = subprocess.run(
+        [str(lua_exe), "-"],
+        input=runner,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        cwd=script_dir,
+        check=True,
+    )
+    if res.stderr and res.stderr.strip():
+        print(res.stderr.strip(), file=sys.stderr)
+        raise RuntimeError("w3x2lni 打包报错，请查看上方 stderr")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="《碎渊高塔》一键校验并打包 .w3x")
+    parser.add_argument("--out", default=str(DEFAULT_OUT), help="输出 .w3x 路径")
+    parser.add_argument("--skip-check", action="store_true", help="跳过门禁校验（不推荐）")
+    args = parser.parse_args()
+
+    if not args.skip_check:
+        print("[1/4] Running gameplay, terrain & balance gate...")
+        subprocess.run([sys.executable, str(ROOT / "docs" / "py" / "check_gameplay.py")], cwd=ROOT, check=True)
+
+    print("[2/4] Syncing map/table/imp.ini ...")
+    imp_count = sync_imp_ini()
+    print(f"[OK] Synced imp.ini ({imp_count} resources).")
+
+    print("[3/4] Mirroring scripts/ -> map/scripts/ & map/map/main.lua ...")
+    copied = mirror_scripts()
+    print(f"[OK] Mirrored {copied} Lua files.")
+
+    w2l_root = find_w2l_root()
+    out_path = Path(args.out).resolve()
+    if out_path.exists():
+        out_path.unlink()
+
+    print(f"[4/4] Packing via w3x2lni obj -> {out_path.name} ...")
+    run_w2l_obj(w2l_root, MAP_DIR, out_path)
+
+    if not out_path.is_file():
+        raise RuntimeError(f"打包未生成目标文件: {out_path}")
+    header = out_path.read_bytes()[:4]
+    if header != b"HM3W":
+        raise RuntimeError(f"输出文件头异常（预期 HM3W，实际 {header!r}）")
+    size_mb = out_path.stat().st_size / (1024.0 * 1024.0)
+    # 同步维护 map.w3x（供 tools/运行.lua 启动）与 AstralSpire.w3x 双副本
+    mirror_out = ROOT / ("AstralSpire.w3x" if out_path.name.lower() == "map.w3x" else "map.w3x")
+    if mirror_out.resolve() != out_path:
+        shutil.copy2(out_path, mirror_out)
+    print(f"[OK] Built {out_path} ({size_mb:.2f} MB, valid HM3W header) & synced {mirror_out.name}.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        sys.exit(1)

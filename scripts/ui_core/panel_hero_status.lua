@@ -1,0 +1,1070 @@
+---[L2/UI] 自绘英雄状态栏 + 独立 16 槽浮动 Buff/Debuff 图标带（通用 ui_core）
+---彻底铺满原版底部单位信息槽（x: 0.196~0.510, y: 0.000~0.145），100% 不透明黑曜金底板 + 隐藏原版 3D 头像/血蓝条/文字，
+---消除透底与双重重影；非英雄单位（基地/商店/箭塔）及弹窗开启期间自动隐藏并恢复原版面板。
+---异步安全：选中事件与 IsUnitSelected 均为本地只读；刷新只读本机同步状态、只改本机 Frame。
+
+local Bridge = require "bridge.engine_bridge"
+local UiKit = require "ui_core.ui_kit"
+local UiPool = require "ui_core.ui_pool"
+local UiLayoutCfg = require "config.ui_layout_cfg"
+local BuffManager = require "core.buff_manager"
+local AttrManager = require "core.attr_manager"
+local Entity = require "core.entity"
+
+---@class PanelHeroStatus
+local Panel = {}
+
+local _providers = {
+    getScore = nil,
+    getMetaSummary = nil,
+    getHero = nil,
+}
+
+---由模式按需注入自定义英雄查找或局外/战绩摘要提供器
+---@param opts { getScore:fun(pid:integer):string|nil, getMetaSummary:fun(pid:integer):string|nil, getHero:fun(player:any):any|nil }
+function Panel.configure(opts)
+    opts = opts or {}
+    if opts.getScore ~= nil then
+        _providers.getScore = opts.getScore
+    end
+    if opts.getMetaSummary ~= nil then
+        _providers.getMetaSummary = opts.getMetaSummary
+    end
+    if opts.getHero ~= nil then
+        _providers.getHero = opts.getHero
+    end
+end
+
+local REFRESH_INTERVAL = 0.15
+local DETAIL_NATIVE_NAME = "SimpleInfoPanelUnitDetail"
+
+local ICON_VELA = {
+    fire    = [[vela\icons\VelaElementFire.blp]],
+    frost   = [[vela\icons\VelaElementFrost.blp]],
+    thunder = [[vela\icons\VelaElementThunder.blp]],
+}
+local NAME_VELA = {
+    fire    = "烈焰形态",
+    frost   = "冰霜形态",
+    thunder = "雷霆形态",
+}
+local ICON_HAWKE_IDLE  = [[ReplaceableTextures\PassiveButtons\PASBTNDevotion.blp]]
+local ICON_HAWKE_RALLY = [[ReplaceableTextures\CommandButtons\BTNInnerFire.blp]]
+local ICON_WARLORD_BLOOD  = [[warlord\icons\WarlordBloodHud.blp]]
+local ICON_WARLORD_CHARGE = [[warlord\icons\WarlordChargeHud.blp]]
+local ICON_DK_HUMAN       = [[dragonknight\icons\DragonKnightHumanHud.blp]]
+local ICON_DK_DRAGON      = [[dragonknight\icons\DragonKnightDragonHud.blp]]
+local ICON_PRISM       = [[vela\icons\VelaPrism.blp]]
+local ICON_DEFAULT     = [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]]
+
+local ICON_BY_TYPE = {
+    Hmkg = [[ReplaceableTextures\CommandButtons\BTNHeroMountainKing.blp]],
+    Hpal = [[ReplaceableTextures\CommandButtons\BTNHeroPaladin.blp]],
+    Hamg = [[ReplaceableTextures\CommandButtons\BTNHeroArchMage.blp]],
+    Udea = [[ReplaceableTextures\CommandButtons\BTNHeroDeathKnight.blp]],
+    Ulic = [[ReplaceableTextures\CommandButtons\BTNHeroLich.blp]],
+    Udre = [[ReplaceableTextures\CommandButtons\BTNHeroDreadLord.blp]],
+    Ucrl = [[ReplaceableTextures\CommandButtons\BTNHeroCryptLord.blp]],
+    H005 = [[dragonknight\icons\BTNDragonFormToggle.blp]],
+    H006 = [[dragonknight\icons\BTNDragonFormRevert.blp]],
+    H007 = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
+}
+
+local _inited = false
+local _dockBox = nil
+local _root = nil
+local _portraitBox = nil
+local _iconTex = nil
+local _levelBox = nil
+local _levelText = nil
+local _classBox = nil
+local _classText = nil
+local _nameText = nil
+local _tagText = nil
+local _hpBar = nil
+local _mpBar = nil
+local _specBox = nil
+local _specIcon = nil
+local _specText = nil
+local _specBar = nil
+local _prismPips = {}
+local _coreBox = nil
+local _statText = nil
+local _extText = nil
+
+---@type table[] 独立浮动 Buff 槽 { box, icon, cdText, stackText, btn, buff }
+local _buffSlots = {}
+local _tipBox = nil
+local _tipTitle = nil
+local _tipBody = nil
+
+---@type unit|nil
+local _selected = nil
+---@type table[]
+local _hiddenFrames = {}
+---@type table[]|nil
+local _nativeHidden = nil
+local _panelVisible = false
+local _dockW = 0.314
+local _activeBuffCount = 0
+local _hoveredSlot = nil
+local _layoutKey = nil
+local _detectPortrait = nil
+local _detectDone = false
+local _detectedW = nil
+
+---@return table
+local function cfg()
+    return require("config.ui_layout_cfg").hud.heroStatus
+end
+
+local function setShow(frame, show)
+    if frame ~= nil and frame ~= 0 then
+        Bridge.UI.setVisible(frame, show == true)
+    end
+end
+
+local function utf8Head(str, maxChars)
+    if type(str) ~= "string" or str == "" then
+        return ""
+    end
+    if type(utf8) == "table" and type(utf8.offset) == "function" then
+        local off = utf8.offset(str, (maxChars or 2) + 1)
+        if off ~= nil then
+            return string.sub(str, 1, off - 1)
+        end
+        return str
+    end
+    return string.sub(str, 1, (maxChars or 2) * 3)
+end
+
+---提取短职业徽章文本（优先取选人 tag，如 "力量 · 统帅"）
+local function classLabelFor(d)
+    if not d.own then
+        return d.friendly and "友军 · 英雄" or "敌方 · 领主"
+    end
+    if d.tag ~= nil and d.tag ~= "" then
+        local a, b = string.match(d.tag, "^([^·]+)·%s*([^·]+)")
+        if a ~= nil and b ~= nil then
+            local bShort = utf8Head(b, 2)
+            return string.gsub(a, "%s+", "") .. "·" .. bShort
+        end
+        return d.tag
+    end
+    if d.primary == "int" then
+        return "智力 · 法系"
+    elseif d.primary == "agi" then
+        return "敏捷 · 物理"
+    end
+    return "力量 · 战士"
+end
+
+local function iconFor(unit, option)
+    if option ~= nil and option.icon ~= nil then
+        return option.icon
+    end
+    local typeId = Bridge.Util.id2s(Bridge.Unit.typeId(unit) or 0)
+    return ICON_BY_TYPE[typeId] or ICON_DEFAULT
+end
+
+local function resolveNativeHidden()
+    if _nativeHidden ~= nil then
+        return _nativeHidden
+    end
+    local list = cfg().hideNames or {}
+    local found, missing = {}, false
+    for i = 1, #list do
+        local f = Bridge.UI.findSimpleFrame(list[i], 0)
+        if f ~= nil then
+            found[#found + 1] = f
+        else
+            missing = true
+        end
+    end
+    if not missing then
+        _nativeHidden = found
+    end
+    return found
+end
+
+---探测原版 6 格物品栏左缘，确保底部状态栏在任何分辨率下都不遮挡原生背包
+local function detectDockWidth(c)
+    local portrait = Bridge.UI.getPortrait()
+    if portrait == nil then
+        return c.dock.w
+    end
+    if _detectDone and _detectPortrait == portrait and _detectedW ~= nil then
+        return _detectedW
+    end
+    local detail = Bridge.UI.getFrameParent(portrait)
+        or Bridge.UI.findSimpleFrame(DETAIL_NATIVE_NAME, 0)
+    local minLeft = nil
+    if detail ~= nil then
+        local patterns = c.keepPatterns or {}
+        for i = 1, #patterns do
+            local found = Bridge.UI.findChildrenByPattern(detail, patterns[i])
+            for j = 1, #found do
+                local r = Bridge.UI.getFrameRect(found[j])
+                if r ~= nil and r.left > c.dock.left + 0.16 and (minLeft == nil or r.left < minLeft) then
+                    minLeft = r.left
+                end
+            end
+        end
+    end
+    local w = c.dock.w
+    if minLeft ~= nil then
+        w = math.max(c.dockMinW or 0.220, math.min(c.dock.w, minLeft - c.dock.left - (c.dockGap or 0.003)))
+    end
+    _detectPortrait = portrait
+    _detectDone = true
+    _detectedW = w
+    return w
+end
+
+---重新布局 Dock 内部各元素（支持宽/窄自适应）
+local function layout()
+    local c = cfg()
+    local d = c.dock
+    local w = detectDockWidth(c)
+    local key = string.format("%.4f|%.4f|%.4f|%.4f", d.left, d.bottom, w, d.h)
+    if key == _layoutKey then
+        return
+    end
+    _layoutKey = key
+    _dockW = w
+
+    _dockBox.setSize(w, d.h)
+    Bridge.UI.setAbsPos(_root, Bridge.UI.Anchor.BOTTOM_LEFT, d.left, d.bottom)
+
+    -- 左侧头像列
+    local colX = 0.006
+    local pW = 0.064
+    local rx = colX + pW + 0.007
+    local rw = math.max(0.120, w - rx - 0.006)
+
+    -- 右侧 4 行
+    Bridge.UI.setSize(_nameText, rw * 0.58, 0.020)
+    Bridge.UI.setRelPos(_nameText, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.006)
+    Bridge.UI.setSize(_tagText, rw * 0.42, 0.020)
+    Bridge.UI.setRelPos(_tagText, Bridge.UI.Anchor.TOP_RIGHT, _root, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.007)
+
+    _hpBar.resize(rw, 0.019)
+    Bridge.UI.setRelPos(_hpBar.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.027)
+    _mpBar.resize(rw, 0.016)
+    Bridge.UI.setRelPos(_mpBar.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.048)
+
+    _specBox.setSize(rw, 0.024)
+    Bridge.UI.setRelPos(_specBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.067)
+    local barW = math.min(0.056, rw * 0.25)
+    Bridge.UI.setSize(_specText, math.max(0.05, rw - 0.026 - barW - 0.006), 0.018)
+    _specBar.resize(barW, 0.008)
+    Bridge.UI.setRelPos(_specBar.root, Bridge.UI.Anchor.RIGHT, _specBox.root, Bridge.UI.Anchor.RIGHT, -0.005, 0)
+    for i = 1, 2 do
+        Bridge.UI.setRelPos(_prismPips[i], Bridge.UI.Anchor.RIGHT, _specBox.root, Bridge.UI.Anchor.RIGHT,
+            -0.006 - (2 - i) * 0.012, 0)
+    end
+
+    _coreBox.setSize(rw, 0.022)
+    Bridge.UI.setRelPos(_coreBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.094)
+    Bridge.UI.setSize(_statText, rw - 0.008, 0.018)
+    Bridge.UI.setRelPos(_statText, Bridge.UI.Anchor.CENTER, _coreBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+
+    Bridge.UI.setSize(_extText, rw, 0.020)
+    Bridge.UI.setRelPos(_extText, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.119)
+end
+
+local _portraitHidden = false
+
+---显示/隐藏自绘面板，并同步隐藏/恢复原生控件与 3D 头像
+local function setPanelVisible(show)
+    show = show == true
+    local c = cfg()
+    if not show then
+        if _panelVisible then
+            setShow(_root, false)
+            setShow(_tipBox ~= nil and _tipBox.root or nil, false)
+            for i = 1, #_buffSlots do
+                _buffSlots[i].box.setVisible(false)
+            end
+            _panelVisible = false
+        end
+        for i = 1, #_hiddenFrames do
+            Bridge.UI.setSimpleFrameVisible(_hiddenFrames[i], true)
+        end
+        _hiddenFrames = {}
+        if _portraitHidden and c.hidePortrait ~= false then
+            _portraitHidden = false
+            Bridge.UI.setPortraitVisible(true)
+        end
+        _hoveredSlot = nil
+        return
+    end
+
+    local wasVisible = _panelVisible
+    if not wasVisible then
+        setShow(_root, true)
+        _panelVisible = true
+        if c.hidePortrait ~= false then
+            _portraitHidden = true
+        end
+    end
+    local frames = resolveNativeHidden()
+    if not wasVisible or #frames ~= #_hiddenFrames then
+        for i = 1, #frames do
+            Bridge.UI.setSimpleFrameVisible(frames[i], false)
+            _hiddenFrames[i] = frames[i]
+        end
+        if c.hidePortrait ~= false then
+            Bridge.UI.setPortraitVisible(false)
+        end
+    end
+end
+
+---收集选中英雄的展示数据（纯读）
+local function collect(unit)
+    local pid = Entity.getHeroPid(unit)
+    local owner = Bridge.Player.owner(unit)
+    local lp = Bridge.Player.localPlayer()
+    local friendly = owner ~= nil and lp ~= nil and not Bridge.Unit.isEnemy(unit, lp)
+    local option = pid ~= nil and Entity.getHeroOption(pid) or nil
+    local maxHp = Bridge.Unit.getMaxHp(unit) or 0
+    return {
+        unit     = unit,
+        pid      = pid,
+        own      = pid ~= nil,
+        friendly = friendly,
+        name     = option ~= nil and option.name or Bridge.Unit.name(unit),
+        tag      = option ~= nil and option.tag or nil,
+        primary  = option ~= nil and option.primary or nil,
+        icon     = iconFor(unit, option),
+        level    = math.max(1, Bridge.Hero.getLevel(unit) or 1),
+        hp       = math.max(0, Bridge.Unit.getHp(unit) or 0),
+        maxHp    = maxHp,
+        mp       = math.max(0, Bridge.Unit.getState(unit, Bridge.CONST.UNIT_STATE_MANA) or 0),
+        maxMp    = Bridge.Unit.getState(unit, Bridge.CONST.UNIT_STATE_MAX_MANA) or 0,
+        str      = Bridge.Hero.getStr(unit, true) or 0,
+        agi      = Bridge.Hero.getAgi(unit, true) or 0,
+        int      = Bridge.Hero.getInt(unit, true) or 0,
+        dmg      = math.floor((Bridge.Unit.getBaseDamage(unit) or 0) + 0.5),
+        armor    = math.floor((Bridge.Unit.getArmor(unit) or 0) + 0.5),
+        spd      = math.floor((Bridge.Unit.getMoveSpeed(unit) or 0) + 0.5),
+        total    = pid ~= nil and AttrManager.getTotal(pid) or nil,
+        buffs    = BuffManager.listVisual(unit),
+    }
+end
+
+---渲染内嵌英雄专属机制条
+local function renderSpec(d)
+    local ct = Bridge.Util.colorText
+    local fmt = UiKit.FormatNumber
+    local function setPips(show, count)
+        for i = 1, #_prismPips do
+            setShow(_prismPips[i], show)
+            if show then
+                Bridge.UI.setAlpha(_prismPips[i], (count or 0) >= i and 255 or 70)
+            end
+        end
+    end
+
+    if not d.own then
+        Bridge.UI.setTexture(_specIcon, d.icon)
+        _specBar.setFillTex(d.friendly and UiLayoutCfg.tex.barMp or UiLayoutCfg.tex.accentRed)
+        _specBar.setRatio(d.maxHp > 0 and d.hp / d.maxHp or 0)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, d.friendly and ct("38bdf8", "[友军英雄]") or ct("f87171", "[敌方英雄]"))
+        local bCnt = #d.buffs
+        Bridge.UI.setText(_specText,
+            (d.friendly and ct("38bdf8", "协防战友") or ct("f87171", "敌方头领"))
+            .. "  " .. ct("c5d0e0", bCnt > 0 and ("状态 " .. bCnt .. " 项") or "无附加状态"))
+        return
+    end
+
+    local widgetType = Entity.getHeroSpecWidget(d.pid)
+    local passiveSpec = Entity.getHeroSpec(d.pid, "passive")
+    Bridge.UI.setTexture(_specIcon, d.icon)
+
+    if widgetType == "vela" then
+        local st = Entity.getHeroSpec(d.pid, "vela") or {}
+        local element = st.element or "fire"
+        local elemHex = string.lower(UiLayoutCfg.elementColors[element] or "ffffff")
+        local res = st.resonance or 0
+        local prism = math.max(0, math.min(2, st.prism or 0))
+        Bridge.UI.setTexture(_specIcon, ICON_VELA[element] or ICON_VELA.fire)
+        _specBar.setFillTex(UiLayoutCfg.tex.barFlame)
+        _specBar.setRatio(res / 10)
+        setShow(_specBar.root, true)
+        setPips(true, prism)
+        Bridge.UI.setText(_tagText, ct(elemHex, "[" .. (NAME_VELA[element] or element) .. "]"))
+        Bridge.UI.setText(_specText,
+            ct("ffd166", "共鸣 " .. res .. "/10")
+            .. "  " .. ct("38bdf8", string.format("减CD+%.0f%% 法爆+%.0f%%", res * 1.2, res * 1.8)))
+    elseif widgetType == "hawke" then
+        local st = Entity.getHeroSpec(d.pid, "hawke") or {}
+        local remain = st.shieldRemain or 0
+        local maxV = st.shieldMax or 0
+        local rally = st.rallyRemain or 0
+        Bridge.UI.setTexture(_specIcon, rally > 0 and ICON_HAWKE_RALLY or ICON_HAWKE_IDLE)
+        _specBar.setFillTex(UiLayoutCfg.tex.barGold)
+        _specBar.setRatio(maxV > 0 and (remain / maxV) or 0)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, rally > 0
+            and ct("f87171", "[总攻 " .. rally .. "s]")
+            or ct("ffd166", string.format("[阵线 %d人]", st.allyCount or 0)))
+        Bridge.UI.setText(_specText,
+            ct("ffd166", "圣盾 " .. fmt(remain) .. "/" .. fmt(maxV))
+            .. "  " .. ct("38bdf8", string.format("+%d甲/+%d攻",
+                math.floor((st.armorBonus or 0) + 0.5), math.floor((st.dmgBonus or 0) + 0.5))))
+    elseif widgetType == "warlord" then
+        local st = Entity.getHeroSpec(d.pid, "warlord") or {}
+        if st.charging then
+            local ratio = math.max(0, math.min(1, st.chargeRatio or 0))
+            local tier = st.chargeTier or 1
+            local tierTag = tier >= 3 and "满蓄断岳!" or (tier == 2 and "二档重劈" or "蓄力起手")
+            Bridge.UI.setTexture(_specIcon, ICON_WARLORD_CHARGE)
+            _specBar.setFillTex(UiLayoutCfg.tex.barFlame)
+            _specBar.setRatio(ratio)
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, ct(tier >= 3 and "ffd166" or "fb923c", "[" .. tierTag .. "]"))
+            Bridge.UI.setText(_specText,
+                ct("ffd166", string.format("断岳蓄力 %.0f%%", ratio * 100))
+                .. "  " .. ct("c5d0e0", "移动或放技能可提前斩出"))
+        else
+            local tiers = st.tiers or 0
+            local shieldRemain = st.shieldRemain or 0
+            Bridge.UI.setTexture(_specIcon, ICON_WARLORD_BLOOD)
+            _specBar.setFillTex(st.stanceActive and UiLayoutCfg.tex.barFlame or UiLayoutCfg.tex.barGold)
+            _specBar.setRatio(tiers / 8)
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, st.stanceActive
+                and ct("f87171", string.format("[燃血 %d/8]", tiers))
+                or ct("ffd166", string.format("[血铠 %d/8]", tiers)))
+            local shPart = shieldRemain > 0 and ("  " .. ct("38bdf8", "血盾 " .. fmt(shieldRemain))) or ""
+            Bridge.UI.setText(_specText,
+                ct("ffd166", string.format("减伤%d%% 增伤+%d%%",
+                    math.floor((st.drPct or 0) + 0.5), math.floor((st.ampPct or 0) + 0.5)))
+                .. shPart)
+        end
+    elseif widgetType == "dragonknight" then
+        local st = Entity.getHeroSpec(d.pid, "dragonknight") or {}
+        local manaPct = math.max(0, math.min(100, st.manaPct or 0))
+        local stacks = st.furnaceStacks or 0
+        local shieldRemain = st.shieldRemain or 0
+        local shPart = shieldRemain > 0 and ("  " .. ct("38bdf8", "龙盾 " .. fmt(shieldRemain))) or ""
+        if st.isDragon then
+            Bridge.UI.setTexture(_specIcon, ICON_DK_DRAGON)
+            _specBar.setFillTex(UiLayoutCfg.tex.barFlame)
+            _specBar.setRatio(manaPct / 100)
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, ct("f87171", string.format("[红龙 %.1fs]", st.remainSec or 0)))
+            Bridge.UI.setText(_specText,
+                ct("fb923c", string.format("龙形态耗蓝 %d/s  法力 %d%%",
+                    math.floor((st.drainPerSec or 0) + 0.5), math.floor(manaPct + 0.5)))
+                .. shPart)
+        else
+            local ready = st.canTransform == true
+            Bridge.UI.setTexture(_specIcon, ICON_DK_HUMAN)
+            _specBar.setFillTex(ready and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+            _specBar.setRatio(math.min(1, manaPct / 50))
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, ready
+                and ct("ffd166", "[D 化龙就绪]")
+                or ct("94a3b8", string.format("[蓄蓝 %d%%/50%%]", math.floor(manaPct + 0.5))))
+            Bridge.UI.setText(_specText,
+                ct(ready and "ffd166" or "c5d0e0", ready and "按 D 化为红龙远程轰炸" or "剑士普攻/技能快速回蓝")
+                .. (stacks > 0 and ("  " .. ct("fb923c", string.format("熔炉 %d/5", stacks))) or "")
+                .. shPart)
+        end
+    elseif widgetType == "ranger" then
+        local st = Entity.getHeroSpec(d.pid, "ranger") or {}
+        local stacks = st.stacks or 0
+        local maxStacks = st.maxStacks or 6
+        local hasteRemain = st.hasteRemain or 0
+        local bonusSplit = st.bonusSplit or 0
+        Bridge.UI.setTexture(_specIcon, hasteRemain > 0
+            and [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]]
+            or [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]])
+        _specBar.setFillTex(hasteRemain > 0 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(maxStacks > 0 and (stacks / maxStacks) or 0)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, hasteRemain > 0
+            and ct("4ade80", string.format("[逐风 %.1fs]", hasteRemain))
+            or ct("ffd166", string.format("[箭意 %d/%d]", stacks, maxStacks)))
+        local splitNote = bonusSplit > 0 and ("  " .. ct("38bdf8", string.format("分裂箭 +%d", bonusSplit))) or ""
+        Bridge.UI.setText(_specText,
+            ct("ffd166", string.format("追风 %d/%d", stacks, maxStacks))
+            .. "  " .. ct("c5d0e0", string.format("连射 %d/3", st.hits or 0))
+            .. splitNote)
+    elseif widgetType == "swordimmortal" then
+        local st = Entity.getHeroSpec(d.pid, "swordimmortal") or {}
+        local rainStacks = st.rainStacks or 0
+        local rainThreshold = st.rainThreshold or 2
+        local giantReady = st.giantReady == true or rainStacks >= rainThreshold
+        local nextElem = st.nextElement or "thunder"
+        local qiStacks = st.qiStacks or 0
+        local maxQi = st.maxQi or 5
+        local bonusPct = st.skillAtkBonusPct or 25
+        local aspdPct = st.aspdPct or 0
+        local spdBonus = st.spdBonus or 0
+        local shieldRemain = st.shieldRemain or 0
+        Bridge.UI.setTexture(_specIcon, giantReady
+            and [[swordimmortal\icons\BTNSwordImmortalQ.blp]]
+            or [[swordimmortal\icons\PASBTNSwordImmortalPassive.blp]])
+        _specBar.setFillTex(giantReady and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(maxQi > 0 and (qiStacks / maxQi) or 0)
+        setShow(_specBar.root, true)
+        setPips(true, rainStacks)
+        Bridge.UI.setText(_tagText, giantReady
+            and ct("ffd166", "[太虚巨剑就绪]")
+            or ct("67e8f9", string.format("[剑雨 %d/%d]", rainStacks, rainThreshold)))
+        local elemPart = nextElem == "thunder" and ct("93c5fd", "下剑:天雷") or ct("fb923c", "下剑:离火")
+        local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("护盾 %d", math.floor(shieldRemain + 0.5)))) or ""
+        Bridge.UI.setText(_specText,
+            elemPart
+            .. "  " .. ct("ffd166", string.format("攻速+%d%% 移速+%d 技攻+%d%%",
+                math.floor(aspdPct + 0.5), math.floor(spdBonus + 0.5), math.floor(bonusPct + 0.5)))
+            .. "  " .. ct("86efac", string.format("剑意 %d/%d", math.floor(qiStacks + 0.5), math.floor(maxQi + 0.5)))
+            .. shieldPart)
+    elseif widgetType == "astral" then
+        local st = Entity.getHeroSpec(d.pid, "astral") or {}
+        local stacks = st.stacks or 0
+        local maxStacks = st.maxStacks or 4
+        local beaming = st.beaming == true
+        local beamRemain = st.beamRemain or 0
+        local shieldRemain = st.shieldRemain or 0
+        local ready = stacks >= maxStacks
+        Bridge.UI.setTexture(_specIcon, beaming
+            and [[astral\icons\BTNAstralR.blp]]
+            or (ready and [[astral\icons\BTNAstralQ.blp]] or [[astral\icons\PASBTNAstralPassive.blp]]))
+        _specBar.setFillTex(beaming and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(beaming and math.max(0.05, math.min(1, beamRemain / 4.5)) or (stacks / maxStacks))
+        setShow(_specBar.root, true)
+        setPips(true, stacks)
+        if beaming then
+            Bridge.UI.setText(_tagText, ct("ffd166", string.format("[星冠扫射 %.1fs]", beamRemain)))
+        elseif ready then
+            Bridge.UI.setText(_tagText, ct("7ceeff", "[星辉过载就绪]"))
+        else
+            Bridge.UI.setText(_tagText, ct("93c5fd", string.format("[星辉 %d/%d]", stacks, maxStacks)))
+        end
+        local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("星盾 %d", math.floor(shieldRemain + 0.5)))) or ""
+        Bridge.UI.setText(_specText,
+            ct("7ceeff", string.format("法强+%d%% 移速+%d%%", stacks * 6, stacks * 4))
+            .. (ready and ("  " .. ct("ffd166", "下次Q/W引爆光爆+回蓝")) or "")
+            .. shieldPart)
+    else
+        _specBar.setFillTex(UiLayoutCfg.tex.barGold)
+        _specBar.setRatio(passiveSpec ~= nil and passiveSpec.ratio or 1.0)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        if passiveSpec ~= nil and passiveSpec.icon ~= nil then
+            Bridge.UI.setTexture(_specIcon, passiveSpec.icon)
+        end
+        Bridge.UI.setText(_tagText, ct("ffd166", "[被动激活]"))
+        local pName = passiveSpec ~= nil and passiveSpec.title or "专属被动"
+        local pDesc = passiveSpec ~= nil and passiveSpec.text or ""
+        Bridge.UI.setText(_specText, ct("ffd166", pName) .. "  " .. ct("c5d0e0", pDesc))
+    end
+end
+
+---渲染独立 16 槽浮动 Buff/Debuff 带 + 底部扩展战斗属性行
+local function renderBuffsAndExt(d)
+    local c = cfg()
+    local ct = Bridge.Util.colorText
+    -- 减益居左优先，其余保持挂载顺序
+    local ordered = {}
+    for i = 1, #d.buffs do
+        if d.buffs[i].kind == "debuff" then
+            ordered[#ordered + 1] = d.buffs[i]
+        end
+    end
+    for i = 1, #d.buffs do
+        if d.buffs[i].kind ~= "debuff" then
+            ordered[#ordered + 1] = d.buffs[i]
+        end
+    end
+
+    local shown = 0
+    for i = 1, #_buffSlots do
+        local slot = _buffSlots[i]
+        local b = i <= #ordered and ordered[i] or nil
+        slot.buff = b
+        if b ~= nil then
+            shown = shown + 1
+            local borderTex
+            if b.kind == "debuff" then
+                borderTex = UiLayoutCfg.tex.accentRed
+            elseif b.hideRemain then
+                borderTex = UiLayoutCfg.tex.borderGoldBright
+            else
+                borderTex = UiLayoutCfg.tex.accentGreen
+            end
+            slot.box.setBorderTex(borderTex)
+            Bridge.UI.setTexture(slot.icon, b.icon or ICON_DEFAULT)
+
+            if not b.hideRemain and (b.remain or 0) > 0 then
+                Bridge.UI.setText(slot.cdText, ct("f5f2eb", math.ceil(b.remain) .. "s"))
+            else
+                Bridge.UI.setText(slot.cdText, "")
+            end
+            if (b.stacks or 1) > 1 then
+                Bridge.UI.setText(slot.stackText, ct("ffd166", "x" .. b.stacks))
+            else
+                Bridge.UI.setText(slot.stackText, "")
+            end
+            slot.box.setVisible(true)
+        else
+            slot.box.setVisible(false)
+        end
+    end
+    _activeBuffCount = shown
+
+    -- 更新第 4 行第 2 小行：扩展战斗属性
+    local t = d.own and d.total or nil
+    if t == nil then
+        if #ordered > 0 then
+            local names = {}
+            for i = 1, math.min(3, #ordered) do
+                local b = ordered[i]
+                names[#names + 1] = ct(b.kind == "debuff" and "f87171" or "ffd166", b.name)
+            end
+            Bridge.UI.setText(_extText, ct("c5d0e0", "状态: ") .. table.concat(names, "  "))
+        else
+            Bridge.UI.setText(_extText, ct("94a3b8", "只读目标 · 无扩展属性"))
+        end
+        return
+    end
+
+    local parts = {}
+    local function addChip(label, v, hex, isPct)
+        if v ~= nil and v > 0 then
+            local val = math.floor(v + 0.5)
+            parts[#parts + 1] = ct("c5d0e0", label .. " ")
+                .. ct(hex, isPct and (val .. "%") or tostring(val))
+        end
+    end
+    addChip("反伤", t.thorn, "c084fc", false)
+    addChip("物暴", t.crit, "fb923c", true)
+    addChip("暴伤", t.critDmg, "fb923c", true)
+    addChip("法爆", t.spellCrit, "38bdf8", true)
+    addChip("法暴伤", t.spellCritDmg, "38bdf8", true)
+    addChip("技伤", t.spellAmp, "38bdf8", true)
+    addChip("吸血", t.leech, "4ade80", true)
+    addChip("减CD", t.cdr, "38bdf8", true)
+    addChip("回复", t.regen, "4ade80", false)
+    addChip("顺劈", t.cleave, "ffd166", true)
+    addChip("分裂", t.split, "ffd166", false)
+
+    if #parts > 0 then
+        Bridge.UI.setText(_extText, table.concat(parts, "  "))
+    else
+        Bridge.UI.setText(_extText, ct("c5d0e0", "装备 / 天赋解锁暴击、吸血与冷却缩减"))
+    end
+end
+
+---渲染主体
+local function render(d)
+    local ct = Bridge.Util.colorText
+    local hpRatio = d.maxHp > 0 and d.hp / d.maxHp or 0
+    local mpRatio = d.maxMp > 0 and d.mp / d.maxMp or 0
+
+    Bridge.UI.setTexture(_iconTex, d.icon)
+    Bridge.UI.setText(_levelText, ct("ffd166", "Lv." .. d.level))
+    Bridge.UI.setText(_classText, ct("ffd166", classLabelFor(d)))
+
+    local hpTex = hpRatio > 0.5 and UiLayoutCfg.tex.barHp
+        or (hpRatio > 0.25 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.accentRed)
+    _hpBar.setFillTex(hpTex)
+    _hpBar.setRatio(hpRatio)
+    _hpBar.setText(ct("ffffff", math.floor(d.hp) .. " / " .. math.floor(d.maxHp)))
+
+    _mpBar.setRatio(mpRatio)
+    _mpBar.setText(ct("ffffff", math.floor(d.mp) .. " / " .. math.floor(d.maxMp)))
+
+    if d.own then
+        Bridge.UI.setText(_nameText, ct("f5f2eb", d.name))
+    elseif d.friendly then
+        Bridge.UI.setText(_nameText, ct("38bdf8", d.name))
+    else
+        Bridge.UI.setText(_nameText, ct("f87171", d.name))
+    end
+
+    local coreLine = table.concat({
+        ct("c5d0e0", "攻") .. ct("ffd166", tostring(d.dmg)),
+        ct("c5d0e0", "甲") .. ct("38bdf8", tostring(d.armor)),
+        ct("c5d0e0", "速") .. ct("4ade80", tostring(d.spd)),
+        ct("64748b", "/"),
+        ct("c5d0e0", "力") .. ct("f5f2eb", tostring(d.str)),
+        ct("c5d0e0", "敏") .. ct("f5f2eb", tostring(d.agi)),
+        ct("c5d0e0", "智") .. ct("f5f2eb", tostring(d.int)),
+    }, _dockW >= 0.275 and "  " or " ")
+    Bridge.UI.setText(_statText, coreLine)
+
+    renderSpec(d)
+    renderBuffsAndExt(d)
+end
+
+---刷新（0.15s 节流；纯本地视觉）
+local function refresh()
+    if not _inited then
+        return
+    end
+    if type(Bridge.UI.isWindowActive) == "function" and not Bridge.UI.isWindowActive() then
+        return
+    end
+    local lp = Bridge.Player.localPlayer()
+    if lp == nil then
+        _selected = nil
+        setPanelVisible(false)
+        return
+    end
+    local lpId = Bridge.Player.idOf(lp)
+    local ownHero = type(_providers.getHero) == "function" and _providers.getHero(lp) or Entity.getHero(lpId)
+    local okSel, isSel = pcall(Bridge.Unit.isSelected, ownHero, lp)
+    if okSel and isSel == true then
+        _selected = ownHero
+    elseif _selected == ownHero then
+        _selected = nil
+    end
+    if _selected ~= nil then
+        local okHero, heroFlag = pcall(Bridge.Unit.isHero, _selected)
+        if not okHero or heroFlag ~= true then
+            _selected = nil
+        end
+    end
+
+    local modalOpen = UiPool.topModal() ~= nil
+    if _selected == nil or modalOpen then
+        setPanelVisible(false)
+        return
+    end
+    local okCollect, d = pcall(collect, _selected)
+    if not okCollect or d == nil then
+        setPanelVisible(false)
+        return
+    end
+
+    layout()
+    render(d)
+    setPanelVisible(true)
+
+    -- 悬停 Buff 提示随倒计时实时更新，并自动避开第 2 行
+    local slot = _hoveredSlot
+    if slot ~= nil and slot.buff ~= nil and _tipBox ~= nil then
+        local b = slot.buff
+        local parts = {}
+        if b.tip ~= nil then
+            parts[#parts + 1] = b.tip
+        end
+        if (b.stacks or 1) > 1 then
+            parts[#parts + 1] = "层数 " .. b.stacks
+        end
+        if not b.hideRemain then
+            parts[#parts + 1] = string.format("剩余 %.0f 秒", b.remain or 0)
+        end
+        local c = cfg()
+        local rows = _activeBuffCount > (c.buffCols or 10) and 2 or 1
+        local tipY = c.buffBottom + rows * (c.buffSize + c.buffGap) + 0.004
+        Bridge.UI.setAbsPos(_tipBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, c.dock.left, tipY)
+        Bridge.UI.setText(_tipTitle, Bridge.Util.colorText(b.kind == "debuff" and "f87171" or "ffd166", b.name))
+        Bridge.UI.setText(_tipBody, Bridge.Util.colorText("f5f2eb", table.concat(parts, "  /  ")))
+        _tipBox.setVisible(true)
+    elseif _tipBox ~= nil then
+        _tipBox.setVisible(false)
+    end
+end
+
+---构建（幂等）：全部 Frame 预创建
+local function build()
+    if _inited or not Bridge.UI.isAvailable() then
+        return
+    end
+    local gameUI = Bridge.UI.getGameUI()
+    if gameUI == nil or gameUI == 0 then
+        return
+    end
+    _inited = true
+
+    local c = cfg()
+    local d = c.dock
+
+    -- ===== 主状态栏 Dock（100% 不透明铺满原版信息槽）=====
+    _dockBox = UiKit.CreateBox({
+        name = "hero_status_root",
+        parent = gameUI,
+        w = d.w,
+        h = d.h,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillObsidian,
+        inset = 0.0016,
+        borderAlpha = 255,
+        fillAlpha = 255,
+        ignoreTrack = true,
+    })
+    _root = _dockBox.root
+    Bridge.UI.setAbsPos(_root, Bridge.UI.Anchor.BOTTOM_LEFT, d.left, d.bottom)
+
+    -- 左侧头像框
+    _portraitBox = UiKit.CreateBox({
+        name = "hero_status_portrait",
+        parent = _root,
+        w = 0.064,
+        h = 0.084,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillInset,
+        inset = 0.0016,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(_portraitBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.008)
+
+    _iconTex = Bridge.UI.createBackdrop("hero_status_icon", _portraitBox.root, ICON_DEFAULT, 0.059, 0.079)
+    Bridge.UI.setRelPos(_iconTex, Bridge.UI.Anchor.CENTER, _portraitBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(_iconTex, true)
+
+    _levelBox = UiKit.CreateBox({
+        name = "hero_status_lv_box",
+        parent = _portraitBox.root,
+        w = 0.032,
+        h = 0.017,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillObsidian,
+        inset = 0.0010,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(_levelBox.root, Bridge.UI.Anchor.BOTTOM_RIGHT, _portraitBox.root, Bridge.UI.Anchor.BOTTOM_RIGHT, -0.002, 0.002)
+
+    _levelText = Bridge.UI.createText("hero_status_level", _levelBox.root, "Lv.1", 0.0098,
+        Bridge.UI.Align.CENTER, 0.030, 0.015)
+    Bridge.UI.setRelPos(_levelText, Bridge.UI.Anchor.CENTER, _levelBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(_levelText, true)
+
+    _classBox = UiKit.CreateBox({
+        name = "hero_status_class_box",
+        parent = _root,
+        w = 0.064,
+        h = 0.024,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillTabActive,
+        inset = 0.0012,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(_classBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, _root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.006, 0.010)
+
+    _classText = Bridge.UI.createText("hero_status_class_txt", _classBox.root, "", 0.0096,
+        Bridge.UI.Align.CENTER, 0.060, 0.020)
+    Bridge.UI.setRelPos(_classText, Bridge.UI.Anchor.CENTER, _classBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(_classText, true)
+
+    -- 右侧 4 行信息区
+    local rx = 0.077
+    local rw = d.w - rx - 0.006
+
+    _nameText = Bridge.UI.createText("hero_status_name", _root, "", 0.0128, Bridge.UI.Align.LEFT, rw * 0.58, 0.020)
+    Bridge.UI.setIgnoreTrackEvents(_nameText, true)
+
+    _tagText = Bridge.UI.createText("hero_status_tag", _root, "", 0.0106, Bridge.UI.Align.RIGHT, rw * 0.42, 0.020)
+    Bridge.UI.setIgnoreTrackEvents(_tagText, true)
+
+    _hpBar = UiKit.CreateProgressBar({
+        name = "hero_status_hp", parent = _root, w = rw, h = 0.019,
+        fillTex = UiLayoutCfg.tex.barHp, text = "", fontSize = 0.0110,
+    })
+    _mpBar = UiKit.CreateProgressBar({
+        name = "hero_status_mp", parent = _root, w = rw, h = 0.016,
+        fillTex = UiLayoutCfg.tex.barMp, text = "", fontSize = 0.0100,
+    })
+
+    _specBox = UiKit.CreateBox({
+        name = "hero_status_spec_box",
+        parent = _root,
+        w = rw,
+        h = 0.024,
+        borderTex = UiLayoutCfg.tex.borderDim,
+        fillTex = UiLayoutCfg.tex.fillInset,
+        inset = 0.0010,
+        ignoreTrack = true,
+    })
+    _specIcon = Bridge.UI.createBackdrop("hero_status_spec_icon", _specBox.root, ICON_DEFAULT, 0.018, 0.018)
+    Bridge.UI.setRelPos(_specIcon, Bridge.UI.Anchor.LEFT, _specBox.root, Bridge.UI.Anchor.LEFT, 0.003, 0)
+    Bridge.UI.setIgnoreTrackEvents(_specIcon, true)
+
+    _specText = Bridge.UI.createText("hero_status_spec_txt", _specBox.root, "", 0.0102,
+        Bridge.UI.Align.LEFT, rw - 0.088, 0.018)
+    Bridge.UI.setRelPos(_specText, Bridge.UI.Anchor.LEFT, _specBox.root, Bridge.UI.Anchor.LEFT, 0.024, 0)
+    Bridge.UI.setIgnoreTrackEvents(_specText, true)
+
+    _specBar = UiKit.CreateProgressBar({
+        name = "hero_status_spec_bar", parent = _specBox.root, w = 0.056, h = 0.008,
+        fillTex = UiLayoutCfg.tex.barGold,
+    })
+    for i = 1, 2 do
+        local pip = Bridge.UI.createBackdrop("hero_status_prism_" .. i, _specBox.root, ICON_PRISM, 0.011, 0.011)
+        Bridge.UI.setIgnoreTrackEvents(pip, true)
+        Bridge.UI.setVisible(pip, false)
+        _prismPips[i] = pip
+    end
+
+    _coreBox = UiKit.CreateBox({
+        name = "hero_status_core_box",
+        parent = _root,
+        w = rw,
+        h = 0.022,
+        borderTex = UiLayoutCfg.tex.borderDim,
+        fillTex = UiLayoutCfg.tex.fillInset,
+        inset = 0.0010,
+        ignoreTrack = true,
+    })
+    _statText = Bridge.UI.createText("hero_status_stats", _coreBox.root, "", 0.0110,
+        Bridge.UI.Align.LEFT, rw - 0.008, 0.018)
+    Bridge.UI.setIgnoreTrackEvents(_statText, true)
+
+    _extText = Bridge.UI.createText("hero_status_ext", _root, "", 0.0104,
+        Bridge.UI.Align.LEFT, rw, 0.020)
+    Bridge.UI.setIgnoreTrackEvents(_extText, true)
+
+    -- ===== 独立 16 槽浮动 Buff/Debuff 图标带（位于快捷功能横条正上方）=====
+    local buffMax  = c.buffMax or 16
+    local buffCols = c.buffCols or 10
+    local buffSize = c.buffSize or 0.025
+    local buffGap  = c.buffGap or 0.005
+    local buffBottom = c.buffBottom or 0.178
+
+    for i = 1, buffMax do
+        local col = (i - 1) % buffCols
+        local row = math.floor((i - 1) / buffCols)
+        local bx = d.left + col * (buffSize + buffGap)
+        local by = buffBottom + row * (buffSize + buffGap)
+
+        local box = UiKit.CreateBox({
+            name = "hero_buff_slot_" .. i,
+            parent = gameUI,
+            w = buffSize,
+            h = buffSize,
+            borderTex = UiLayoutCfg.tex.accentGreen,
+            fillTex = UiLayoutCfg.tex.fillObsidian,
+            inset = 0.0015,
+        })
+        Bridge.UI.setAbsPos(box.root, Bridge.UI.Anchor.BOTTOM_LEFT, bx, by)
+
+        local icon = Bridge.UI.createBackdrop("hero_buff_icon_" .. i, box.root, ICON_DEFAULT,
+            buffSize - 0.004, buffSize - 0.004)
+        Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.CENTER, box.root, Bridge.UI.Anchor.CENTER, 0, 0)
+        Bridge.UI.setIgnoreTrackEvents(icon, true)
+
+        local cdText = Bridge.UI.createText("hero_buff_cd_" .. i, box.root, "", 0.0094,
+            Bridge.UI.Align.RIGHT, buffSize - 0.003, 0.012)
+        Bridge.UI.setRelPos(cdText, Bridge.UI.Anchor.BOTTOM_RIGHT, box.root, Bridge.UI.Anchor.BOTTOM_RIGHT, -0.0015, 0.001)
+        Bridge.UI.setIgnoreTrackEvents(cdText, true)
+
+        local stackText = Bridge.UI.createText("hero_buff_stk_" .. i, box.root, "", 0.0092,
+            Bridge.UI.Align.RIGHT, buffSize - 0.003, 0.011)
+        Bridge.UI.setRelPos(stackText, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.0015, -0.001)
+        Bridge.UI.setIgnoreTrackEvents(stackText, true)
+
+        local slot = { box = box, icon = icon, cdText = cdText, stackText = stackText, btn = nil, buff = nil }
+        local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "hero_buff_btn_" .. i, box.root, "", 0)
+        if btn ~= nil and btn ~= 0 then
+            Bridge.japi.DzFrameSetSize(btn, buffSize, buffSize)
+            if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+                Bridge.japi.DzFrameSetAllPoints(btn, box.root)
+            end
+            slot.btn = btn
+            Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
+                _hoveredSlot = slot
+            end)
+            Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
+                if _hoveredSlot == slot then
+                    _hoveredSlot = nil
+                end
+                if _tipBox ~= nil then
+                    _tipBox.setVisible(false)
+                end
+            end)
+        end
+        box.setVisible(false)
+        _buffSlots[i] = slot
+    end
+
+    -- 悬停提示框（不透明黑曜金）
+    _tipBox = UiKit.CreateBox({
+        name = "hero_status_tip",
+        parent = gameUI,
+        w = 0.250,
+        h = 0.068,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillObsidian,
+        inset = 0.0016,
+        ignoreTrack = true,
+    })
+    _tipTitle = Bridge.UI.createText("hero_status_tip_title", _tipBox.root, "", 0.0120,
+        Bridge.UI.Align.LEFT, 0.236, 0.018)
+    Bridge.UI.setRelPos(_tipTitle, Bridge.UI.Anchor.TOP_LEFT, _tipBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.007, -0.006)
+    Bridge.UI.setIgnoreTrackEvents(_tipTitle, true)
+    _tipBody = Bridge.UI.createText("hero_status_tip_body", _tipBox.root, "", 0.0108,
+        Bridge.UI.Align.LEFT_TOP, 0.236, 0.042)
+    Bridge.UI.setRelPos(_tipBody, Bridge.UI.Anchor.TOP_LEFT, _tipBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.007, -0.025)
+    Bridge.UI.setIgnoreTrackEvents(_tipBody, true)
+    _tipBox.setVisible(false)
+
+    setShow(_root, false)
+    layout()
+
+    UiPool.onModalStateChanged(function(isOpen)
+        if isOpen then
+            setPanelVisible(false)
+        else
+            refresh()
+        end
+    end)
+
+    local function isHeroUnit(u)
+        local ok, res = pcall(Bridge.Unit.isHero, u)
+        return ok and res == true
+    end
+    Bridge.onUnitSelected(function(u, p)
+        if p ~= nil and not Bridge.Player.isLocal(p) then
+            return
+        end
+        if isHeroUnit(u) then
+            _selected = u
+        end
+    end)
+    Bridge.onUnitDeselected(function(u, p)
+        if p ~= nil and not Bridge.Player.isLocal(p) then
+            return
+        end
+        if _selected == u then
+            _selected = nil
+        end
+    end)
+
+    Bridge.Timer.every(REFRESH_INTERVAL, refresh)
+    Bridge.Log.info("[HeroStatus] 曜金黑曜底栏与 16 槽浮动 Buff 带就绪")
+end
+
+---初始化（选人结束后调用）
+function Panel.init()
+    build()
+end
+
+---@return boolean
+function Panel.isVisible()
+    return _panelVisible
+end
+
+function Panel.refreshNow()
+    refresh()
+end
+
+---@return unit|nil
+function Panel.getSelected()
+    return _selected
+end
+
+return Panel
