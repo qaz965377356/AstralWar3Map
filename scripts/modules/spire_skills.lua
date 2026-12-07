@@ -440,6 +440,7 @@ function SpireSkills.registerUnit(unit, opts)
         skillPoints = 0,
         skills = { q = 1, w = 0, e = 0, r = 0, d = 0 },
         cooldowns = { q = 0, w = 0, e = 0, r = 0, d = 0 },
+        dashCd = 0,
         cdrTimers = {},
         flags = {}, -- 专属肉鸽祝福标记
         mana = hcfg.base.mp,
@@ -678,6 +679,9 @@ function SpireSkills.tick(dt)
                     st.cooldowns[s] = math.max(0, st.cooldowns[s] - dt)
                 end
             end
+            if (st.dashCd or 0) > 0 then
+                st.dashCd = math.max(0, st.dashCd - dt)
+            end
             if st.shieldRemain and st.shieldRemain > 0 then
                 st.shieldRemain = math.max(0, st.shieldRemain - dt)
                 if st.shieldRemain <= 0 then
@@ -721,6 +725,7 @@ function SpireSkills.onRoomCleared(unit)
     st.cooldowns.e = 0
     st.cooldowns.d = 0
     st.cooldowns.r = st.cooldowns.r * (1.0 - Balance.combat.clearRoomRCdrPct)
+    st.dashCd = 0
     st.shield = 0
     st.shieldRemain = 0
     if Bridge.Unit.isAlive(unit) then
@@ -1636,6 +1641,77 @@ function SpireSkills.absorbDamage(unit, incoming)
     local absorbed = math.min(st.shield, afterDr)
     st.shield = st.shield - absorbed
     return math.max(0, afterDr - absorbed)
+end
+
+---为英雄施加持续性吸收护盾（供复活重燃、队友救援与机制奖励共用）
+---@param unit any
+---@param amount number
+---@param durSec number|nil
+---@return number
+function SpireSkills.addShield(unit, amount, durSec)
+    local st = _states[unit]
+    if not st or not Bridge.Unit.isAlive(unit) then
+        return 0
+    end
+    local granted = applyShield(st, amount, durSec)
+    SpireSkills.syncHeroSpec(unit)
+    return granted
+end
+
+---通用星穹闪步（Space 快捷键或按钮触发：位移不打断技能 CD + 短护盾）
+---@param unit any
+---@param tx number|nil
+---@param ty number|nil
+---@return boolean, table|string
+function SpireSkills.castDash(unit, tx, ty)
+    local st = _states[unit]
+    if not st or not Bridge.Unit.isAlive(unit) then
+        return false, "invalid_unit"
+    end
+    if (st.dashCd or 0) > 0.15 then
+        return false, "cooldown"
+    end
+    if Bridge.Unit.isPaused and Bridge.Unit.isPaused(unit) then
+        return false, "paused"
+    end
+    local dcfg = Balance.dash or { cd = 5.0, distance = 340, shieldPct = 0.12, shieldDur = 0.75 }
+    local ux, uy = Bridge.Unit.getXY(unit)
+    ux, uy = ux or 0, uy or 0
+    local dx, dy = (tx or ux) - ux, (ty or uy) - uy
+    local d = math.sqrt(dx * dx + dy * dy)
+    local dirX, dirY
+    if d >= 10 then
+        dirX, dirY = dx / d, dy / d
+    else
+        local facing = (Bridge.Unit.getFacing and Bridge.Unit.getFacing(unit)) or 90
+        local rad = math.rad(facing)
+        dirX, dirY = math.cos(rad), math.sin(rad)
+    end
+    local dist = dcfg.distance or 340
+    local nx, ny = clampToRoom(ux + dirX * dist, uy + dirY * dist)
+    if Bridge.Unit.setXYKeepOrder then
+        Bridge.Unit.setXYKeepOrder(unit, nx, ny)
+    elseif Bridge.Unit.setXY then
+        Bridge.Unit.setXY(unit, nx, ny)
+    end
+    local maxHp = Bridge.Unit.getMaxHp(unit) or 600
+    local shieldAmt = applyShield(st, maxHp * (dcfg.shieldPct or 0.12), dcfg.shieldDur or 0.75)
+
+    local totals = AttrManager.getTotal(st.attrKey) or {}
+    local cdr = math.min(Balance.attrCaps.cdr or 50, math.max(0, totals.cdr or 0))
+    st.dashCd = (dcfg.cd or 5.0) * (1.0 - cdr / 100.0)
+    SpireSkills.syncHeroSpec(unit)
+
+    EventBus.emit("ON_HERO_DASH", {
+        unit = unit,
+        pid = st.pid,
+        fromX = ux,
+        fromY = uy,
+        tx = nx,
+        ty = ny,
+        shield = shieldAmt,
+    })
+    return true, { x = nx, y = ny, shield = shieldAmt, cd = st.dashCd }
 end
 
 return SpireSkills

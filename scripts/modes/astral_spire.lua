@@ -29,6 +29,8 @@ local SpireEquip = require "modules.spire_equip"
 local SpireSynergy = require "modules.spire_synergy"
 local AIPartner = require "modules.spire_ai_partner"
 local SpireWorld = require "modules.spire_world"
+local Coop = require "modules.spire_coop"
+local BossAI = require "modules.spire_boss_ai"
 local SpireUI = require "ui.spire_ui"
 
 local Mode = {}
@@ -45,11 +47,106 @@ local function detRand(maxVal)
     return _rngSeed
 end
 
+local STARTER_RELIC_BY_SYNERGY = {
+    flame   = "r_flame_1",
+    thunder = "r_thunder_1",
+    frost   = "r_frost_1",
+    blood   = "r_blood_1",
+    arcane  = "r_arcane_1",
+}
+
+local DEFAULT_SYNERGY_BY_HERO = {
+    H001 = "blood",
+    H004 = "frost",
+    H005 = "flame",
+    H007 = "thunder",
+    H008 = "thunder",
+    H009 = "arcane",
+}
+
+local function pickPreferredSynergy(pid)
+    local counts = SpireSynergy.getCounts(pid)
+    local bestSid = (_state and _state.starterSynergy and _state.starterSynergy[pid]) or "flame"
+    local bestN = -1
+    for i = 1, #ContentCfg.synergyOrder do
+        local sid = ContentCfg.synergyOrder[i]
+        local n = counts[sid] or 0
+        if n > bestN then
+            bestN = n
+            bestSid = sid
+        end
+    end
+    return bestSid
+end
+
+local function pickBiasedRelic(pid, usedMap, minRarity)
+    local pref = pickPreferredSynergy(pid)
+    local preferred = {}
+    local fallback = {}
+    for i = 1, #ContentCfg.relics do
+        local r = ContentCfg.relics[i]
+        if (not usedMap or not usedMap[r.id]) and (not minRarity or (r.rarity or 1) >= minRarity) then
+            fallback[#fallback + 1] = r
+            if r.tags then
+                for ti = 1, #r.tags do
+                    if r.tags[ti] == pref then
+                        preferred[#preferred + 1] = r
+                        break
+                    end
+                end
+            end
+        end
+    end
+    if #preferred > 0 and detRand(100) <= 65 then
+        local pick = preferred[detRand(#preferred)]
+        if usedMap then usedMap[pick.id] = true end
+        return pick
+    end
+    if #fallback > 0 then
+        local pick = fallback[detRand(#fallback)]
+        if usedMap then usedMap[pick.id] = true end
+        return pick
+    end
+    return ContentCfg.relics[detRand(#ContentCfg.relics)]
+end
+
+local function buildPlayerShopInventory(pid, floorNum)
+    local inv = { relics = {}, equips = {} }
+    local usedRelic = {}
+    for i = 1, 3 do
+        local r = (i <= 2) and pickBiasedRelic(pid, usedRelic, nil) or nil
+        if r == nil then
+            for _ = 1, 12 do
+                local cand = ContentCfg.relics[detRand(#ContentCfg.relics)]
+                if not usedRelic[cand.id] then
+                    r = cand
+                    usedRelic[cand.id] = true
+                    break
+                end
+            end
+        end
+        r = r or ContentCfg.relics[((i - 1) % #ContentCfg.relics) + 1]
+        inv.relics[i] = {
+            id = r.id, name = r.name, desc = r.desc, rarity = r.rarity,
+            icon = r.icon,
+            price = Balance.shop.relicPriceByRarity[r.rarity] or 200,
+            sold = false,
+        }
+    end
+    local eqTier = SpireEquip.tierForFloor(floorNum, 1)
+    local slot = SpireEquip.SLOTS[detRand(#SpireEquip.SLOTS)]
+    local hcfg = Balance.heroes[(_state and _state.heroChoices[pid]) or Balance.defaultHeroId]
+    local item = SpireEquip.generateItem(slot, eqTier, hcfg.primary)
+    inv.equips[1] = { item = item, price = Balance.shop.equipPriceByTier[eqTier] or 180, sold = false }
+    return inv
+end
+
 local function resetState(humanPids)
     _state = {
         humanPids = humanPids,
         leaderPid = humanPids[1] or 0,
         heroChoices = {},         -- pid -> heroId
+        starterSynergy = {},      -- pid -> synergyId
         aiEnabled = (#humanPids == 1),
         aiHeroId = Balance.defaultAIPartnerId, -- 默认铁幕统帅·霍克 H004
         difficulty = 1,           -- N1..N4
@@ -72,6 +169,7 @@ local function resetState(humanPids)
         elementalCount = 0,
         victoryCleared = false,
         shopInventory = nil,
+        shopInventories = {},     -- pid -> 独立商店货架
         currentEvent = nil,
         roomEnemies = {},
         eliteRecords = {},
@@ -83,7 +181,9 @@ local function resetState(humanPids)
     }
     for i = 1, #humanPids do
         local pid = humanPids[i]
-        _state.heroChoices[pid] = Balance.defaultHeroId
+        local defHero = Balance.defaultHeroId
+        _state.heroChoices[pid] = defHero
+        _state.starterSynergy[pid] = DEFAULT_SYNERGY_BY_HERO[defHero] or "flame"
         _state.stardust[pid] = 100
         _state.reviveTokens[pid] = 0
     end
@@ -232,7 +332,7 @@ local function registerDraftPools()
     Draft.registerPool("spire_tactical", tacticalItems)
 end
 
----大厅配置：选择主角、AI 伙伴（或孤狼模式）与难度 N1~N4
+---大厅配置：选择主角、开局流派、AI 伙伴（或孤狼模式）、难度 N1~N4 与准备状态
 function Mode.configureLobby(opts)
     if not _state or _state.floor > 0 then
         return false, "already_started"
@@ -241,6 +341,15 @@ function Mode.configureLobby(opts)
     local pid = opts.pid ~= nil and opts.pid or _state.leaderPid
     if opts.heroId and Balance.heroes[opts.heroId] then
         _state.heroChoices[pid] = opts.heroId
+        if opts.starterSynergy == nil then
+            _state.starterSynergy[pid] = DEFAULT_SYNERGY_BY_HERO[opts.heroId] or _state.starterSynergy[pid] or "flame"
+        end
+    end
+    if opts.starterSynergy and STARTER_RELIC_BY_SYNERGY[opts.starterSynergy] then
+        _state.starterSynergy[pid] = opts.starterSynergy
+    end
+    if opts.ready ~= nil then
+        Coop.setReady(pid, opts.ready == true)
     end
     if opts.aiEnabled ~= nil then
         _state.aiEnabled = (#_state.humanPids == 1) and (opts.aiEnabled == true)
@@ -254,6 +363,38 @@ function Mode.configureLobby(opts)
     return true
 end
 
+---消费局外塔魂升级永久天赋（talentHpLv / talentGoldLv / talentRerollLv）
+function Mode.upgradeMetaTalent(pid, talentKey)
+    if pid == nil or type(talentKey) ~= "string" then
+        return false, "invalid_args"
+    end
+    local Archive = require "core.archive"
+    local rec = Archive.getAll(pid)
+    local curLv = tonumber(rec[talentKey]) or 0
+    local cost = MetaCfg.getTalentCost and MetaCfg:getTalentCost(talentKey, curLv) or nil
+    if cost == nil then
+        return false, "max_level"
+    end
+    local shards = tonumber(rec.soulShards) or 0
+    if shards < cost then
+        return false, "no_shards"
+    end
+    Archive.set(pid, "soulShards", shards - cost)
+    Archive.set(pid, talentKey, curLv + 1)
+    Archive.save(pid)
+    Meta.applyToPlayer(pid)
+    local h = Entity.getHero(pid)
+    if h and Bridge.Unit.isAlive(h) then
+        SpireSkills.syncHeroBaseStats(h)
+    end
+    EventBus.emit("ON_META_UPDATED", {
+        pid = pid,
+        record = Meta.getRecord(pid),
+        bonus = Meta.getBonus(pid),
+    })
+    return true, { key = talentKey, level = curLv + 1, cost = cost }
+end
+
 local function watchPartyDefense(unit, pid)
     CombatNative.watchUnit(unit, function(amount, source, target)
         if not amount or amount <= 0 then
@@ -261,6 +402,9 @@ local function watchPartyDefense(unit, pid)
         end
         local net = SpireSkills.absorbDamage(target, amount)
         local absorbed = math.max(0, amount - net)
+        if pid ~= nil then
+            Coop.recordTaken(pid, net)
+        end
         local curHp = Bridge.Unit.getHp(target) or 0
         local preventLethal = false
         if pid ~= nil and (curHp - net) <= 0.5 then
@@ -317,10 +461,19 @@ function Mode.beginClimb()
         SpireSynergy.resetRoomState(pid)
         watchPartyDefense(hero, pid)
 
+        -- 开局发放所选流派初始遗物（立刻确立构筑方向并加快 4/6 羁绊成型）
+        local synId = _state.starterSynergy[pid] or DEFAULT_SYNERGY_BY_HERO[hid] or "flame"
+        local starterRelic = STARTER_RELIC_BY_SYNERGY[synId]
+        if starterRelic then
+            SpireSynergy.grantRelic(pid, starterRelic)
+            SpireSkills.syncHeroBaseStats(hero)
+        end
+
         -- 局外天赋赠送初始星尘
         local rec = Meta.getRecord(pid) or {}
         _state.stardust[pid] = 100 + (tonumber(rec.talentGoldLv) or 0) * 40
     end
+    Coop.reset(_state.humanPids)
 
     -- 单人且启用 AI：部署 1 名 AI 伙伴（默认专职守护辅助霍克 H004）
     if #_state.humanPids == 1 and _state.aiEnabled then
@@ -378,6 +531,8 @@ function Mode.enterFloor(floorNum, portalChoice)
         return false, "match_over"
     end
     local prevScope = "spire_f" .. tostring(_state.floor)
+    BossAI.clear()
+    Coop.resetRoom()
     if _state.floor > 0 then
         Arena.cleanupRoom(prevScope)
         Entity.clearScope(prevScope, { keepTags = { hero = true }, removeUnits = true })
@@ -427,34 +582,14 @@ function Mode.enterFloor(floorNum, portalChoice)
     end
     AIPartner.teleportToRoom(room.aiSpawn.x, room.aiSpawn.y, leaderLv, room.cameraBounds)
 
-    -- 商店房（无重复遗物 + 真实图标）
+    -- 商店房（每人独立货架 + 60% 流派偏向遗物 + 匹配各自英雄主属性装备）
     if kind == "shop" then
-        local inv = { relics = {}, equips = {} }
-        local usedRelic = {}
-        for i = 1, 3 do
-            local r
-            for _ = 1, 12 do
-                local cand = ContentCfg.relics[detRand(#ContentCfg.relics)]
-                if not usedRelic[cand.id] then
-                    r = cand
-                    usedRelic[cand.id] = true
-                    break
-                end
-            end
-            r = r or ContentCfg.relics[((i - 1) % #ContentCfg.relics) + 1]
-            inv.relics[i] = {
-                id = r.id, name = r.name, desc = r.desc, rarity = r.rarity,
-                icon = r.icon,
-                price = Balance.shop.relicPriceByRarity[r.rarity] or 200,
-                sold = false,
-            }
+        _state.shopInventories = {}
+        for i = 1, #_state.humanPids do
+            local pid = _state.humanPids[i]
+            _state.shopInventories[pid] = buildPlayerShopInventory(pid, floorNum)
         end
-        local eqTier = SpireEquip.tierForFloor(floorNum, 1)
-        local slot = SpireEquip.SLOTS[detRand(#SpireEquip.SLOTS)]
-        local leaderCfg = Balance.heroes[_state.heroChoices[_state.leaderPid] or Balance.defaultHeroId]
-        local item = SpireEquip.generateItem(slot, eqTier, leaderCfg.primary)
-        inv.equips[1] = { item = item, price = Balance.shop.equipPriceByTier[eqTier] or 180, sold = false }
-        _state.shopInventory = inv
+        _state.shopInventory = _state.shopInventories[_state.leaderPid]
         _state.nextPortals = Mode.generatePortalsForNextFloor(floorNum + 1)
         SpireWorld.clearRoomVisuals()
         SpireWorld.spawnRoomProps(room.id, "shop")
@@ -465,13 +600,13 @@ function Mode.enterFloor(floorNum, portalChoice)
         return true, "room_shop"
     end
 
-    -- 虚空奇遇房
+    -- 虚空奇遇房（全队每位玩家均可独立做出 1 次抉择，全员选完后开启传送门）
     if kind == "event" then
         local choices = {}
         for i = 1, 3 do
             choices[i] = RoomsCfg.events[((floorNum + i - 1) % #RoomsCfg.events) + 1]
         end
-        _state.currentEvent = { choices = choices, resolved = false }
+        _state.currentEvent = { choices = choices, resolvedByPid = {}, resolved = false }
         _state.nextPortals = Mode.generatePortalsForNextFloor(floorNum + 1)
         SpireWorld.clearRoomVisuals()
         SpireWorld.spawnRoomProps(room.id, "event")
@@ -621,8 +756,16 @@ function Mode.enterFloor(floorNum, portalChoice)
         if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
             Bridge.Player.broadcast("|cff" .. (mech.color or "ffd24a") .. "【战场机制 · " .. mech.name .. "】|r" .. mech.desc, 6.0)
         end
-    elseif kind == "boss" and Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-        Bridge.Player.broadcast("|cffff5555【首领战机制】|r首领血量降至 60% 时将召唤 2 枚共振核心，击破全部核心可令首领眩晕并易伤 +35%！", 6.5)
+    elseif kind == "boss" then
+        if #spawned > 0 and spawned[1] ~= nil then
+            BossAI.start(spawned[1], floorNum, room, _state.humanPids, fstats)
+        end
+        if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+            local actTip = (fstats.act == 1) and "领主将多点名地刺并狂袭冲锋（冲锋后失衡易伤 +20%）"
+                or ((fstats.act == 2) and "大巫妖将释放「极寒分摊圈」与「寒冰囚笼」（队友靠拢分摊并击碎冰牢！）"
+                or "深渊魔王将施放「深渊炽链」（拉开扯断反噬）与「末日陨石」（躲进金色庇护光柱！）")
+            Bridge.Player.broadcast("|cffff5555【首领战机制】|r" .. actTip .. "；60% 血量召唤双共振核心！", 6.5)
+        end
     end
     for i = 1, #_state.humanPids do
         local pid = _state.humanPids[i]
@@ -735,9 +878,39 @@ function Mode.onCombatRoomCleared()
             SpireSynergy.grantRelic(pid, elemRelic.id)
             if hero then SpireSkills.syncHeroBaseStats(hero) end
         end
+        if kind == "boss" or eliteBonus then
+            -- 击败守层 Boss 或完成精英限时悬赏：额外奖励 1 件偏向当前流派的遗物，加快 4/6 羁绊爽局成型
+            local bonusRelic = pickBiasedRelic(pid, nil, (kind == "boss") and 3 or 2)
+            if bonusRelic then
+                SpireSynergy.grantRelic(pid, bonusRelic.id)
+                if hero then SpireSkills.syncHeroBaseStats(hero) end
+                if Bridge.Player and Bridge.Player.msg then
+                    Bridge.Player.msg(Bridge.Player.get(pid), "|cffffd24a[额外掉宝]|r 获得流派遗物：" .. bonusRelic.name, 4.0)
+                end
+            end
+        end
         SpireWorld.syncGoldDisplay(pid, _state.stardust[pid] or 0)
         if type(rolled) == "table" and #rolled > 0 then
             SpireUI.showDraft(pid, poolTitle, rolled, canReroll)
+        end
+    end
+
+    BossAI.clear()
+    Coop.resetRoom()
+    if kind == "boss" and Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+        local mvp = Coop.computeMvpSummary(_state.humanPids)
+        if mvp ~= "" then
+            Bridge.Player.broadcast("|cffffd24a【本幕战报】|r" .. mvp, 6.0)
+        end
+        local room = RoomsCfg.byId[_state.currentRoomId]
+        if room and Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+            Bridge.Effect.timed([[common\models\CommonLootBeam.mdx]], room.cx, room.cy, 1.8, 1.6, { core = true })
+        end
+        if Bridge.PlaySoundAt and room then
+            pcall(Bridge.PlaySoundAt, [[Abilities\Spells\Human\HolyBolt\HolyBolt.wav]], room.cx, room.cy, 70, 0.2)
+        end
+        if Bridge.Player.shakeAll then
+            Bridge.Player.shakeAll(8, 12, 0.28)
         end
     end
 
@@ -792,9 +965,10 @@ function Mode.resolvePostVictory(choice)
     return true, "victory"
 end
 
----黑市营地购买操作（kind = "relic" | "equip" | "heal" | "skill_point"）
+---黑市营地购买操作（独立商店货架：kind = "relic" | "equip" | "heal" | "skill_point" | "revive_token" | "refresh"）
 function Mode.shopPurchase(pid, kind, index)
-    if not _state or _state.currentRoomKind ~= "shop" or not _state.shopInventory then
+    local inv = _state and ((_state.shopInventories and _state.shopInventories[pid]) or _state.shopInventory) or nil
+    if not _state or _state.currentRoomKind ~= "shop" or not inv then
         return false, "not_in_shop"
     end
     local gold = _state.stardust[pid] or 0
@@ -807,6 +981,24 @@ function Mode.shopPurchase(pid, kind, index)
             Bridge.Unit.setHp(h, Bridge.Unit.getMaxHp(h) or 600)
         end
         return true, cost
+    elseif kind == "revive_token" then
+        local curTok = _state.reviveTokens[pid] or 0
+        if curTok >= 2 then return false, "max_tokens" end
+        local cost = Balance.shop.reviveTokenCost or 220
+        if gold < cost then return false, "no_gold" end
+        _state.stardust[pid] = gold - cost
+        _state.reviveTokens[pid] = curTok + 1
+        return true, _state.reviveTokens[pid]
+    elseif kind == "refresh" then
+        local cost = Balance.shop.rerollShopCost or 75
+        if gold < cost then return false, "no_gold" end
+        _state.stardust[pid] = gold - cost
+        local newInv = buildPlayerShopInventory(pid, _state.floor)
+        _state.shopInventories[pid] = newInv
+        if pid == _state.leaderPid then
+            _state.shopInventory = newInv
+        end
+        return true, newInv
     elseif kind == "skill_point" then
         local cost = Balance.shop.skillPointTomeCost
         if gold < cost then return false, "no_gold" end
@@ -815,7 +1007,7 @@ function Mode.shopPurchase(pid, kind, index)
         if h then SpireSkills.grantSkillPoints(h, 1) end
         return true, cost
     elseif kind == "relic" then
-        local entry = _state.shopInventory.relics[index or 1]
+        local entry = inv.relics[index or 1]
         if not entry or entry.sold then return false, "unavailable" end
         if gold < entry.price then return false, "no_gold" end
         _state.stardust[pid] = gold - entry.price
@@ -825,7 +1017,7 @@ function Mode.shopPurchase(pid, kind, index)
         if h then SpireSkills.syncHeroBaseStats(h) end
         return true, entry
     elseif kind == "equip" then
-        local entry = _state.shopInventory.equips[index or 1]
+        local entry = inv.equips[index or 1]
         if not entry or entry.sold then return false, "unavailable" end
         if gold < entry.price then return false, "no_gold" end
         _state.stardust[pid] = gold - entry.price
@@ -841,10 +1033,14 @@ function Mode.shopPurchase(pid, kind, index)
     return false, "invalid_kind"
 end
 
----虚空奇遇房抉择（index = 1..3）
+---虚空奇遇房抉择（index = 1..3；联机时每人独立选 1 项，全员选完开启传送门）
 function Mode.resolveEvent(pid, index)
     if not _state or _state.currentRoomKind ~= "event" or not _state.currentEvent or _state.currentEvent.resolved then
         return false, "no_event"
+    end
+    _state.currentEvent.resolvedByPid = _state.currentEvent.resolvedByPid or {}
+    if _state.currentEvent.resolvedByPid[pid] then
+        return false, "already_resolved"
     end
     local ev = _state.currentEvent.choices[index or 1]
     if not ev then
@@ -872,7 +1068,7 @@ function Mode.resolveEvent(pid, index)
     if ev.reward then
         local rw = ev.reward
         if rw.kind == "relic" then
-            local pick = ContentCfg.relics[#ContentCfg.relics - ((_state.floor) % 5)]
+            local pick = pickBiasedRelic(pid, nil, rw.minRarity)
             SpireSynergy.grantRelic(pid, pick.id)
             if hero then SpireSkills.syncHeroBaseStats(hero) end
         elseif rw.kind == "skill_point" and hero then
@@ -913,7 +1109,15 @@ function Mode.resolveEvent(pid, index)
             end
         end
     end
-    _state.currentEvent.resolved = true
+    _state.currentEvent.resolvedByPid[pid] = true
+    local allDone = true
+    for i = 1, #_state.humanPids do
+        if not _state.currentEvent.resolvedByPid[_state.humanPids[i]] then
+            allDone = false
+            break
+        end
+    end
+    _state.currentEvent.resolved = allDone
     return true, ev.id
 end
 
@@ -982,6 +1186,8 @@ function Mode.finishMatch(outcome)
         _tickTimer.cancel()
         _tickTimer = nil
     end
+    BossAI.clear()
+    Coop.clearAll(_state.humanPids)
     if _state.floor > 0 then
         local scope = "spire_f" .. tostring(_state.floor)
         Arena.cleanupRoom(scope)
@@ -991,8 +1197,10 @@ function Mode.finishMatch(outcome)
 
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
         local tag = (outcome == "victory") and "|cffffd24a【凯旋通关！】|r" or "|cffff5555【高塔陨落】|r"
-        Bridge.Player.broadcast(string.format("%s 最高抵达 %dF · 获得塔魂 +%d（存档已同步，2.5 秒后弹出战局结算）",
-            tag, _state.maxReachedFloor or 0, shards), 6.0)
+        local mvp = Coop.computeMvpSummary(_state.humanPids)
+        local mvpLine = (mvp ~= "") and ("\n" .. mvp) or ""
+        Bridge.Player.broadcast(string.format("%s 最高抵达 %dF · 获得塔魂 +%d（存档已同步，2.5 秒后弹出战局结算）%s",
+            tag, _state.maxReachedFloor or 0, shards, mvpLine), 6.0)
     end
 
     Match.finish(outcome)
@@ -1108,9 +1316,15 @@ function Mode.start()
             and not Entity.hasTag(ctx.target, "pylon") then
             ctx.amount = math.max(1, math.floor(ctx.amount * 0.82 + 0.5))
         end
-        -- 首领共振核心全部击破后的虚弱易伤 (+35%)
-        if _state and (_state.bossStaggerRemain or 0) > 0 and Entity.hasTag and Entity.hasTag(ctx.target, "boss") then
-            ctx.amount = math.floor(ctx.amount * 1.35 + 0.5)
+        -- 首领共振核心全部击破或 5F 冲锋失衡后的易伤
+        if Entity.hasTag and Entity.hasTag(ctx.target, "boss") then
+            if _state and (_state.bossStaggerRemain or 0) > 0 then
+                ctx.amount = math.floor(ctx.amount * 1.35 + 0.5)
+            end
+            local vuln = BossAI.getBossVulnerabilityMult()
+            if vuln > 1.0 then
+                ctx.amount = math.floor(ctx.amount * vuln + 0.5)
+            end
         end
         -- 精英【元素盾】吸收并判定破盾眩晕
         if _state and _state.eliteRecords then
@@ -1134,10 +1348,15 @@ function Mode.start()
         ctx.amount = Mode.applyBossDamageGuard(ctx.target, ctx.amount)
     end, 50)
 
-    -- 伤害后全能吸血（leech）+ 【机制】星核超频（暴击减 CD 0.45s）
+    -- 伤害后全能吸血（leech）+ 【机制】星核超频（暴击减 CD 0.45s）+ 联机实时战报计数
     EventBus.on("ON_DAMAGE_POST", function(ctx)
         if not ctx or not ctx.source or not ctx.finalAmount or ctx.finalAmount <= 0 then
             return
+        end
+        local srcPid = Entity.getHeroPid(ctx.source)
+        local isCrit = (ctx.physCrit == true) or (ctx.spellCritMult ~= nil and ctx.spellCritMult > 1)
+        if srcPid ~= nil then
+            Coop.recordDamage(srcPid, ctx.finalAmount, isCrit)
         end
         if not Bridge.Unit.isAlive(ctx.source) then
             return
@@ -1154,10 +1373,12 @@ function Mode.start()
                 local maxHp = Bridge.Unit.getMaxHp(ctx.source) or 600
                 local curHp = Bridge.Unit.getHp(ctx.source) or maxHp
                 Bridge.Unit.setHp(ctx.source, math.min(maxHp, curHp + healAmt))
+                if st.pid ~= nil then
+                    Coop.recordHeal(st.pid, healAmt)
+                end
             end
         end
-        if _state and st.flags and st.flags.mech_crit_cdr
-            and (ctx.physCrit or (ctx.spellCritMult ~= nil and ctx.spellCritMult > 1)) then
+        if _state and st.flags and st.flags.mech_crit_cdr and isCrit then
             local now = _state.roomElapsed or 0
             local last = _state.critCdrLast[ctx.source] or -99
             if now - last >= 0.5 then
@@ -1217,6 +1438,10 @@ function Mode.start()
     -- 单位死亡监听：水晶/共振核心机制结算 + 击杀派发 ON_UNIT_KILL + 【灵能虹吸】 + 团灭检测
     Bridge.Event.onUnitDeath(function(victim, killer)
         if not _state or Match.isOver() then
+            return
+        end
+        -- 0) Boss 专属机制单位死亡（如 10F 寒冰囚笼被队友击碎）
+        if BossAI.onUnitDeath(victim) then
             return
         end
         -- 1) 战场护佑水晶击破 -> 全屏星爆重创残敌 + 全队回血 15%
@@ -1296,6 +1521,8 @@ function Mode.start()
             end
         end
         if Entity.hasTag and Entity.hasTag(victim, "enemy") then
+            local killerPid = killer and Entity.getHeroPid(killer) or nil
+            Coop.onEnemyKilled(killerPid, _state.humanPids)
             if killer and Bridge.Unit.isAlive(killer) and SpireSkills.hasFlag(killer, "mech_kill_siphon") then
                 local kmh = Bridge.Unit.getMaxHp(killer) or 600
                 Bridge.Unit.setHp(killer, math.min(kmh, (Bridge.Unit.getHp(killer) or kmh) + math.floor(kmh * 0.07)))
@@ -1315,6 +1542,12 @@ function Mode.start()
         local pid = Entity.getHeroPid(victim)
         if pid ~= nil and SpireSynergy.tryCheatDeath(pid, victim) then
             return
+        end
+        if pid ~= nil then
+            local status = Coop.onHeroDowned(pid, victim, _state.reviveTokens, _state.humanPids)
+            if status == "token_revived" then
+                return
+            end
         end
         Mode.checkPartyDefeat()
     end)
@@ -1369,6 +1602,10 @@ function Mode.start()
         for k, v in raw:gmatch("([%w_]+)=([%w_]+)") do
             if k == "hero" then
                 opts.heroId = v
+            elseif k == "starter" then
+                opts.starterSynergy = v
+            elseif k == "ready" then
+                opts.ready = (v == "1")
             elseif pid == _state.leaderPid then
                 if k == "ai" then
                     opts.aiEnabled = true
@@ -1381,6 +1618,32 @@ function Mode.start()
             end
         end
         Mode.configureLobby(opts)
+        SpireUI.refresh()
+    end)
+    UiSync.register("spire_dash", function(player, raw)
+        local pid = Bridge.Player.idOf(player)
+        local hero = Entity.getHero(pid)
+        if not hero then return end
+        local ok, reason = SpireSkills.castDash(hero)
+        if not ok and reason == "cooldown" and Bridge.Player.msg then
+            local st = SpireSkills.getState(hero)
+            Bridge.Player.msg(player, string.format("|cffffaa44[闪步] 冷却中（%.1fs）|r", st and st.dashCd or 0), 1.4)
+        end
+        SpireUI.refresh()
+    end)
+    UiSync.register("spire_meta_upgrade", function(player, raw)
+        local pid = Bridge.Player.idOf(player)
+        if type(raw) ~= "string" or raw == "" then return end
+        local ok, res = Mode.upgradeMetaTalent(pid, raw)
+        if Bridge.Player.msg then
+            if ok then
+                Bridge.Player.msg(player, string.format("|cff4ade80[塔魂天赋]|r 升级成功 -> Lv.%d（消耗 %d 塔魂）", res.level, res.cost), 3.0)
+            elseif res == "no_shards" then
+                Bridge.Player.msg(player, "|cffff6666[塔魂天赋]|r 塔魂点数不足！", 2.5)
+            elseif res == "max_level" then
+                Bridge.Player.msg(player, "|cffffd24a[塔魂天赋]|r 该天赋已达最高等级！", 2.5)
+            end
+        end
         SpireUI.refresh()
     end)
     UiSync.register("spire_start", function(player)
@@ -1443,9 +1706,16 @@ function Mode.start()
             local ok = Mode.resolveEvent(pid, idx)
             if ok then
                 SpireWorld.syncGoldDisplay(pid, _state.stardust[pid] or 0)
-                SpireWorld.spawnPortals(_state.currentRoomId, _state.nextPortals)
-                Mode.procedure:transition("room_reward", { floor = _state.floor, portals = _state.nextPortals })
-                SpireUI.onPhaseChanged("room_reward")
+                if _state.currentEvent and _state.currentEvent.resolved then
+                    SpireWorld.spawnPortals(_state.currentRoomId, _state.nextPortals)
+                    Mode.procedure:transition("room_reward", { floor = _state.floor, portals = _state.nextPortals })
+                    SpireUI.onPhaseChanged("room_reward")
+                else
+                    if Bridge.Player and Bridge.Player.msg then
+                        Bridge.Player.msg(player, "|cff4ade80[虚空秘室]|r 你已完成抉择，等待其他队友做出选择后开启传送门。", 3.5)
+                    end
+                    SpireUI.refresh()
+                end
             end
         end
     end)
@@ -1472,6 +1742,14 @@ function Mode.start()
                 Mode.choosePortal(tonumber(arg1) or 1)
             elseif cmd == "ai" and pid == _state.leaderPid then
                 AIPartner.setTactic(arg1:lower())
+                SpireUI.refresh()
+            elseif cmd == "dash" then
+                local h = Entity.getHero(pid)
+                if h then SpireSkills.castDash(h) end
+                SpireUI.refresh()
+            elseif cmd == "meta_up" and arg1 ~= "" then
+                local alias = { hp = "talentHpLv", gold = "talentGoldLv", reroll = "talentRerollLv" }
+                Mode.upgradeMetaTalent(pid, alias[arg1:lower()] or arg1)
                 SpireUI.refresh()
             elseif cmd == "vol" and type(Bridge.setMasterVolume) == "function" then
                 local pct = tonumber(arg1)
@@ -1515,12 +1793,18 @@ function Mode.start()
         SpireSkills.tick(dt)
         if _state and _state.currentRoomKind ~= "hub" then
             _state.roomElapsed = _state.roomElapsed + dt
+            Coop.setRoomElapsed(_state.roomElapsed)
         end
         if _state and (_state.bossStaggerRemain or 0) > 0 then
             _state.bossStaggerRemain = math.max(0, _state.bossStaggerRemain - dt)
         end
         local inCombat = _state and Mode.procedure and Mode.procedure:current() == "room_combat"
         if inCombat then
+            Coop.tickRescue(dt, _state.humanPids)
+            Coop.tickStreak(dt, _state.humanPids)
+            if _state.currentRoomKind == "boss" then
+                BossAI.tick(dt, _state)
+            end
             -- A) 驱动精英实时词缀（再生/元素盾/雷棘红圈）
             for i = 1, #(_state.eliteRecords or {}) do
                 local rec = _state.eliteRecords[i]

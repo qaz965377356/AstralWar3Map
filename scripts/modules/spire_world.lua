@@ -495,24 +495,7 @@ function SpireWorld.tick(dt, modeState)
         end
     end
 
-    -- 2. Boss 房 9s 周期红圈预警
-    if modeState.currentRoomKind == "boss" and modeState.roomEnemies and #modeState.roomEnemies > 0 then
-        local boss = modeState.roomEnemies[1]
-        if boss and Bridge.Unit.isAlive(boss) and Entity.hasTag and Entity.hasTag(boss, "boss") then
-            _bossShockElapsed = _bossShockElapsed + dt
-            if _bossShockElapsed >= BOSS_SHOCK_INTERVAL then
-                _bossShockElapsed = 0
-                local leader = Entity.getHero(modeState.leaderPid)
-                if leader and Bridge.Unit.isAlive(leader) then
-                    local lx, ly = Bridge.Unit.getXY(leader)
-                    local fstats = Balance.getFloorStats(modeState.floor, modeState.difficulty, #modeState.humanPids, AIPartner.getUnit() ~= nil)
-                    local bcfg = fstats.boss
-                    local shockDmg = math.floor((bcfg and bcfg.atk or 200) * (bcfg and bcfg.shockMult or 2.1))
-                    SpireWorld.triggerBossShock(boss, lx, ly, shockDmg, modeState.humanPids)
-                end
-            end
-        end
-    end
+    -- 2. Boss 机制已迁移至 modules.spire_boss_ai 统一驱动（本函数保留 triggerBossShock 供其调用与单测兼容）
 end
 
 ---初始化原生命令卡施法监听与传送门回调
@@ -608,8 +591,31 @@ function SpireWorld.init(opts)
                 or (evt.synergy == "frost" and VFX.frostNova
                 or (evt.synergy == "arcane" and VFX.arcaneOrb or VFX.slashCross))
             playBurstAt(synVfx, hx, hy, 1.25)
+            if Bridge.PlaySoundAt then
+                pcall(Bridge.PlaySoundAt, [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]], hx or 0, hy or 0, 70, 0.12)
+            end
+            if (evt.tier or 0) >= 4 and Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+                Bridge.Player.shakeAll(5, 9, 0.18)
+            end
         end
     end, 5)
+
+    EventBus.on("ON_HERO_DASH", function(evt)
+        if not evt then return end
+        playBurstAt(VFX.asBolt, evt.fromX, evt.fromY, 1.05)
+        playBurstAt(VFX.holyAura, evt.tx, evt.ty, 0.90)
+        if Bridge.PlaySoundAt then
+            pcall(Bridge.PlaySoundAt, [[Abilities\Weapons\SearingArrow\SearingArrowMissileLaunch1.wav]], evt.tx or 0, evt.ty or 0, 70, 0.08)
+        end
+    end, 10)
+
+    EventBus.on("ON_COOP_RESCUE", function(evt)
+        if not evt then return end
+        playBurstAt([[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]], evt.x, evt.y, 1.35)
+        if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+            Bridge.Player.shakeAll(6, 10, 0.22)
+        end
+    end, 10)
 
     Match.onFinish(function()
         SpireWorld.clearRoomVisuals()
