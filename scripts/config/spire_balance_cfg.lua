@@ -70,10 +70,16 @@ Balance.skillProgression = {
     ---每层房间通关经验产出
     roomExpBase = function(floor, roomKind)
         local exp = 95 + floor * 38
-        if roomKind == "elite" then
-            return math.floor(exp * 1.32)
-        elseif roomKind == "boss" then
+        if roomKind == "boss" then
             return math.floor(exp * 1.65)
+        elseif roomKind == "miniboss" then
+            return math.floor(exp * 1.45)
+        elseif roomKind == "elite" then
+            return math.floor(exp * 1.32)
+        elseif roomKind == "gauntlet" then
+            return math.floor(exp * 1.30)
+        elseif roomKind == "survival" then
+            return math.floor(exp * 1.25)
         elseif roomKind == "elemental" then
             return math.floor(exp * 1.18)
         end

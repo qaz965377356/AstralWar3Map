@@ -9,7 +9,7 @@ local Projectile = require "core.projectile"
 ---@class ArenaSpawner
 local Arena = {}
 
-local _rooms = {} -- [scope] = { units = unit[], cleared = false, onClear = fn }
+local _rooms = {} -- [scope] = { owner = any, units = unit[], cleared = false, autoClear = true, onClear = fn, onWaveEmpty = fn }
 local _unitScope = {} -- [unit] = scope
 local _deathBound = false
 
@@ -33,9 +33,13 @@ local function onUnitKilled(deadUnit)
         end
     end
     if #room.units == 0 and not room.cleared then
-        room.cleared = true
-        if type(room.onClear) == "function" then
-            room.onClear(scope)
+        if room.autoClear ~= false then
+            room.cleared = true
+            if type(room.onClear) == "function" then
+                room.onClear(scope)
+            end
+        elseif type(room.onWaveEmpty) == "function" then
+            room.onWaveEmpty(scope)
         end
     end
 end
@@ -52,39 +56,12 @@ local function ensureDeathListener()
     end
 end
 
-function Arena.init()
-    ensureDeathListener()
-end
-
----在指定房间/波次作用域内按配置刷出敌军
----@param opts { scope:string|nil, owner:any|nil, waves:table[], onClear:fun(scope:string)|nil }
----@return unit[] spawned
-function Arena.startRoom(opts)
-    opts = opts or {}
-    ensureDeathListener()
-    local scope = opts.scope or "room"
-    local owner = opts.owner or (type(Bridge.Player.get) == "function" and Bridge.Player.get(12) or nil)
-    local waves = opts.waves or {}
-
-    local prevRoom = _rooms[scope]
-    if prevRoom ~= nil and type(prevRoom.units) == "table" then
-        for i = 1, #prevRoom.units do
-            _unitScope[prevRoom.units[i]] = nil
-        end
-    end
-
-    local room = {
-        units = {},
-        cleared = false,
-        onClear = opts.onClear,
-    }
-    _rooms[scope] = room
-
+local function spawnEntries(room, scope, waves, defaultOwner)
     local spawned = {}
     for w = 1, #waves do
         local entry = waves[w]
         local count = math.max(0, math.floor(entry.count or 1))
-        local uOwner = entry.owner or owner
+        local uOwner = entry.owner or defaultOwner
         local cx = entry.x or 0
         local cy = entry.y or 0
         local spread = entry.spread or 0
@@ -127,8 +104,43 @@ function Arena.startRoom(opts)
             end
         end
     end
+    return spawned
+end
 
-    if #room.units == 0 and not room.cleared then
+function Arena.init()
+    ensureDeathListener()
+end
+
+---在指定房间/波次作用域内按配置刷出敌军
+---@param opts { scope:string|nil, owner:any|nil, waves:table[], autoClear:boolean|nil, onClear:fun(scope:string)|nil, onWaveEmpty:fun(scope:string)|nil }
+---@return unit[] spawned
+function Arena.startRoom(opts)
+    opts = opts or {}
+    ensureDeathListener()
+    local scope = opts.scope or "room"
+    local owner = opts.owner or (type(Bridge.Player.get) == "function" and Bridge.Player.get(12) or nil)
+    local waves = opts.waves or {}
+
+    local prevRoom = _rooms[scope]
+    if prevRoom ~= nil and type(prevRoom.units) == "table" then
+        for i = 1, #prevRoom.units do
+            _unitScope[prevRoom.units[i]] = nil
+        end
+    end
+
+    local room = {
+        owner = owner,
+        units = {},
+        cleared = false,
+        autoClear = opts.autoClear ~= false,
+        onClear = opts.onClear,
+        onWaveEmpty = opts.onWaveEmpty,
+    }
+    _rooms[scope] = room
+
+    local spawned = spawnEntries(room, scope, waves, owner)
+
+    if room.autoClear and #room.units == 0 and not room.cleared then
         room.cleared = true
         if type(room.onClear) == "function" then
             room.onClear(scope)
@@ -136,6 +148,67 @@ function Arena.startRoom(opts)
     end
 
     return spawned
+end
+
+---向进行中的房间追加刷出一批增援敌军
+---@param scope string
+---@param waves table[]
+---@param owner any|nil
+---@return unit[] spawned
+function Arena.spawnWave(scope, waves, owner)
+    ensureDeathListener()
+    local room = _rooms[scope]
+    if room == nil or room.cleared or type(waves) ~= "table" then
+        return {}
+    end
+    local defOwner = owner or room.owner or (type(Bridge.Player.get) == "function" and Bridge.Player.get(12) or nil)
+    return spawnEntries(room, scope, waves, defOwner)
+end
+
+---动态切换房间是否在当前单位清空时自动触发 onClear
+---@param scope string
+---@param enabled boolean
+function Arena.setAutoClear(scope, enabled)
+    local room = _rooms[scope]
+    if room == nil then
+        return
+    end
+    room.autoClear = enabled == true
+    if room.autoClear and #room.units == 0 and not room.cleared then
+        room.cleared = true
+        if type(room.onClear) == "function" then
+            room.onClear(scope)
+        end
+    end
+end
+
+---主动结束房间战斗（供限时生存到点或斩首首领结房使用，防重入）
+---@param scope string
+---@param opts { removeRemaining:boolean|nil, triggerOnClear:boolean|nil }|nil
+---@return boolean
+function Arena.completeRoom(scope, opts)
+    opts = opts or {}
+    local room = _rooms[scope]
+    if room == nil or room.cleared then
+        return false
+    end
+    room.cleared = true
+    local cb = room.onClear
+    for i = 1, #room.units do
+        _unitScope[room.units[i]] = nil
+    end
+    room.units = {}
+    if opts.removeRemaining ~= false then
+        Projectile.clearScope(scope)
+        Entity.clearScope(scope, {
+            keepTags = { hero = true },
+            removeUnits = true,
+        })
+    end
+    if opts.triggerOnClear ~= false and type(cb) == "function" then
+        cb(scope)
+    end
+    return true
 end
 
 ---读取某作用域内当前存活的刷怪单位数

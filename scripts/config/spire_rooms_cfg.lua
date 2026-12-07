@@ -79,6 +79,138 @@ Rooms.eliteAffixes = {
     { key = "regenaura",     name = "再生",   regenPct = 0.02, color = "66ff88" },
 }
 
+---三大特色精英怪原型（与词缀叠加，赋予鲜明可交互战斗机制）
+Rooms.eliteArchetypeOrder = {
+    "ghoul_leaper", "spider_webber", "abom_cleaver",
+    "necro_archmage", "demon_hellguard", "demon_doomcaller",
+}
+Rooms.elitePoolsByAct = {
+    [1] = { "ghoul_leaper", "spider_webber", "abom_cleaver" },
+    [2] = { "necro_archmage", "spider_webber", "abom_cleaver", "ghoul_leaper" },
+    [3] = { "abom_cleaver", "demon_hellguard", "demon_doomcaller", "necro_archmage" },
+}
+Rooms.eliteArchetypes = {
+    ghoul_leaper = {
+        id = "ghoul_leaper",
+        unitType = "ugho",
+        name = "狂噬食尸鬼",
+        skillTag = "扫尾跃袭",
+        scale = 1.32,
+        tint = { 255, 115, 115, 255 },
+        color = "ff6655",
+        cooldown = 5.0,
+        initialCd = 2.5,
+        windup = 0.45,
+        flightDur = 0.40,
+        range = 820,
+        radius = 165,
+        dmgMult = 1.45,
+        stunDur = 1.2,
+    },
+    spider_webber = {
+        id = "spider_webber",
+        unitType = "ucry",
+        name = "冥网魔蛛",
+        skillTag = "蛛网束缚",
+        scale = 1.30,
+        tint = { 165, 255, 175, 255 },
+        color = "66ff99",
+        cooldown = 7.5,
+        initialCd = 3.5,
+        windup = 0.40,
+        range = 880,
+        speed = 760,
+        maxDist = 900,
+        radius = 95,
+        dmgMult = 0.95,
+        webDur = 3.0,
+    },
+    abom_cleaver = {
+        id = "abom_cleaver",
+        unitType = "uabo",
+        name = "屠戮憎恶",
+        skillTag = "举刀重斩",
+        scale = 1.38,
+        tint = { 255, 130, 100, 255 },
+        color = "ff4433",
+        cooldown = 8.5,
+        initialCd = 4.0,
+        windup = 1.5,
+        range = 520,
+        forwardOffset = 110,
+        radius = 255,
+        dmgMult = 2.15,
+        bleedDur = 5.0,
+        bleedInterval = 1.0,
+        bleedHpPct = 0.035,
+    },
+    necro_archmage = {
+        id = "necro_archmage",
+        unitType = "unec",
+        name = "死灵大法师",
+        skillTag = "亡魂召阵",
+        scale = 1.32,
+        tint = { 210, 145, 255, 255 },
+        color = "aa66ff",
+        stripAbilities = { "Arai", "Auhf", "Acri" },
+        cooldown = 6.2,
+        initialCd = 2.8,
+        windup = 1.0,
+        range = 760,
+        summonUnitType = "uske",
+        summonCount = 2,
+        summonHpMult = 0.24,
+        summonLifetime = 12.0,
+        zoneRadius = 210,
+        zoneTicks = 4,
+        zoneInterval = 0.75,
+        zoneDmgMult = 0.55,
+        slowDur = 2.5,
+        slowAmt = 90,
+    },
+    demon_hellguard = {
+        id = "demon_hellguard",
+        unitType = "nfgb",
+        name = "炼狱魔卫",
+        skillTag = "三连狱爆",
+        scale = 1.38,
+        tint = { 255, 110, 75, 255 },
+        color = "ff5533",
+        cooldown = 5.4,
+        initialCd = 2.6,
+        windup = 0.9,
+        range = 720,
+        slamCount = 3,
+        slamInterval = 0.45,
+        slamRadius = 175,
+        dmgMult = 1.15,
+        burnSlowDur = 2.0,
+        burnSlowAmt = 80,
+    },
+    demon_doomcaller = {
+        id = "demon_doomcaller",
+        unitType = "nbal",
+        name = "末日灾厄",
+        skillTag = "末日厄弹",
+        scale = 1.35,
+        tint = { 255, 85, 130, 255 },
+        color = "ff2266",
+        stripAbilities = { "ANrc", "ACrn", "ACcr", "ACds" },
+        cooldown = 5.8,
+        initialCd = 2.8,
+        windup = 0.85,
+        range = 860,
+        volleyCount = 3,
+        spreadRad = 0.30,
+        speed = 760,
+        radius = 75,
+        maxDist = 900,
+        dmgMult = 1.10,
+        curseDur = 3.0,
+        curseVulnPct = 0.18,
+    },
+}
+
 ---战斗房间交互奇观机制池（按楼层轮换，每房赋予鲜明走位/目标/收益交互！）
 Rooms.roomMechanics = {
     {
@@ -107,14 +239,47 @@ Rooms.roomMechanics = {
     },
 }
 
----6 类房间元信息（供传送门与 HUD 渲染）
+---7 类房间元信息（供传送门与 HUD 渲染）
 Rooms.kindMeta = {
-    combat    = { label = "常规试炼", color = "ffd24a", desc = "击败守卫，获得星尘、经验与技能祝福三选一" },
+    combat    = { label = "全清试炼", color = "ffd24a", desc = "消灭房内全部守卫完成全清，获得星尘、经验与三选一" },
+    gauntlet  = { label = "连波歼灭", color = "ff9f43", desc = "迎战 3 波连续增援（终波含词缀精英），全清获 1.45x 星尘与丰厚经验" },
+    survival  = { label = "限时生存", color = "44ddff", desc = "倒计时结束前持续刷怪！坚持存活即净化清场，击杀越多星尘越丰厚" },
+    miniboss  = { label = "首领挑战", color = "ff4757", desc = "提前迎战秘境首领（带 Boss 机制），斩首首领即通关，奖 1.75x 星尘与稀有遗物" },
     elite     = { label = "精英悬赏", color = "ff5e5e", desc = "35s 限时击败词缀精英，额外获得高阶装备与稀有遗物" },
     elemental = { label = "元素试炼", color = "5ce1e6", desc = "战斗中触发元素反应达成试炼，获得专属元素遗物" },
     shop      = { label = "黑市营地", color = "66ff88", desc = "消耗星尘购买遗物、高阶基础装备、生命回复或技能书" },
     event     = { label = "虚空奇遇", color = "c066ff", desc = "高风险高回报的随机事件或虚空契约" },
     boss      = { label = "守层首领", color = "ff3333", desc = "击败守层首领，获得传说遗物并进入下一幕" },
+}
+
+---限时生存房间配置（倒计时未结束时持续按波次增援刷怪）
+Rooms.survival = {
+    durationByAct = { [1] = 30.0, [2] = 34.0, [3] = 38.0 },
+    spawnInterval = 4.5,
+    initialBatchCount = 5,
+    batchCount = 3,
+    maxAliveBase = 14,
+    eliteInterval = 12.0,
+    mobHpMult = 0.78,
+    killGoldBase = 6,
+    killGoldPerFloor = 0.5,
+    killGoldCap = 240,
+    bonusKillTargetByAct = { [1] = 14, [2] = 16, [3] = 18 },
+}
+
+---连波歼灭房间配置（连续 3 波增援全清）
+Rooms.gauntlet = {
+    totalWaves = 3,
+    waveRatios = { 0.45, 0.50, 0.55 },
+    minPerWave = 3,
+    mobHpMult = 0.85,
+}
+
+---首领挑战（普通层秘境小 Boss 战）配置（均使用已验证的非魔免陆地首领 ID）
+Rooms.miniBossByAct = {
+    [1] = { id = "Ucrl", name = "骸骨先锋·碎甲者",     scale = 1.32, hpMult = 6.2, atkMult = 1.65, armorBonus = 2, shockMult = 1.75 },
+    [2] = { id = "Ulic", name = "霜魂祭司·寒渊使者",   scale = 1.32, hpMult = 6.8, atkMult = 1.65, armorBonus = 3, shockMult = 1.80 },
+    [3] = { id = "Nplh", name = "炼狱督军·深渊行刑者", scale = 1.35, hpMult = 7.2, atkMult = 1.68, armorBonus = 3, shockMult = 1.85 },
 }
 
 ---虚空奇遇房事件池（3 选 1 风险收益抉择）

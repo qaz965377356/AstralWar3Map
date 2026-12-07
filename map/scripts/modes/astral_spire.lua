@@ -31,6 +31,7 @@ local AIPartner = require "modules.spire_ai_partner"
 local SpireWorld = require "modules.spire_world"
 local Coop = require "modules.spire_coop"
 local BossAI = require "modules.spire_boss_ai"
+local EliteAI = require "modules.spire_elite_ai"
 local SpireUI = require "ui.spire_ui"
 
 local Mode = {}
@@ -172,9 +173,26 @@ local function resetState(humanPids)
         shopInventories = {},     -- pid -> 独立商店货架
         currentEvent = nil,
         roomEnemies = {},
+        enemyMeta = {},
         eliteRecords = {},
         roomMechanic = nil,
         mechanicState = {},
+        survivalDuration = 0,
+        survivalRemain = 0,
+        survivalSpawnTimer = 0,
+        survivalEliteTimer = 0,
+        survivalSpawnCursor = 0,
+        survivalKills = 0,
+        survivalKillTarget = 0,
+        survivalMaxAlive = 14,
+        survivalBatchCount = 3,
+        survivalCompleted = false,
+        survivalWarned10 = false,
+        survivalWarned5 = false,
+        gauntletWave = 0,
+        gauntletTotalWaves = 0,
+        gauntletWaveSpecs = nil,
+        miniBossUnit = nil,
         critCdrLast = {},
         thornsLast = {},
         castCountByUnit = {},
@@ -210,6 +228,19 @@ function Mode.generatePortalsForNextFloor(nextFloor)
     local rB = combatRooms[((f + 1) % #combatRooms) + 1]
 
     if f % 5 == 4 then
+        local challengePortal = (f == 4) and {
+            kind = "elite", roomId = rA,
+            label = "精英悬赏 · " .. RoomsCfg.byId[rA].label,
+            rewardHint = "奖: 1.55x星尘 + 稀有遗物 + 高阶基础装",
+            icon = [[common\icons\BTNCommonLongsword.blp]],
+            rarity = 3,
+        } or {
+            kind = "miniboss", roomId = rB,
+            label = "首领挑战 · " .. RoomsCfg.byId[rB].label,
+            rewardHint = "奖: 1.75x星尘 + 稀有保底遗物 + 高阶基础装",
+            icon = [[common\icons\BTNCommonBattleAxe.blp]],
+            rarity = 4,
+        }
         return {
             {
                 kind = "shop", roomId = "shop_camp",
@@ -218,13 +249,7 @@ function Mode.generatePortalsForNextFloor(nextFloor)
                 icon = [[common\icons\BTNCommonHealthPotion.blp]],
                 rarity = 2,
             },
-            {
-                kind = "elite", roomId = rA,
-                label = "精英悬赏 · " .. RoomsCfg.byId[rA].label,
-                rewardHint = "奖: 1.55x星尘 + 稀有遗物 + 高阶基础装",
-                icon = [[common\icons\BTNCommonLongsword.blp]],
-                rarity = 3,
-            },
+            challengePortal,
             {
                 kind = "event", roomId = "event_sanctum",
                 label = "虚空秘室（奇遇抉择）",
@@ -234,45 +259,85 @@ function Mode.generatePortalsForNextFloor(nextFloor)
             },
         }
     end
+
+    local survDur = (RoomsCfg.survival and RoomsCfg.survival.durationByAct and RoomsCfg.survival.durationByAct[act]) or 30
     local diff = _state and Balance.difficulties[_state.difficulty] or Balance.difficulties[1]
     local allowEliteOn2 = diff and diff.earlyElite == true
-    local secondIsElite = (f >= 3) or (f == 2 and allowEliteOn2)
-    local portals = {
-        {
-            kind = "combat", roomId = rA,
-            label = "常规试炼 · " .. RoomsCfg.byId[rA].label,
-            rewardHint = (f % 2 == 1) and "奖: 常规星尘 + 流派遗物三选一 + 基础装" or "奖: 常规星尘 + 技能祝福三选一 + 基础装",
-            icon = [[common\icons\BTNCommonScrollTome.blp]],
-            rarity = 2,
-        },
-        {
-            kind = secondIsElite and "elite" or "elemental", roomId = rB,
-            label = secondIsElite and ("精英悬赏 · " .. RoomsCfg.byId[rB].label) or ("元素试炼 · " .. RoomsCfg.byId[rB].label),
-            rewardHint = secondIsElite and "奖: 1.55x星尘 + 限时高阶装备 + 稀有遗物" or "奖: 触发元素反应额外获元素遗物",
-            icon = secondIsElite and [[common\icons\BTNCommonLongsword.blp]] or [[common\icons\BTNCommonSunAmulet.blp]],
-            rarity = 3,
-        },
-    }
-    if f >= 3 then
-        if f % 2 == 1 then
-            portals[#portals + 1] = {
+
+    if f % 5 == 2 then
+        local thirdIsElite = (f >= 7) or allowEliteOn2
+        return {
+            {
+                kind = "combat", roomId = rA,
+                label = "全清试炼 · " .. RoomsCfg.byId[rA].label,
+                rewardHint = "奖: 常规星尘 + 技能祝福三选一 + 基础装",
+                icon = [[common\icons\BTNCommonScrollTome.blp]],
+                rarity = 2,
+            },
+            {
+                kind = "survival", roomId = rB,
+                label = "限时生存 · " .. RoomsCfg.byId[rB].label,
+                rewardHint = string.format("坚持 %ds 持续刷怪！奖: 1.25x星尘 + 击杀赏金", math.floor(survDur)),
+                icon = [[common\icons\BTNCommonTowerShield.blp]],
+                rarity = 3,
+            },
+            {
+                kind = thirdIsElite and "elite" or "elemental", roomId = rA,
+                label = thirdIsElite and ("精英悬赏 · " .. RoomsCfg.byId[rA].label) or ("元素试炼 · " .. RoomsCfg.byId[rA].label),
+                rewardHint = thirdIsElite and "奖: 1.55x星尘 + 限时高阶装备 + 稀有遗物" or "奖: 触发元素反应额外赠元素遗物",
+                icon = thirdIsElite and [[common\icons\BTNCommonLongsword.blp]] or [[common\icons\BTNCommonSunAmulet.blp]],
+                rarity = 3,
+            },
+        }
+    elseif f % 5 == 3 then
+        return {
+            {
+                kind = "gauntlet", roomId = rA,
+                label = "连波歼灭 · " .. RoomsCfg.byId[rA].label,
+                rewardHint = "连续 3 波增援全清！奖: 1.45x星尘 + 机制改造三选一",
+                icon = [[common\icons\BTNCommonIronHelm.blp]],
+                rarity = 3,
+            },
+            {
+                kind = "miniboss", roomId = rB,
+                label = "首领挑战 · " .. RoomsCfg.byId[rB].label,
+                rewardHint = "斩首秘境首领即通关！奖: 1.75x星尘 + 稀有遗物 + 高阶装",
+                icon = [[common\icons\BTNCommonBattleAxe.blp]],
+                rarity = 4,
+            },
+            {
                 kind = "event", roomId = "event_sanctum",
                 label = "虚空秘室（随机奇遇）",
                 rewardHint = "无战斗 · 鲜血祭坛/锻炉技能点/秘匣/圣泉",
                 icon = [[common\icons\BTNCommonTreasureChest.blp]],
                 rarity = 4,
-            }
-        else
-            portals[#portals + 1] = {
-                kind = "elemental", roomId = rA,
-                label = "元素试炼 · " .. RoomsCfg.byId[rA].label,
-                rewardHint = "奖: 达成元素反应额外赠元素遗物",
-                icon = [[common\icons\BTNCommonSunAmulet.blp]],
-                rarity = 3,
-            }
-        end
+            },
+        }
     end
-    return portals
+
+    return {
+        {
+            kind = "combat", roomId = rA,
+            label = "全清试炼 · " .. RoomsCfg.byId[rA].label,
+            rewardHint = "奖: 常规星尘 + 流派遗物三选一 + 基础装",
+            icon = [[common\icons\BTNCommonScrollTome.blp]],
+            rarity = 2,
+        },
+        {
+            kind = "survival", roomId = rB,
+            label = "限时生存 · " .. RoomsCfg.byId[rB].label,
+            rewardHint = string.format("坚持 %ds 持续刷怪！奖: 1.25x星尘 + 击杀赏金", math.floor(survDur)),
+            icon = [[common\icons\BTNCommonTowerShield.blp]],
+            rarity = 3,
+        },
+        {
+            kind = "gauntlet", roomId = rA,
+            label = "连波歼灭 · " .. RoomsCfg.byId[rA].label,
+            rewardHint = "连续 3 波增援全清！奖: 1.45x星尘 + 机制改造三选一",
+            icon = [[common\icons\BTNCommonIronHelm.blp]],
+            rarity = 3,
+        },
+    }
 end
 
 ---注册全部祝福 + 遗物三选一抽卡池
@@ -525,12 +590,245 @@ function Mode.applyBossDamageGuard(target, incomingDmg)
     return incomingDmg
 end
 
+local function buildEliteSpec(floorNum, eliteIdx)
+    local affixes = RoomsCfg.eliteAffixes or {}
+    if #affixes == 0 then
+        return nil
+    end
+    return affixes[((floorNum + (eliteIdx or 1) - 1) % #affixes) + 1]
+end
+
+local function pickEliteArchetype(floorNum, eliteIdx)
+    local map = RoomsCfg.eliteArchetypes
+    if not map then
+        return nil
+    end
+    local f = math.max(1, floorNum or 1)
+    local act = math.min(3, math.max(1, math.floor((f - 1) / 5) + 1))
+    local pool = (RoomsCfg.elitePoolsByAct and RoomsCfg.elitePoolsByAct[act]) or RoomsCfg.eliteArchetypeOrder
+    if not pool or #pool == 0 then
+        return nil
+    end
+    local idx = ((f + (eliteIdx or 1) - 3) % #pool) + 1
+    return map[pool[idx]]
+end
+
+local function computeFinalFloorCounts(baseCount, minElites)
+    local elites = math.max(minElites or 4, math.ceil((baseCount or 6) * 0.65))
+    local normals = math.max(1, math.min(elites - 1, math.max(1, (baseCount or 6) - elites)))
+    return elites, normals
+end
+
+local function pickAttackTargetXY(room)
+    if _state and _state.humanPids then
+        for i = 1, #_state.humanPids do
+            local h = Entity.getHero(_state.humanPids[i])
+            if h and Bridge.Unit.isAlive(h) then
+                local hx, hy = Bridge.Unit.getXY(h)
+                if hx ~= nil and hy ~= nil then
+                    return hx, hy
+                end
+            end
+        end
+    end
+    return room.heroSpawn.x, room.heroSpawn.y
+end
+
+local function watchEnemyNativeHit(u, isBoss)
+    CombatNative.watchUnit(u, function(amount, source, target)
+        if not amount or amount <= 0 then
+            return
+        end
+        local shown = amount
+        if isBoss then
+            local guarded = Mode.applyBossDamageGuard(target, amount)
+            local absorbed = math.max(0, amount - guarded)
+            if absorbed > 0 then
+                CombatNative.applyDamageAbsorption(target, amount, absorbed, false)
+            end
+            shown = guarded
+        end
+        if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") and shown >= 1 then
+            local srcPid = Entity.getHeroPid(source)
+            local st = SpireSkills.getState(source)
+            local stats = st and AttrManager.getTotal(st.attrKey) or nil
+            local isPhysCrit = false
+            if stats ~= nil then
+                local triggered, mult = Damage.rollPhysicalCrit(stats)
+                if triggered and mult > 1 then
+                    isPhysCrit = true
+                    local bonusDmg = shown * (mult - 1)
+                    if bonusDmg >= 1 and Bridge.Unit.isAlive(target) then
+                        Damage.fire({
+                            source = source,
+                            target = target,
+                            amount = bonusDmg,
+                            type = Damage.TYPE_PHYSICAL,
+                            fromNativeAttack = true,
+                            silent = true,
+                        })
+                    end
+                    shown = shown * mult
+                end
+            end
+            Damage.showFloatText(target, shown, {
+                isCrit = isPhysCrit,
+                critKind = "physical",
+            })
+            if srcPid ~= nil then
+                Coop.recordDamage(srcPid, shown, isPhysCrit)
+            end
+        end
+    end)
+end
+
+local function setupSpawnedEnemy(u, room, opts)
+    if not u or u == 0 then
+        return
+    end
+    opts = opts or {}
+    Entity.addTag(u, "enemy")
+    if opts.isBoss then
+        Entity.addTag(u, "boss")
+        if opts.isMiniBoss then
+            Entity.addTag(u, "miniboss")
+        end
+    elseif opts.affix then
+        Entity.addTag(u, "elite")
+        local affix = opts.affix
+        if affix.spdBonus and Bridge.Unit.setMoveSpeed and Bridge.Unit.getMoveSpeed then
+            pcall(Bridge.Unit.setMoveSpeed, u, math.min(522, (Bridge.Unit.getMoveSpeed(u) or 280) + affix.spdBonus))
+        end
+        _state.eliteRecords[#_state.eliteRecords + 1] = {
+            unit = u,
+            affix = affix,
+            timer = 0,
+            shieldRemain = 0,
+        }
+        local ux, uy = Bridge.Unit.getXY(u)
+        if Bridge.Effect and type(Bridge.Effect.floatText) == "function" then
+            local arch = opts.archetype
+            local title = arch
+                and string.format("|cff%s【%s·%s】|r", arch.color or affix.color or "ff6666", arch.name, affix.name)
+                or ("|cff" .. (affix.color or "ff6666") .. "【精英·" .. affix.name .. "】|r")
+            Bridge.Effect.floatText(title, ux or room.cx, uy or room.cy, { r = 255, g = 180, b = 80, size = 0.025, lifespan = 2.6 })
+        end
+        if opts.archetype and _state then
+            EliteAI.register(u, {
+                archetypeId = opts.archetype.id,
+                room = room,
+                scope = "spire_f" .. tostring(_state.floor),
+                humanPids = _state.humanPids,
+                atk = opts.eliteAtk,
+            })
+        end
+    end
+    watchEnemyNativeHit(u, opts.isBoss)
+    if type(Bridge.Unit.issueAttackMove) == "function" then
+        local ax, ay = pickAttackTargetXY(room)
+        Bridge.Unit.issueAttackMove(u, ax, ay)
+    end
+    if _state and _state.roomEnemies then
+        _state.roomEnemies[#_state.roomEnemies + 1] = u
+    end
+    if _state then
+        _state.enemyMeta = _state.enemyMeta or {}
+        _state.enemyMeta[u] = {
+            kind = opts.isBoss and "boss" or (opts.affix and "elite" or "normal"),
+        }
+    end
+end
+
+local function spawnNextGauntletWave()
+    if not _state or _state.currentRoomKind ~= "gauntlet" or Match.isOver() then
+        return false
+    end
+    if (_state.gauntletWave or 0) >= (_state.gauntletTotalWaves or 0) then
+        return false
+    end
+    local nextW = _state.gauntletWave + 1
+    _state.gauntletWave = nextW
+    local spec = _state.gauntletWaveSpecs and _state.gauntletWaveSpecs[nextW]
+    if not spec then
+        return false
+    end
+    local scope = "spire_f" .. tostring(_state.floor)
+    local room = RoomsCfg.byId[_state.currentRoomId] or RoomsCfg.byId.act1_courtyard
+    local spawned = Arena.spawnWave(scope, spec.waves, Bridge.Player.get(12))
+    local normalCnt = spec.normalCount or #spawned
+    for i = 1, #spawned do
+        local isElite = i > normalCnt
+        local idx = i - normalCnt
+        setupSpawnedEnemy(spawned[i], room, {
+            affix = isElite and spec.eliteAffixes[idx] or nil,
+            archetype = isElite and spec.eliteArchetypes and spec.eliteArchetypes[idx] or nil,
+            eliteAtk = isElite and spec.eliteAtks and spec.eliteAtks[idx] or nil,
+        })
+    end
+    if nextW >= _state.gauntletTotalWaves then
+        Arena.setAutoClear(scope, true)
+    end
+    if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+        local tag = (nextW >= _state.gauntletTotalWaves) and "（终波含词缀精英！）" or ""
+        Bridge.Player.broadcast(string.format("|cffff9f43【连波歼灭 · 第 %d/%d 波来袭！】|r%s", nextW, _state.gauntletTotalWaves, tag), 4.0)
+    end
+    return true
+end
+
+local function cleanupCombatRoomOverlays()
+    if not _state then
+        return
+    end
+    local ms = _state.mechanicState
+    if ms then
+        if ms.zoneFx and SpireWorld.destroyZoneFx then
+            SpireWorld.destroyZoneFx(ms.zoneFx)
+            ms.zoneFx = nil
+        end
+        if ms.orbFx and SpireWorld.destroyZoneFx then
+            SpireWorld.destroyZoneFx(ms.orbFx)
+            ms.orbFx = nil
+        end
+        if ms.pylonFx and SpireWorld.destroyZoneFx then
+            SpireWorld.destroyZoneFx(ms.pylonFx)
+            ms.pylonFx = nil
+        end
+        if ms.pylon ~= nil then
+            local pylon = ms.pylon
+            ms.pylon = nil
+            Entity.unregister(pylon)
+            if Bridge.Unit.isAlive(pylon) and Bridge.Unit.remove then
+                pcall(Bridge.Unit.remove, pylon)
+            end
+        end
+    end
+    if _state.bossCores then
+        for i = 1, #_state.bossCores do
+            local c = _state.bossCores[i]
+            if c.fx and SpireWorld.destroyZoneFx then
+                SpireWorld.destroyZoneFx(c.fx)
+                c.fx = nil
+            end
+            if c.unit ~= nil then
+                Entity.unregister(c.unit)
+                if Bridge.Unit.isAlive(c.unit) and Bridge.Unit.remove then
+                    pcall(Bridge.Unit.remove, c.unit)
+                end
+            end
+        end
+    end
+    _state.bossCores = {}
+    _state.roomMechanic = nil
+    _state.mechanicState = {}
+end
+
 ---进入指定层与目标房间
 function Mode.enterFloor(floorNum, portalChoice)
     if not _state or Match.isOver() then
         return false, "match_over"
     end
     local prevScope = "spire_f" .. tostring(_state.floor)
+    EliteAI.clear()
     BossAI.clear()
     Coop.resetRoom()
     if _state.floor > 0 then
@@ -548,9 +846,26 @@ function Mode.enterFloor(floorNum, portalChoice)
     _state.bossCores = {}
     _state.bossStaggerRemain = 0
     _state.roomEnemies = {}
+    _state.enemyMeta = {}
     _state.eliteRecords = {}
     _state.roomMechanic = nil
     _state.mechanicState = {}
+    _state.survivalDuration = 0
+    _state.survivalRemain = 0
+    _state.survivalSpawnTimer = 0
+    _state.survivalEliteTimer = 0
+    _state.survivalSpawnCursor = 0
+    _state.survivalKills = 0
+    _state.survivalKillTarget = 0
+    _state.survivalMaxAlive = 14
+    _state.survivalBatchCount = 3
+    _state.survivalCompleted = false
+    _state.survivalWarned10 = false
+    _state.survivalWarned5 = false
+    _state.gauntletWave = 0
+    _state.gauntletTotalWaves = 0
+    _state.gauntletWaveSpecs = nil
+    _state.miniBossUnit = nil
     _state.nextPortals = {}
 
     local kind = portalChoice and portalChoice.kind or ((floorNum % 5 == 0) and "boss" or "combat")
@@ -616,121 +931,359 @@ function Mode.enterFloor(floorNum, portalChoice)
         return true, "room_event"
     end
 
-    -- 战斗类房间（combat / elite / elemental / boss）
+    -- 战斗类房间（combat / elite / elemental / gauntlet / survival / miniboss / boss）
     local scope = "spire_f" .. tostring(floorNum)
     local hasAI = AIPartner.getUnit() ~= nil
     local fstats = Balance.getFloorStats(floorNum, _state.difficulty, #_state.humanPids, hasAI)
     local atkBoost = (_state.activePact and _state.activePact.floorsLeft > 0) and (1.0 + _state.activePact.enemyAtkBonus) or 1.0
     local mobPool = RoomsCfg.mobPoolsByAct[fstats.act] or RoomsCfg.mobPoolsByAct[1]
-
-    local waves = {}
     local spawns = room.enemySpawns
-    local hasBoss = (kind == "boss" and fstats.boss ~= nil)
-    if hasBoss then
-        waves[#waves + 1] = {
-            unitType = fstats.boss.id,
-            count = 1,
-            x = room.cx,
-            y = room.cy + 260,
-            hp = fstats.boss.hp,
-            dmg = math.floor(fstats.boss.atk * atkBoost),
-            armor = fstats.boss.armor,
-            tags = { enemy = true, boss = true },
-        }
-    end
 
-    local eliteCount = (kind == "elite") and 2 or ((floorNum >= 6 and kind ~= "boss") and 1 or 0)
-    local normalCount = math.max(1, fstats.count - eliteCount)
-    for i = 1, normalCount do
-        local sp = spawns[((i - 1) % #spawns) + 1]
-        waves[#waves + 1] = {
-            unitType = mobPool[((i - 1) % #mobPool) + 1],
-            count = 1,
-            x = sp.x + ((i % 3) - 1) * 45,
-            y = sp.y,
-            hp = fstats.mobHp,
-            dmg = math.floor(fstats.mobAtk * atkBoost),
-            armor = fstats.armor,
-            tags = { enemy = true },
-        }
-    end
-    local eliteSpecs = {}
-    for i = 1, eliteCount do
-        local sp = spawns[((i + 1) % #spawns) + 1]
-        -- 正确按 affix.key 匹配 6 大精英词缀（修复旧版误读 affix.id 导致词缀全部失效的 BUG）
-        local affixes = RoomsCfg.eliteAffixes or {}
-        local affix = #affixes > 0 and affixes[((floorNum + i - 1) % #affixes) + 1] or nil
-        local affHpMult = (affix and affix.hpMult) or 1.0
-        local affAtkMult = (affix and affix.atkMult) or 1.0
-        local affArmor = fstats.armor + ((affix and affix.armorBonus) or 0)
-        eliteSpecs[i] = affix
-        waves[#waves + 1] = {
-            unitType = mobPool[#mobPool],
-            count = 1,
-            x = sp.x,
-            y = sp.y + 80,
-            hp = math.floor(fstats.mobHp * fstats.eliteHpMult * affHpMult),
-            dmg = math.floor(fstats.mobAtk * fstats.eliteAtkMult * atkBoost * affAtkMult),
-            armor = affArmor,
-            tags = { enemy = true, elite = true },
-        }
-    end
+    local spawned = {}
+    local miniBossCfg = nil
+    local miniBossStats = nil
 
-    Arena.startRoom({
-        scope = scope,
-        owner = Bridge.Player.get(12),
-        waves = waves,
-        onClear = function()
-            Mode.onCombatRoomCleared()
-        end,
-    })
+    if kind == "survival" then
+        local survCfg = RoomsCfg.survival or {}
+        local dur = (survCfg.durationByAct and survCfg.durationByAct[fstats.act]) or 30.0
+        local maxAlive = math.min(20, math.max(10, (survCfg.maxAliveBase or 14) + ((#_state.humanPids - 1) * 2)))
+        local initCount = math.min(maxAlive, survCfg.initialBatchCount or 5)
+        local survHp = math.max(50, math.floor(fstats.mobHp * (survCfg.mobHpMult or 0.78)))
+        local survDmg = math.floor(fstats.mobAtk * atkBoost)
+        _state.survivalDuration = dur
+        _state.survivalRemain = dur
+        _state.survivalMaxAlive = maxAlive
+        _state.survivalBatchCount = math.max(2, math.min(6, math.floor((survCfg.batchCount or 3) * (fstats.count / 10) + 0.5)))
+        _state.survivalKillTarget = (survCfg.bonusKillTargetByAct and survCfg.bonusKillTargetByAct[fstats.act]) or 14
 
-    -- 给已生成的房间怪物补齐 tags，激活真实精英词缀，并为守层 Boss 挂载原生普攻锁血护盾监听
-    local spawned = Entity.listByScope(scope) or {}
-    _state.roomEnemies = spawned
-    local eliteStartIdx = (hasBoss and 1 or 0) + normalCount
-    for i = 1, #spawned do
-        local u = spawned[i]
-        Entity.addTag(u, "enemy")
-        if hasBoss and i == 1 then
-            Entity.addTag(u, "boss")
-            CombatNative.watchUnit(u, function(amount, _, target)
-                if not amount or amount <= 0 then return end
-                local guarded = Mode.applyBossDamageGuard(target, amount)
-                local absorbed = math.max(0, amount - guarded)
-                if absorbed > 0 then
-                    CombatNative.applyDamageAbsorption(target, amount, absorbed, false)
-                end
-            end)
-        elseif eliteCount > 0 and i > eliteStartIdx then
-            Entity.addTag(u, "elite")
-            local affix = eliteSpecs[i - eliteStartIdx]
-            if affix then
-                if affix.spdBonus and Bridge.Unit.setMoveSpeed and Bridge.Unit.getMoveSpeed then
-                    pcall(Bridge.Unit.setMoveSpeed, u, math.min(522, (Bridge.Unit.getMoveSpeed(u) or 280) + affix.spdBonus))
-                end
-                _state.eliteRecords[#_state.eliteRecords + 1] = {
-                    unit = u,
-                    affix = affix,
-                    timer = 0,
-                    shieldRemain = 0,
+        local humanCnt = #(_state.humanPids or {})
+        local survEliteInit = (floorNum >= 14) and math.max(3, math.ceil(initCount * 0.6))
+            or ((floorNum == 1 and humanCnt >= 2) and 1 or 0)
+        local survNormInit = math.max(1, initCount - survEliteInit)
+        local survEliteScale = (floorNum >= 14) and 0.68 or 1.0
+        _state.survivalElitesSpawned = survEliteInit
+
+        local waves = {}
+        for i = 1, survNormInit do
+            local sp = spawns[((i - 1) % #spawns) + 1]
+            waves[#waves + 1] = {
+                unitType = mobPool[((i - 1) % #mobPool) + 1],
+                count = 1,
+                x = sp.x + ((i % 3) - 1) * 45,
+                y = sp.y,
+                hp = survHp,
+                dmg = survDmg,
+                armor = fstats.armor,
+                tags = { enemy = true },
+            }
+        end
+        local initEliteAffixes, initEliteArchs, initEliteAtks = {}, {}, {}
+        for ei = 1, survEliteInit do
+            local sp = spawns[((ei + 1) % #spawns) + 1]
+            local affix = buildEliteSpec(floorNum, ei)
+            local arch = pickEliteArchetype(floorNum, ei)
+            local eAtk = math.floor(survDmg * fstats.eliteAtkMult * ((affix and affix.atkMult) or 1.0))
+            initEliteAffixes[ei] = affix
+            initEliteArchs[ei] = arch
+            initEliteAtks[ei] = eAtk
+            waves[#waves + 1] = {
+                unitType = (arch and arch.unitType) or mobPool[#mobPool],
+                count = 1,
+                x = sp.x,
+                y = sp.y + 60,
+                hp = math.max(80, math.floor(survHp * fstats.eliteHpMult * survEliteScale * ((affix and affix.hpMult) or 1.0))),
+                dmg = eAtk,
+                armor = fstats.armor + ((affix and affix.armorBonus) or 0),
+                tags = { enemy = true, elite = true },
+            }
+        end
+        _state.survivalSpawnCursor = survNormInit + survEliteInit
+        spawned = Arena.startRoom({
+            scope = scope,
+            owner = Bridge.Player.get(12),
+            waves = waves,
+            autoClear = false,
+            onClear = function()
+                Mode.onCombatRoomCleared()
+            end,
+        })
+        for i = 1, #spawned do
+            local isElite = i > survNormInit
+            local eIdx = i - survNormInit
+            setupSpawnedEnemy(spawned[i], room, {
+                affix = isElite and initEliteAffixes[eIdx] or nil,
+                archetype = isElite and initEliteArchs[eIdx] or nil,
+                eliteAtk = isElite and initEliteAtks[eIdx] or nil,
+            })
+        end
+    elseif kind == "gauntlet" then
+        local gCfg = RoomsCfg.gauntlet or {}
+        local totalW = gCfg.totalWaves or 3
+        local ratios = gCfg.waveRatios or { 0.45, 0.50, 0.55 }
+        local gHp = math.max(50, math.floor(fstats.mobHp * (gCfg.mobHpMult or 0.85)))
+        local gDmg = math.floor(fstats.mobAtk * atkBoost)
+        local waveSpecs = {}
+        for w = 1, totalW do
+            local wWaves = {}
+            local wCount = math.max(gCfg.minPerWave or 3, math.floor(fstats.count * (ratios[w] or 0.5) + 0.5))
+            local humanCnt = #(_state.humanPids or {})
+            local eliteCnt, normCnt
+            local gEliteScale = 1.0
+            if floorNum >= 14 then
+                eliteCnt, normCnt = computeFinalFloorCounts(wCount, 2)
+                gEliteScale = 0.68
+            elseif floorNum == 1 then
+                eliteCnt = (w == totalW and humanCnt >= 2) and 1 or 0
+                normCnt = math.max(1, wCount - eliteCnt)
+            else
+                eliteCnt = (w == 1) and 0 or ((w == totalW and floorNum >= 11) and 2 or 1)
+                normCnt = math.max(1, wCount - eliteCnt)
+            end
+            for i = 1, normCnt do
+                local sp = spawns[((i + w - 2) % #spawns) + 1]
+                wWaves[#wWaves + 1] = {
+                    unitType = mobPool[((i + w - 2) % #mobPool) + 1],
+                    count = 1,
+                    x = sp.x + ((i % 3) - 1) * 45,
+                    y = sp.y,
+                    hp = gHp,
+                    dmg = gDmg,
+                    armor = fstats.armor,
+                    tags = { enemy = true },
                 }
-                local ux, uy = Bridge.Unit.getXY(u)
-                if Bridge.Effect and type(Bridge.Effect.floatText) == "function" then
-                    Bridge.Effect.floatText("|cff" .. (affix.color or "ff6666") .. "【精英·" .. affix.name .. "】|r", ux or room.cx, uy or room.cy, { r = 255, g = 180, b = 80, size = 0.025, lifespan = 2.6 })
+            end
+            local eliteAffixes = {}
+            local eliteArchetypes = {}
+            local eliteAtks = {}
+            for ei = 1, eliteCnt do
+                local affix = buildEliteSpec(floorNum + w, ei)
+                local arch = pickEliteArchetype(floorNum + w, ei)
+                local eAtk = math.floor(gDmg * fstats.eliteAtkMult * ((affix and affix.atkMult) or 1.0))
+                eliteAffixes[ei] = affix
+                eliteArchetypes[ei] = arch
+                eliteAtks[ei] = eAtk
+                local sp = spawns[((ei + 1) % #spawns) + 1]
+                wWaves[#wWaves + 1] = {
+                    unitType = (arch and arch.unitType) or mobPool[#mobPool],
+                    count = 1,
+                    x = sp.x,
+                    y = sp.y + 80,
+                    hp = math.max(80, math.floor(gHp * fstats.eliteHpMult * gEliteScale * ((affix and affix.hpMult) or 1.0))),
+                    dmg = eAtk,
+                    armor = fstats.armor + ((affix and affix.armorBonus) or 0),
+                    tags = { enemy = true, elite = true },
+                }
+            end
+            waveSpecs[w] = {
+                waves = wWaves,
+                normalCount = normCnt,
+                eliteAffixes = eliteAffixes,
+                eliteArchetypes = eliteArchetypes,
+                eliteAtks = eliteAtks,
+            }
+        end
+        _state.gauntletWave = 1
+        _state.gauntletTotalWaves = totalW
+        _state.gauntletWaveSpecs = waveSpecs
+        local spec1 = waveSpecs[1]
+        spawned = Arena.startRoom({
+            scope = scope,
+            owner = Bridge.Player.get(12),
+            waves = spec1.waves,
+            autoClear = false,
+            onWaveEmpty = function()
+                spawnNextGauntletWave()
+            end,
+            onClear = function()
+                Mode.onCombatRoomCleared()
+            end,
+        })
+        for i = 1, #spawned do
+            local isElite = i > spec1.normalCount
+            local idx = i - spec1.normalCount
+            setupSpawnedEnemy(spawned[i], room, {
+                affix = isElite and spec1.eliteAffixes[idx] or nil,
+                archetype = isElite and spec1.eliteArchetypes[idx] or nil,
+                eliteAtk = isElite and spec1.eliteAtks[idx] or nil,
+            })
+        end
+    elseif kind == "miniboss" then
+        miniBossCfg = (RoomsCfg.miniBossByAct and RoomsCfg.miniBossByAct[fstats.act]) or RoomsCfg.miniBossByAct[1]
+        local mbHp = math.max(500, math.floor(fstats.mobHp * (miniBossCfg.hpMult or 6.2)))
+        local mbAtk = math.max(25, math.floor(fstats.mobAtk * (miniBossCfg.atkMult or 1.65) * atkBoost))
+        local mbArmor = fstats.armor + (miniBossCfg.armorBonus or 2)
+        miniBossStats = {
+            floor = floorNum,
+            act = fstats.act,
+            mobHp = fstats.mobHp,
+            boss = {
+                id = miniBossCfg.id,
+                name = miniBossCfg.name,
+                hp = mbHp,
+                atk = mbAtk,
+                armor = mbArmor,
+                shockMult = miniBossCfg.shockMult or 1.75,
+            },
+        }
+        local guardCount = math.max(2, math.min(4, math.floor(fstats.count * 0.25 + 0.5)))
+        local waves = {
+            {
+                unitType = miniBossCfg.id,
+                count = 1,
+                x = room.cx,
+                y = room.cy + 240,
+                hp = mbHp,
+                dmg = mbAtk,
+                armor = mbArmor,
+                tags = { enemy = true, boss = true, miniboss = true },
+            },
+        }
+        for i = 1, guardCount do
+            local sp = spawns[((i - 1) % #spawns) + 1]
+            waves[#waves + 1] = {
+                unitType = mobPool[((i - 1) % #mobPool) + 1],
+                count = 1,
+                x = sp.x,
+                y = sp.y,
+                hp = math.max(50, math.floor(fstats.mobHp * 0.85)),
+                dmg = math.floor(fstats.mobAtk * atkBoost),
+                armor = fstats.armor,
+                tags = { enemy = true },
+            }
+        end
+        spawned = Arena.startRoom({
+            scope = scope,
+            owner = Bridge.Player.get(12),
+            waves = waves,
+            autoClear = false,
+            onClear = function()
+                Mode.onCombatRoomCleared()
+            end,
+        })
+        for i = 1, #spawned do
+            local u = spawned[i]
+            if i == 1 then
+                _state.miniBossUnit = u
+                if miniBossCfg.scale and Bridge.Unit.setScale then
+                    pcall(Bridge.Unit.setScale, u, miniBossCfg.scale, miniBossCfg.scale, miniBossCfg.scale)
                 end
+                setupSpawnedEnemy(u, room, { isBoss = true, isMiniBoss = true })
+            else
+                setupSpawnedEnemy(u, room, {})
             end
         end
-        if type(Bridge.Unit.issueAttackMove) == "function" then
-            Bridge.Unit.issueAttackMove(u, room.heroSpawn.x, room.heroSpawn.y)
+    else
+        local waves = {}
+        local hasBoss = (kind == "boss" and fstats.boss ~= nil)
+        if hasBoss then
+            waves[#waves + 1] = {
+                unitType = fstats.boss.id,
+                count = 1,
+                x = room.cx,
+                y = room.cy + 260,
+                hp = fstats.boss.hp,
+                dmg = math.floor(fstats.boss.atk * atkBoost),
+                armor = fstats.boss.armor,
+                tags = { enemy = true, boss = true },
+            }
+        end
+
+        local humanCnt = #(_state.humanPids or {})
+        local eliteCount, normalCount
+        local eliteHpScale = 1.0
+        if kind == "boss" then
+            if floorNum >= 15 then
+                eliteCount, normalCount = computeFinalFloorCounts(fstats.count, 4)
+                eliteHpScale = 0.62
+            else
+                eliteCount = 0
+                normalCount = math.max(1, fstats.count)
+            end
+        elseif floorNum >= 14 then
+            eliteCount, normalCount = computeFinalFloorCounts(fstats.count, 4)
+            eliteHpScale = 0.68
+        elseif floorNum == 1 then
+            eliteCount = (humanCnt >= 2) and 1 or 0
+            normalCount = math.max(1, fstats.count - eliteCount)
+        else
+            eliteCount = (kind == "elite") and ((floorNum >= 11) and 3 or 2)
+                or ((floorNum >= 11) and 2 or 1)
+            normalCount = math.max(1, fstats.count - eliteCount)
+        end
+        for i = 1, normalCount do
+            local sp = spawns[((i - 1) % #spawns) + 1]
+            waves[#waves + 1] = {
+                unitType = mobPool[((i - 1) % #mobPool) + 1],
+                count = 1,
+                x = sp.x + ((i % 3) - 1) * 45,
+                y = sp.y,
+                hp = fstats.mobHp,
+                dmg = math.floor(fstats.mobAtk * atkBoost),
+                armor = fstats.armor,
+                tags = { enemy = true },
+            }
+        end
+        local eliteSpecs = {}
+        local eliteArchetypes = {}
+        local eliteAtks = {}
+        for i = 1, eliteCount do
+            local sp = spawns[((i + 1) % #spawns) + 1]
+            -- 正确按 affix.key 匹配 6 大精英词缀，并搭配特色精英原型（食尸鬼/蜘蛛/憎恶/死灵/恶魔）
+            local affix = buildEliteSpec(floorNum, i)
+            local arch = pickEliteArchetype(floorNum, i)
+            local affHpMult = (affix and affix.hpMult) or 1.0
+            local affAtkMult = (affix and affix.atkMult) or 1.0
+            local affArmor = fstats.armor + ((affix and affix.armorBonus) or 0)
+            local eAtk = math.floor(fstats.mobAtk * fstats.eliteAtkMult * atkBoost * affAtkMult)
+            eliteSpecs[i] = affix
+            eliteArchetypes[i] = arch
+            eliteAtks[i] = eAtk
+            waves[#waves + 1] = {
+                unitType = (arch and arch.unitType) or mobPool[#mobPool],
+                count = 1,
+                x = sp.x,
+                y = sp.y + 80,
+                hp = math.max(80, math.floor(fstats.mobHp * fstats.eliteHpMult * eliteHpScale * affHpMult)),
+                dmg = eAtk,
+                armor = affArmor,
+                tags = { enemy = true, elite = true },
+            }
+        end
+
+        Arena.startRoom({
+            scope = scope,
+            owner = Bridge.Player.get(12),
+            waves = waves,
+            onClear = function()
+                Mode.onCombatRoomCleared()
+            end,
+        })
+
+        -- 给已生成的房间怪物补齐 tags，激活真实精英词缀与特色精英 AI，并为全敌军挂载普攻飘字与 Boss 锁血护盾监听
+        spawned = Entity.listByScope(scope) or {}
+        local eliteStartIdx = (hasBoss and 1 or 0) + normalCount
+        for i = 1, #spawned do
+            local u = spawned[i]
+            if hasBoss and i == 1 then
+                setupSpawnedEnemy(u, room, { isBoss = true })
+            elseif eliteCount > 0 and i > eliteStartIdx then
+                local eIdx = i - eliteStartIdx
+                setupSpawnedEnemy(u, room, {
+                    affix = eliteSpecs[eIdx],
+                    archetype = eliteArchetypes[eIdx],
+                    eliteAtk = eliteAtks[eIdx],
+                })
+            else
+                setupSpawnedEnemy(u, room, {})
+            end
         end
     end
 
     SpireWorld.clearRoomVisuals()
     SpireWorld.focusCameraOnRoom(_state.humanPids, room.id)
 
-    -- 激活当前战斗房专属可交互场地机制（非 Boss 战斗房 4 种轮换，Boss 房则启用 60% 双共振核心阶段！）
-    if kind ~= "boss" and RoomsCfg.roomMechanics and #RoomsCfg.roomMechanics > 0 then
+    -- 激活当前战斗房专属可交互场地机制（非 Boss/首领挑战房 4 种轮换，Boss/首领挑战房启用 BossAI！）
+    if kind ~= "boss" and kind ~= "miniboss" and RoomsCfg.roomMechanics and #RoomsCfg.roomMechanics > 0 then
         local mech = RoomsCfg.roomMechanics[((floorNum - 1) % #RoomsCfg.roomMechanics) + 1]
         _state.roomMechanic = mech
         _state.mechanicState = { timer = 0, room = room, zoneX = room.cx, zoneY = room.cy - 80 }
@@ -747,6 +1300,7 @@ function Mode.enterFloor(floorNum, portalChoice)
                 if Bridge.Unit.setMoveSpeed then pcall(Bridge.Unit.setMoveSpeed, pylon, 0) end
                 if Bridge.Unit.setScale then pcall(Bridge.Unit.setScale, pylon, 1.45, 1.45, 1.45) end
                 Entity.register(pylon, { kind = "pylon", scope = scope, tags = { enemy = true, pylon = true } })
+                watchEnemyNativeHit(pylon, false)
                 _state.mechanicState.pylon = pylon
                 if type(SpireWorld.spawnPersistentZone) == "function" then
                     _state.mechanicState.pylonFx = SpireWorld.spawnPersistentZone([[common\models\VfxSpellArcaneOrb.mdx]], px, py, 1.45)
@@ -754,7 +1308,21 @@ function Mode.enterFloor(floorNum, portalChoice)
             end
         end
         if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+            if kind == "survival" then
+                Bridge.Player.broadcast(string.format("|cff44ddff【限时生存 · %ds】|r倒计时结束前将持续刷怪！存活即净化清场，击杀 %d 怪获额外遗物！",
+                    math.floor(_state.survivalDuration), _state.survivalKillTarget or 14), 6.0)
+            elseif kind == "gauntlet" then
+                Bridge.Player.broadcast(string.format("|cffff9f43【连波歼灭 · 共 %d 波】|r消灭第 1 波后立刻刷新后续增援，终波含词缀精英！",
+                    _state.gauntletTotalWaves or 3), 5.5)
+            end
             Bridge.Player.broadcast("|cff" .. (mech.color or "ffd24a") .. "【战场机制 · " .. mech.name .. "】|r" .. mech.desc, 6.0)
+        end
+    elseif kind == "miniboss" then
+        if #spawned > 0 and spawned[1] ~= nil and miniBossStats then
+            BossAI.start(spawned[1], floorNum, room, _state.humanPids, miniBossStats)
+        end
+        if Bridge.Player and type(Bridge.Player.broadcast) == "function" and miniBossCfg then
+            Bridge.Player.broadcast(string.format("|cffff4757【首领挑战 · %s】|r提前迎战秘境首领！直接斩首首领即可瞬间清场通关！", miniBossCfg.name), 6.0)
         end
     elseif kind == "boss" then
         if #spawned > 0 and spawned[1] ~= nil then
@@ -781,14 +1349,28 @@ function Mode.onCombatRoomCleared()
     if not _state or Match.isOver() then
         return
     end
+    cleanupCombatRoomOverlays()
+    EliteAI.clear()
     local f = _state.floor
     local kind = _state.currentRoomKind
     local hasAI = AIPartner.getUnit() ~= nil
     local fstats = Balance.getFloorStats(f, _state.difficulty, #_state.humanPids, hasAI)
     local expGain = Balance.skillProgression.roomExpBase(f, kind)
     local goldGain = fstats.stardustReward
-    if kind == "elite" then goldGain = math.floor(goldGain * 1.55) end
-    if kind == "boss" then goldGain = math.floor(goldGain * 2.10) end
+    if kind == "elite" then
+        goldGain = math.floor(goldGain * 1.55)
+    elseif kind == "gauntlet" then
+        goldGain = math.floor(goldGain * 1.45)
+    elseif kind == "miniboss" then
+        goldGain = math.floor(goldGain * 1.75)
+    elseif kind == "survival" then
+        local survCfg = RoomsCfg.survival or {}
+        local killBonus = math.min(survCfg.killGoldCap or 240,
+            math.floor((_state.survivalKills or 0) * ((survCfg.killGoldBase or 6) + f * (survCfg.killGoldPerFloor or 0.5))))
+        goldGain = math.floor(goldGain * 1.25) + killBonus
+    elseif kind == "boss" then
+        goldGain = math.floor(goldGain * 2.10)
+    end
 
     -- 处理虚空契约额外赏金
     local pactMinRarity = nil
@@ -798,9 +1380,10 @@ function Mode.onCombatRoomCleared()
         _state.activePact.floorsLeft = _state.activePact.floorsLeft - 1
     end
 
-    -- 精英限时悬赏判定
+    -- 精英限时悬赏 / 元素试炼 / 生存击杀达标判定
     local eliteBonus = (kind == "elite" and _state.roomElapsed <= _state.eliteBountyLimit)
     local elemBonus = (kind == "elemental" and _state.elementalCount >= _state.elementalTarget)
+    local survivalBonus = (kind == "survival" and (_state.survivalKills or 0) >= (_state.survivalKillTarget or 14))
 
     for i = 1, #_state.humanPids do
         local pid = _state.humanPids[i]
@@ -812,7 +1395,7 @@ function Mode.onCombatRoomCleared()
         end
 
         -- 掉落 1 件低权重基础装备（智能替换高阶或自动熔炼成星尘）
-        local bonusTier = (kind == "boss" or eliteBonus) and 1 or 0
+        local bonusTier = (kind == "boss" or kind == "miniboss" or eliteBonus) and 1 or 0
         local eqTier = SpireEquip.tierForFloor(f, bonusTier)
         local slot = SpireEquip.SLOTS[((f + i - 1) % #SpireEquip.SLOTS) + 1]
         local hcfg = Balance.heroes[_state.heroChoices[pid] or Balance.defaultHeroId]
@@ -827,17 +1410,19 @@ function Mode.onCombatRoomCleared()
 
         -- 弹出三选一：3 大主题池轮换（流派遗物 / 机制改造与禁忌契约 / 技能祝福与英雄觉醒），大幅提升构筑丰富度！
         local poolId, poolTitle
-        if kind == "boss" or kind == "elemental" or (f % 3 == 1) then
+        if kind == "boss" or kind == "miniboss" or kind == "elemental" or (kind == "survival" and f % 2 == 0) or (f % 3 == 1) then
             poolId = "spire_relics"
-            poolTitle = kind == "boss" and "三选一 · 首领传说遗物" or "三选一 · 流派遗物"
-        elseif kind == "elite" or (f % 3 == 2) then
+            poolTitle = (kind == "boss" and "三选一 · 首领传说遗物")
+                or (kind == "miniboss" and "三选一 · 首领挑战遗物")
+                or "三选一 · 流派遗物"
+        elseif kind == "elite" or kind == "gauntlet" or (kind == "survival" and f % 2 == 1) or (f % 3 == 2) then
             poolId = "spire_tactical"
             poolTitle = "三选一 · 机制改造 / 禁忌契约"
         else
             poolId = "spire_blessings"
             poolTitle = "三选一 · 技能祝福 / 英雄觉醒"
         end
-        local minRar = pactMinRarity or ((kind == "boss" or eliteBonus) and 3 or 1)
+        local minRar = pactMinRarity or ((kind == "boss" or kind == "miniboss" or eliteBonus) and 3 or 1)
         local heroId = _state.heroChoices[pid] or Balance.defaultHeroId
         local recMeta = Meta.getRecord(pid) or {}
         local rerollLv = math.max(0, math.floor(tonumber(recMeta.talentRerollLv) or 0))
@@ -878,8 +1463,8 @@ function Mode.onCombatRoomCleared()
             SpireSynergy.grantRelic(pid, elemRelic.id)
             if hero then SpireSkills.syncHeroBaseStats(hero) end
         end
-        if kind == "boss" or eliteBonus then
-            -- 击败守层 Boss 或完成精英限时悬赏：额外奖励 1 件偏向当前流派的遗物，加快 4/6 羁绊爽局成型
+        if kind == "boss" or kind == "miniboss" or eliteBonus or survivalBonus then
+            -- 击败首领 / 秘境首领 / 精英限时悬赏 / 限时生存高杀敌达标：额外奖励 1 件偏向当前流派的遗物
             local bonusRelic = pickBiasedRelic(pid, nil, (kind == "boss") and 3 or 2)
             if bonusRelic then
                 SpireSynergy.grantRelic(pid, bonusRelic.id)
@@ -895,6 +1480,8 @@ function Mode.onCombatRoomCleared()
         end
     end
 
+    _state.miniBossUnit = nil
+    EliteAI.clear()
     BossAI.clear()
     Coop.resetRoom()
     if kind == "boss" and Bridge.Player and type(Bridge.Player.broadcast) == "function" then
@@ -1212,6 +1799,7 @@ function Mode.finishMatch(outcome)
         _tickTimer.cancel()
         _tickTimer = nil
     end
+    EliteAI.clear()
     BossAI.clear()
     Coop.clearAll(_state.humanPids)
     if _state.floor > 0 then
@@ -1259,6 +1847,34 @@ function Mode.start()
     BuffManager.init()
     ElementPlugin.enable()
     Damage.configure({ baseCritDamage = math.floor(Balance.combat.baseCritMult * 100 + 0.5) })
+    Damage.setSpellCritRoller(function(hero, fx, fy)
+        local st = SpireSkills.getState(hero)
+        local stats = st and AttrManager.getTotal(st.attrKey)
+            or (Entity.getHeroPid(hero) ~= nil and AttrManager.getTotal(Entity.getHeroPid(hero)) or nil)
+        if not stats then
+            return 1
+        end
+        local cap = Balance.attrCaps.spellCrit or 80
+        local critChance = math.min(cap, math.max(stats.spellCrit or 0, stats.crit or 0))
+        if critChance <= 0 then
+            return 1
+        end
+        local roll = (Bridge.Random and type(Bridge.Random.int) == "function")
+            and Bridge.Random.int(1, 10000) or math.random(1, 10000)
+        if roll > critChance * 100 then
+            return 1
+        end
+        local critBonus = math.max(stats.spellCritDmg or 0, stats.critDmg or 0)
+        local mult = (Balance.combat.baseCritMult * 100 + critBonus) / 100
+        if Bridge.Effect ~= nil and type(Bridge.Effect.floatText) == "function" then
+            local x, y = fx, fy
+            if x == nil then
+                x, y = Bridge.Unit.getXY(hero)
+            end
+            Bridge.Effect.floatText("法术暴击!", x, y, { r = 80, g = 170, b = 255, size = 0.028, z = 58, lifespan = 1.2, priority = true })
+        end
+        return mult
+    end)
     SpireSynergy.init()
     AttrManager.setCaps(Balance.attrCaps)
 
@@ -1306,10 +1922,19 @@ function Mode.start()
     end
     registerDraftPools()
 
-    -- 伤害前拦截：机制祝福增伤（斩杀/弑神）+ 战场护佑水晶减伤 + 首领虚弱易伤 + 15F Boss 锁血护盾
+    -- 伤害前拦截：15F 庇护结界免伤 + 末日厄弹易伤 + 机制祝福增伤 + 战场护佑水晶减伤 + 首领虚弱易伤 + 15F Boss 锁血护盾
     EventBus.on("ON_DAMAGE_PRE", function(ctx)
         if not ctx or not ctx.target or not ctx.amount then
             return
+        end
+        if not (Entity.hasTag and Entity.hasTag(ctx.target, "enemy"))
+            and BossAI.isUnitInSanctuary and BossAI.isUnitInSanctuary(ctx.target) then
+            ctx.amount = 0
+            return
+        end
+        local curse = BuffManager.get and BuffManager.get(ctx.target, "elite_demon_curse")
+        if curse and curse.data and (curse.data.vulnPct or 0) > 0 then
+            ctx.amount = math.floor(ctx.amount * (1.0 + curse.data.vulnPct) + 0.5)
         end
         if ctx.source ~= nil then
             local srcPid = Entity.getHeroPid(ctx.source)
@@ -1546,9 +2171,17 @@ function Mode.start()
                 return
             end
         end
-        if Entity.hasTag and Entity.hasTag(victim, "enemy") then
+        local enemyMeta = _state.enemyMeta and _state.enemyMeta[victim] or nil
+        if enemyMeta ~= nil or (Entity.hasTag and Entity.hasTag(victim, "enemy")) then
+            if _state.enemyMeta then
+                _state.enemyMeta[victim] = nil
+            end
+            EliteAI.unregister(victim)
             local killerPid = killer and Entity.getHeroPid(killer) or nil
             Coop.onEnemyKilled(killerPid)
+            if _state.currentRoomKind == "survival" then
+                _state.survivalKills = (_state.survivalKills or 0) + 1
+            end
             if killer and Bridge.Unit.isAlive(killer) and SpireSkills.hasFlag(killer, "mech_kill_siphon") then
                 local kmh = Bridge.Unit.getMaxHp(killer) or 600
                 Bridge.Unit.setHp(killer, math.min(kmh, (Bridge.Unit.getHp(killer) or kmh) + math.floor(kmh * 0.07)))
@@ -1557,12 +2190,34 @@ function Mode.start()
                     kst.mana = math.min(kst.maxMana, kst.mana + math.floor(kst.maxMana * 0.14))
                 end
             end
+            local enemyKind = (enemyMeta and enemyMeta.kind)
+                or (Entity.hasTag and Entity.hasTag(victim, "boss") and "boss")
+                or (Entity.hasTag and Entity.hasTag(victim, "elite") and "elite")
+                or "normal"
             EventBus.emitUnitKill({
                 killer = killer,
                 victim = victim,
-                kind = Entity.hasTag(victim, "boss") and "boss" or (Entity.hasTag(victim, "elite") and "elite" or "normal"),
+                kind = enemyKind,
                 wave = _state.floor,
             })
+            if _state.currentRoomKind == "miniboss" and victim == _state.miniBossUnit
+                and Mode.procedure and Mode.procedure:current() == "room_combat" then
+                _state.miniBossUnit = nil
+                local vx, vy = Bridge.Unit.getXY(victim)
+                if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                    Bridge.Effect.timed([[common\models\VfxShockwaveRing.mdx]], vx or 0, vy or 0, 0.85, 2.0, { core = true })
+                end
+                if Bridge.Player and Bridge.Player.shakeAll then
+                    Bridge.Player.shakeAll(8, 12, 0.25)
+                end
+                if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+                    Bridge.Player.broadcast("|cffff4757【首领伏诛！】|r秘境首领已被斩首，残余护卫溃散！", 4.5)
+                end
+                Arena.completeRoom("spire_f" .. tostring(_state.floor), {
+                    removeRemaining = true,
+                    triggerOnClear = true,
+                })
+            end
             return
         end
         local pid = Entity.getHeroPid(victim)
@@ -1842,10 +2497,139 @@ function Mode.start()
         local inCombat = _state and Mode.procedure and Mode.procedure:current() == "room_combat"
         if inCombat then
             Coop.tickRescue(dt, _state.humanPids)
-            if _state.currentRoomKind == "boss" then
+            if _state.currentRoomKind == "boss" or _state.currentRoomKind == "miniboss" then
                 BossAI.tick(dt, _state)
+            elseif _state.currentRoomKind == "survival" and not _state.survivalCompleted then
+                local scope = "spire_f" .. tostring(_state.floor)
+                local room = RoomsCfg.byId[_state.currentRoomId] or RoomsCfg.byId.act1_courtyard
+                local survCfg = RoomsCfg.survival or {}
+                _state.survivalRemain = math.max(0, (_state.survivalRemain or 0) - dt)
+                if _state.survivalRemain <= 0 then
+                    _state.survivalCompleted = true
+                    if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                        Bridge.Effect.timed([[common\models\VfxShockwaveRing.mdx]], room.cx, room.cy, 0.90, 2.2, { core = true })
+                    end
+                    if Bridge.Player and Bridge.Player.shakeAll then
+                        Bridge.Player.shakeAll(8, 12, 0.25)
+                    end
+                    if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+                        Bridge.Player.broadcast(string.format("|cff44ddff【生存净化完成！】|r坚持到时间结束！共击杀 %d 敌军，清场发放奖励！",
+                            _state.survivalKills or 0), 5.0)
+                    end
+                    Arena.completeRoom(scope, { removeRemaining = true, triggerOnClear = true })
+                else
+                    if _state.survivalRemain <= 10.0 and not _state.survivalWarned10 then
+                        _state.survivalWarned10 = true
+                        if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+                            Bridge.Player.broadcast("|cff44ddff【限时生存】|r还剩 10 秒！坚持住，时间结束即净化全场！", 3.5)
+                        end
+                    elseif _state.survivalRemain <= 5.0 and not _state.survivalWarned5 then
+                        _state.survivalWarned5 = true
+                        if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+                            Bridge.Player.broadcast("|cff44ddff【限时生存】|r最后 5 秒！", 2.5)
+                        end
+                    end
+                    local spawnInterval = survCfg.spawnInterval or 4.5
+                    local isFinalFloor = (_state.floor or 1) >= 14
+                    local eliteInterval = isFinalFloor and (survCfg.finalEliteInterval or 6.0) or (survCfg.eliteInterval or 12.0)
+                    _state.survivalSpawnTimer = (_state.survivalSpawnTimer or 0) + dt
+                    _state.survivalEliteTimer = (_state.survivalEliteTimer or 0) + dt
+                    local aliveNow = Arena.aliveCount(scope)
+                    if aliveNow == 0 and _state.survivalRemain > 1.5 and _state.survivalSpawnTimer < (spawnInterval - 1.0) then
+                        _state.survivalSpawnTimer = spawnInterval - 1.0
+                    end
+                    if _state.survivalSpawnTimer >= spawnInterval then
+                        _state.survivalSpawnTimer = 0
+                        local canSpawn = math.max(0, (_state.survivalMaxAlive or 14) - aliveNow)
+                        if canSpawn > 0 then
+                            local hasAI = AIPartner.getUnit() ~= nil
+                            local fstats = Balance.getFloorStats(_state.floor, _state.difficulty, #_state.humanPids, hasAI)
+                            local atkBoost = (_state.activePact and _state.activePact.floorsLeft > 0) and (1.0 + _state.activePact.enemyAtkBonus) or 1.0
+                            local mobPool = RoomsCfg.mobPoolsByAct[fstats.act] or RoomsCfg.mobPoolsByAct[1]
+                            local spawns = room.enemySpawns
+                            local survHp = math.max(50, math.floor(fstats.mobHp * (survCfg.mobHpMult or 0.78)))
+                            local survDmg = math.floor(fstats.mobAtk * atkBoost)
+
+                            local eliteWant = 0
+                            if _state.survivalEliteTimer >= eliteInterval then
+                                _state.survivalEliteTimer = 0
+                                if (_state.floor or 1) == 1 then
+                                    local cap = (#_state.humanPids >= 2) and 1 or 0
+                                    if (_state.survivalElitesSpawned or 0) < cap then
+                                        eliteWant = 1
+                                    end
+                                elseif isFinalFloor then
+                                    eliteWant = (canSpawn >= 3) and 2 or 1
+                                else
+                                    eliteWant = 1
+                                end
+                            end
+                            local eliteToSpawn = math.min(eliteWant, canSpawn >= 2 and eliteWant or 0)
+                            local normBudget = math.min(_state.survivalBatchCount or 3, math.max(1, canSpawn - eliteToSpawn))
+                            if eliteToSpawn > 0 and (normBudget + eliteToSpawn) > canSpawn then
+                                normBudget = math.max(0, canSpawn - eliteToSpawn)
+                            end
+                            local extraWaves = {}
+                            for i = 1, normBudget do
+                                _state.survivalSpawnCursor = (_state.survivalSpawnCursor or 0) + 1
+                                local cur = _state.survivalSpawnCursor
+                                local sp = spawns[((cur - 1) % #spawns) + 1]
+                                extraWaves[#extraWaves + 1] = {
+                                    unitType = mobPool[((cur - 1) % #mobPool) + 1],
+                                    count = 1,
+                                    x = sp.x + ((cur % 3) - 1) * 45,
+                                    y = sp.y,
+                                    hp = survHp,
+                                    dmg = survDmg,
+                                    armor = fstats.armor,
+                                    tags = { enemy = true },
+                                }
+                            end
+                            local eliteAffixes, eliteArchetypes, eliteDmgs = {}, {}, {}
+                            local survEliteScale = isFinalFloor and 0.68 or 1.0
+                            for ei = 1, eliteToSpawn do
+                                _state.survivalSpawnCursor = (_state.survivalSpawnCursor or 0) + 1
+                                local cur = _state.survivalSpawnCursor
+                                local sp = spawns[((cur - 1) % #spawns) + 1]
+                                local aff = buildEliteSpec(_state.floor + cur, ei)
+                                local arch = pickEliteArchetype(_state.floor + cur, ei)
+                                local eDmg = math.floor(survDmg * fstats.eliteAtkMult * ((aff and aff.atkMult) or 1.0))
+                                eliteAffixes[ei] = aff
+                                eliteArchetypes[ei] = arch
+                                eliteDmgs[ei] = eDmg
+                                _state.survivalElitesSpawned = (_state.survivalElitesSpawned or 0) + 1
+                                extraWaves[#extraWaves + 1] = {
+                                    unitType = (arch and arch.unitType) or mobPool[#mobPool],
+                                    count = 1,
+                                    x = sp.x,
+                                    y = sp.y + 60,
+                                    hp = math.max(80, math.floor(survHp * fstats.eliteHpMult * survEliteScale * ((aff and aff.hpMult) or 1.0))),
+                                    dmg = eDmg,
+                                    armor = fstats.armor + ((aff and aff.armorBonus) or 0),
+                                    tags = { enemy = true, elite = true },
+                                }
+                            end
+                            local added = Arena.spawnWave(scope, extraWaves, Bridge.Player.get(12))
+                            for i = 1, #added do
+                                local isEliteUnit = i > normBudget
+                                local eIdx = i - normBudget
+                                setupSpawnedEnemy(added[i], room, {
+                                    affix = isEliteUnit and eliteAffixes[eIdx] or nil,
+                                    archetype = isEliteUnit and eliteArchetypes[eIdx] or nil,
+                                    eliteAtk = isEliteUnit and eliteDmgs[eIdx] or nil,
+                                })
+                            end
+                        end
+                    end
+                end
+            elseif _state.currentRoomKind == "gauntlet" then
+                local scope = "spire_f" .. tostring(_state.floor)
+                if Arena.aliveCount(scope) == 0 and (_state.gauntletWave or 0) < (_state.gauntletTotalWaves or 0) then
+                    spawnNextGauntletWave()
+                end
             end
-            -- A) 驱动精英实时词缀（再生/元素盾/雷棘红圈）
+            -- A) 驱动精英实时词缀（再生/元素盾/雷棘红圈）与特性精英技能（食尸鬼/蜘蛛/憎恶）
+            EliteAI.tick(dt)
             for i = 1, #(_state.eliteRecords or {}) do
                 local rec = _state.eliteRecords[i]
                 if rec.unit and Bridge.Unit.isAlive(rec.unit) and rec.affix then

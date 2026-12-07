@@ -162,6 +162,18 @@ function SpireUI.getSnapshot(pid)
             end
         end
     end
+    local kindMeta = RoomsCfg.kindMeta and RoomsCfg.kindMeta[st.currentRoomKind] or nil
+    local bossHpPct = nil
+    if st.currentRoomKind == "boss" or st.currentRoomKind == "miniboss" then
+        local bossUnit = (st.currentRoomKind == "miniboss") and st.miniBossUnit or (st.roomEnemies and st.roomEnemies[1])
+        if bossUnit and Bridge.Unit.isAlive(bossUnit) then
+            local bmh = Bridge.Unit.getMaxHp(bossUnit) or 1
+            local bch = Bridge.Unit.getHp(bossUnit) or bmh
+            bossHpPct = math.max(0, math.min(100, math.floor((bch / math.max(1, bmh)) * 100 + 0.5)))
+        else
+            bossHpPct = 0
+        end
+    end
     return {
         pid = p,
         leaderPid = st.leaderPid,
@@ -169,10 +181,18 @@ function SpireUI.getSnapshot(pid)
         floor = st.floor,
         roomLabel = room and room.label or st.currentRoomId,
         roomKind = st.currentRoomKind,
+        roomModeLabel = kindMeta and kindMeta.label or st.currentRoomKind,
         roomElapsed = st.roomElapsed or 0,
         eliteBountyLimit = st.eliteBountyLimit or 35,
         elementalCount = st.elementalCount or 0,
         elementalTarget = st.elementalTarget or 6,
+        survivalDuration = st.survivalDuration or 0,
+        survivalRemain = st.survivalRemain or 0,
+        survivalKills = st.survivalKills or 0,
+        survivalKillTarget = st.survivalKillTarget or 0,
+        gauntletWave = st.gauntletWave or 0,
+        gauntletTotalWaves = st.gauntletTotalWaves or 0,
+        bossHpPct = bossHpPct,
         aliveEnemies = aliveEnemies,
         stardust = st.stardust[p] or 0,
         heroId = heroId,
@@ -813,11 +833,24 @@ function SpireUI.refresh()
         local floorText = snap.floor <= 0 and "塔底大厅"
             or (snap.floor <= 15 and ("第 " .. snap.floor .. "/15 层") or ("无尽第 " .. snap.floor .. " 层"))
         local extraTag = ""
-        if snap.phase == "room_combat" and snap.roomKind == "elite" then
-            local rem = math.max(0, math.ceil((snap.eliteBountyLimit or 35) - (snap.roomElapsed or 0)))
-            extraTag = " | 悬赏:" .. tostring(rem) .. "s"
-        elseif snap.phase == "room_combat" and snap.roomKind == "elemental" then
-            extraTag = string.format(" | 反应:%d/%d", snap.elementalCount or 0, snap.elementalTarget or 6)
+        if snap.phase == "room_combat" then
+            if snap.roomKind == "elite" then
+                local rem = math.max(0, math.ceil((snap.eliteBountyLimit or 35) - (snap.roomElapsed or 0)))
+                extraTag = " | 悬赏:" .. tostring(rem) .. "s"
+            elseif snap.roomKind == "elemental" then
+                extraTag = string.format(" | 反应:%d/%d", snap.elementalCount or 0, snap.elementalTarget or 6)
+            elseif snap.roomKind == "survival" then
+                extraTag = string.format(" | 生存:%ds 杀:%d/%d",
+                    math.max(0, math.ceil(snap.survivalRemain or 0)),
+                    snap.survivalKills or 0,
+                    snap.survivalKillTarget or 0)
+            elseif snap.roomKind == "gauntlet" then
+                extraTag = string.format(" | 波次:%d/%d", snap.gauntletWave or 1, snap.gauntletTotalWaves or 3)
+            elseif snap.roomKind == "boss" or snap.roomKind == "miniboss" then
+                extraTag = string.format(" | 首领HP:%d%%", snap.bossHpPct or 0)
+            elseif snap.roomKind == "combat" then
+                extraTag = " | 全清"
+            end
         end
         if snap.draftWait then
             extraTag = extraTag .. " | " .. snap.draftWait
