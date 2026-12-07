@@ -233,4 +233,28 @@ function Player.finishGame(p, isVictory)
     return ok == true
 end
 
+local _shakeResetTimer = nil
+
+---为指定玩家触发短暂镜头震动（仅在本地玩家分支执行，保持异步安全）
+---@param p player|nil
+---@param mag number|nil 震动幅度（默认 8）
+---@param vel number|nil 震动频率（默认 12）
+---@param duration number|nil 持续秒数（默认 0.25）
+function Player.shakeCamera(p, mag, vel, duration)
+    if p == nil or type(jass.CameraSetSourceNoise) ~= "function" then
+        return
+    end
+    if jass.GetLocalPlayer() == p then
+        pcall(jass.CameraSetSourceNoise, mag or 8, vel or 12)
+        if _shakeResetTimer ~= nil and _shakeResetTimer.cancel then
+            _shakeResetTimer.cancel()
+        end
+        local Timer = require "xg.timer"
+        _shakeResetTimer = Timer.after(duration or 0.25, function()
+            _shakeResetTimer = nil
+            pcall(jass.CameraSetSourceNoise, 0, 0)
+        end)
+    end
+end
+
 return Player

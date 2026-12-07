@@ -23,6 +23,28 @@ Balance.combat = {
     clearRoomRCdrPct = 0.60,   -- 清房缩短 R 冷却比例
 }
 
+---全英雄通用空间闪步配置（Space / 快捷按钮）
+Balance.dash = {
+    cd = 5.0,
+    distance = 340,
+    shieldPct = 0.12,
+    shieldDur = 0.75,
+    speedBurst = 45,
+}
+
+---联机协作、互救墓碑与全队连杀狂热配置
+Balance.coop = {
+    rescueRadius = 240,
+    rescueDuration = 2.5,
+    maxRescuesPerRoom = 2,
+    streakDecaySec = 4.5,
+    streakTiers = {
+        { kills = 10, name = "连斩·疾风", spd = 30, aspd = 15, spellAmp = 10, dur = 6.0 },
+        { kills = 20, name = "狂热·破阵", spd = 45, aspd = 24, spellAmp = 18, dur = 7.0 },
+        { kills = 35, name = "星穹·无双", spd = 60, aspd = 35, spellAmp = 28, dur = 8.0 },
+    },
+}
+
 ---渐进技能解锁与等级体系（AS4：严禁开局解锁全技能）
 Balance.skillProgression = {
     maxHeroLevel = 15,
@@ -229,11 +251,11 @@ function Balance.getPartyScale(humanCount, hasAI)
     elseif h == 1 and hasAI then
         return { hp = 1.00, count = 1.00, atk = 1.00, label = "单人+AI伙伴", shardBonus = 0.00 }
     elseif h == 2 then
-        return { hp = 1.15, count = 1.10, atk = 1.05, label = "双人协战", shardBonus = 0.05 }
+        return { hp = 1.12, count = 1.25, atk = 1.04, label = "双人协战", shardBonus = 0.08 }
     elseif h == 3 then
-        return { hp = 1.65, count = 1.30, atk = 1.12, label = "三人协战", shardBonus = 0.10 }
+        return { hp = 1.42, count = 1.45, atk = 1.09, label = "三人协战", shardBonus = 0.14 }
     else
-        return { hp = 2.15, count = 1.50, atk = 1.18, label = "四人满编", shardBonus = 0.15 }
+        return { hp = 1.72, count = 1.65, atk = 1.14, label = "四人满编", shardBonus = 0.20 }
     end
 end
 

@@ -308,6 +308,20 @@ function Bridge.Player.setController(p, controller)
     end
 end
 
+---为全部在线人类玩家触发本地安全镜头震动（战斗打击/Boss大招反馈）
+---@param mag number|nil
+---@param vel number|nil
+---@param duration number|nil
+function Bridge.Player.shakeAll(mag, vel, duration)
+    if type(Bridge.Player.shakeCamera) ~= "function" then
+        return
+    end
+    local users = Bridge.Player.activeUsers()
+    for i = 1, #users do
+        Bridge.Player.shakeCamera(users[i], mag, vel, duration)
+    end
+end
+
 ------------------------------------------------------------------
 -- 单位桥接（在 xg.Unit 之上补齐业务常用封装）
 ------------------------------------------------------------------
