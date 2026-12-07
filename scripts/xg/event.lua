@@ -192,6 +192,32 @@ function Event.onHeroLevelUp(fn)
     return Event.on("native.hero_level", fn)
 end
 
+---监听玩家断线/离开游戏事件（EVENT_PLAYER_LEAVE）
+---@param fn fun(player:player) 回调函数
+---@return fun() 取消监听函数
+function Event.onPlayerLeave(fn)
+    local evLeave = jass.EVENT_PLAYER_LEAVE
+    if evLeave == nil and type(jass.ConvertPlayerEvent) == "function" then
+        evLeave = jass.ConvertPlayerEvent(11)
+    end
+    if evLeave == nil then
+        return function() end
+    end
+    if not _nativeInited["native.player_leave"] then
+        _nativeInited["native.player_leave"] = true
+        local trig = jass.CreateTrigger()
+        for i = 0, 15 do
+            jass.TriggerRegisterPlayerEvent(trig, jass.Player(i), evLeave)
+        end
+        jass.TriggerAddAction(trig, function()
+            xpcall(function()
+                Event.emit("native.player_leave", jass.GetTriggerPlayer())
+            end, Log.errorHandle)
+        end)
+    end
+    return Event.on("native.player_leave", fn)
+end
+
 ---监听玩家聊天指令
 ---@param prefix string 匹配文本或前缀
 ---@param exact boolean 是否精确匹配（false 时严格校验前缀）

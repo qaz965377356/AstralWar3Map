@@ -206,4 +206,31 @@ function Player.setAlliance(p1, p2, allied)
     apply(p2, p1)
 end
 
+---为玩家触发 War3 原生胜利/失败结算（供 KK 平台对局战绩与正式结算弹窗使用，需在存盘留足缓冲后调用）
+---@param p player|nil
+---@param isVictory boolean
+---@return boolean
+function Player.finishGame(p, isVictory)
+    if p == nil or p == 0 or type(jass.RemovePlayer) ~= "function" then
+        return false
+    end
+    local result
+    if isVictory then
+        result = jass.PLAYER_GAME_RESULT_VICTORY
+        if result == nil and type(jass.ConvertPlayerGameResult) == "function" then
+            result = jass.ConvertPlayerGameResult(0)
+        end
+    else
+        result = jass.PLAYER_GAME_RESULT_DEFEAT
+        if result == nil and type(jass.ConvertPlayerGameResult) == "function" then
+            result = jass.ConvertPlayerGameResult(1)
+        end
+    end
+    if result == nil then
+        return false
+    end
+    local ok = pcall(jass.RemovePlayer, p, result)
+    return ok == true
+end
+
 return Player

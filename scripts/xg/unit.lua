@@ -387,4 +387,12 @@ function Unit.setVertexColor(u, r, g, b, a)
     end
 end
 
+---移除单位原生警戒点（防止 Player(12) 中立敌对野怪被风筝后脱战回跑）
+---@param u unit|nil
+function Unit.removeGuardPosition(u)
+    if isValidHandle(u) and type(jass.RemoveGuardPosition) == "function" then
+        pcall(jass.RemoveGuardPosition, u)
+    end
+end
+
 return Unit

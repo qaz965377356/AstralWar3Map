@@ -101,6 +101,9 @@ function Arena.startRoom(opts)
                         pcall(Bridge.Unit.removeAbility, u, Bridge.Util.s2id(immId))
                     end
                 end
+                if type(Bridge.Unit.removeGuardPosition) == "function" then
+                    Bridge.Unit.removeGuardPosition(u)
+                end
                 if entry.hp ~= nil and type(Bridge.Unit.setMaxHp) == "function" then
                     Bridge.Unit.setMaxHp(u, entry.hp, true)
                     if type(Bridge.Unit.setHp) == "function" then
