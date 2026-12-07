@@ -98,6 +98,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="《碎渊高塔》一键校验并打包 .w3x")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="输出 .w3x 路径")
     parser.add_argument("--skip-check", action="store_true", help="跳过门禁校验（不推荐）")
+    parser.add_argument("--sync-only", action="store_true", help="仅运行门禁校验并同步 imp.ini 与 map/scripts/，不调用 w3x2lni 打包")
     args = parser.parse_args()
 
     if not args.skip_check:
@@ -111,6 +112,10 @@ def main() -> int:
     print("[3/4] Mirroring scripts/ -> map/scripts/ & map/map/main.lua ...")
     copied = mirror_scripts()
     print(f"[OK] Mirrored {copied} Lua files.")
+
+    if args.sync_only:
+        print("[OK] Sync-only completed (skipped w3x2lni packing).")
+        return 0
 
     w2l_root = find_w2l_root()
     out_path = Path(args.out).resolve()

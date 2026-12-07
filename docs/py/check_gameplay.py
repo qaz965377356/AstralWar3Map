@@ -91,20 +91,72 @@ def resolve_lua_tools():
     return lua, luac
 
 
+def kk_release_errors(root: Path) -> list:
+    issues = []
+    war3map_j = root / 'map' / 'map' / 'war3map.j'
+    w3i_ini = root / 'map' / 'table' / 'w3i.ini'
+    if war3map_j.is_file():
+        j_txt = war3map_j.read_text(encoding='utf-8', errors='replace')
+        for token in (
+            'SetPlayers(5)',
+            'SetTeams(2)',
+            'SetPlayerController(Player(0), MAP_CONTROL_USER)',
+            'SetPlayerController(Player(1), MAP_CONTROL_USER)',
+            'SetPlayerController(Player(2), MAP_CONTROL_USER)',
+            'SetPlayerController(Player(3), MAP_CONTROL_USER)',
+            'SetPlayerController(Player(11), MAP_CONTROL_COMPUTER)',
+            'Cheat("exec-lua:main")',
+        ):
+            if token not in j_txt:
+                issues.append(f"map/map/war3map.j 缺少 KK 联机/入口配置: {token}")
+    if w3i_ini.is_file():
+        w3i_txt = w3i_ini.read_text(encoding='utf-8', errors='replace')
+        if '玩家数量 = 5' not in w3i_txt or '队伍数量 = 2' not in w3i_txt:
+            issues.append("map/table/w3i.ini 玩家数量/队伍数量必须与 war3map.j 一致（5 玩家 / 2 队伍）")
+
+    xg_init = root / 'scripts' / 'xg' / 'init.lua'
+    if xg_init.is_file():
+        init_txt = xg_init.read_text(encoding='utf-8', errors='replace')
+        if re.search(r'Log\.init\s*\(\s*true\s*\)', init_txt):
+            issues.append("scripts/xg/init.lua 禁止默认开启 Log.init(true) 调试控制台")
+
+    bridge_path = root / 'scripts' / 'bridge' / 'engine_bridge.lua'
+    if bridge_path.is_file():
+        b_txt = bridge_path.read_text(encoding='utf-8', errors='replace')
+        if not re.search(r'^\s*Bridge\.DEBUG_MODE\s*=\s*false\b', b_txt, re.MULTILINE):
+            issues.append("scripts/bridge/engine_bridge.lua 必须默认保持 Bridge.DEBUG_MODE = false")
+    return issues
+
+
+def strip_comments_and_strings(text: str) -> str:
+    out = []
+    for m in TOKEN.finditer(text):
+        if m.group('comment') is None and m.group('quoted') is None and m.group('long') is None:
+            out.append(m.group())
+        else:
+            out.append(' ')
+    return ''.join(out)
+
+
 def main():
     scripts = ROOT / 'scripts'
     issues = layer_errors(scripts)
     if issues:
         raise ValueError('违反共享层边界：\n' + '\n'.join(issues))
 
-    # Lua 5.3.6 禁用语法扫描（针对新图 L3 业务代码）
-    for folder in (scripts / 'modes', scripts / 'modules', scripts / 'config'):
-        if folder.exists():
-            for path in sorted(folder.rglob('*.lua')):
-                text = path.read_text(encoding='utf-8')
-                m = LUA53_FORBIDDEN.search(text)
-                if m:
-                    raise ValueError(f"{path.relative_to(ROOT)} 包含 KKWE Lua 5.3.6 禁用语法: {m.group()}")
+    kk_issues = kk_release_errors(ROOT)
+    if kk_issues:
+        raise ValueError('KK 平台发布门禁未通过：\n' + '\n'.join(kk_issues))
+
+    # Lua 5.3.6 禁用语法扫描（覆盖全部自研脚本的非注释/非字符串代码，排除第三方引擎适配表）
+    for path in sorted(scripts.rglob('*.lua')):
+        rel_posix = path.relative_to(scripts).as_posix()
+        if rel_posix.startswith('xg/engine/'):
+            continue
+        code_only = strip_comments_and_strings(path.read_text(encoding='utf-8'))
+        m = LUA53_FORBIDDEN.search(code_only)
+        if m:
+            raise ValueError(f"{path.relative_to(ROOT)} 包含 KKWE Lua 5.3.6 禁用语法: {m.group()}")
 
     # 地形只读审计
     baker = ROOT / 'docs' / 'py' / 'spire_terrain_baker.py'
