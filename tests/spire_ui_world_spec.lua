@@ -352,7 +352,7 @@ do
         end
     end
 
-    -- 局终清理：所有常驻特效必须成对销毁
+    -- 局终清理：所有常驻特效必须成对销毁（含新注册的 Match.onFinish UI 清理无报错）
     Mode.finishMatch("victory")
     eq(w.effectsCreated, w.effectsDestroyed, "all world effects destroyed cleanly on match finish")
     eq(#w.errors, 0, w.errors[1])

@@ -10,9 +10,14 @@ local function makeWorld(activeUsers)
     local w = {
         modules = {},
         deaths = {},
+        leaves = {},
+        chats = {},
+        finishedGames = {},
+        reportedStats = {},
         errors = {},
         sync = {},
         timers = {},
+        afterTimers = {},
         events = {},
         nextHid = 100,
     }
@@ -32,7 +37,7 @@ local function makeWorld(activeUsers)
     local users = activeUsers or { 0 }
     local serverStore = {}
     w.modules["bridge.engine_bridge"] = {
-        DEBUG_MODE = (#users <= 1),
+        DEBUG_MODE = false,
         Log = { info = noop, warn = noop, error = function(m) w.errors[#w.errors + 1] = m end },
         Util = { safePairs = pairs, s2id = function(s) return s end, colorText = function(_, s) return s end },
         Player = {
@@ -44,6 +49,10 @@ local function makeWorld(activeUsers)
             setAlliance = noop,
             msg = noop,
             broadcast = noop,
+            finishGame = function(p, isVictory)
+                w.finishedGames[#w.finishedGames + 1] = { pid = p, isVictory = isVictory == true }
+                return true
+            end,
         },
         Unit = {
             create = function(p, id, x, y)
@@ -84,6 +93,8 @@ local function makeWorld(activeUsers)
             setMoveSpeed = function(u, s) u.spd = s end,
             addAbility = function(u, abil) u.abilities[abil] = true end,
             removeAbility = function(u, abil) u.abilities[abil] = nil end,
+            removeGuardPosition = function(u) u.guardRemoved = true end,
+            issueAttackMove = function(u, x, y) u.attackMoved = { x = x, y = y } end,
             enableFly = function(u) u.flyEnabled = true end,
             setFlyHeight = function(u, h, spd) u.flyHeight = h; u.flySpeed = spd end,
             getFacing = function(u) return u.facing or 0 end,
@@ -116,11 +127,15 @@ local function makeWorld(activeUsers)
             isServerAvailable = function() return true end,
             loadServer = function(p, k) return serverStore[tostring(p) .. ":" .. k] or "" end,
             saveServer = function(p, k, v) serverStore[tostring(p) .. ":" .. k] = v; return true end,
-            isLocalFallbackAllowed = function() return #users <= 1 end,
+            reportStat = function(p, k, v) w.reportedStats[#w.reportedStats + 1] = { pid = p, key = k, val = v }; return true end,
+            isLocalFallbackAllowed = function() return false end,
         },
         Event = {
             onUnitDeath = function(fn) w.deaths[#w.deaths + 1] = fn end,
-            onChat = noop,
+            onPlayerLeave = function(fn) w.leaves[#w.leaves + 1] = fn end,
+            onChat = function(prefix, exact, fn)
+                w.chats[#w.chats + 1] = { prefix = prefix, exact = exact == true, fn = fn }
+            end,
             onEsc = noop,
             emit = noop,
         },
@@ -187,6 +202,7 @@ local function makeWorld(activeUsers)
             after = function(dt, fn)
                 local h = { dt = dt, fn = fn, cancelled = false }
                 h.cancel = function() h.cancelled = true end
+                w.afterTimers[#w.afterTimers + 1] = h
                 return h
             end,
         },
@@ -672,4 +688,71 @@ do
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  astral_spire full gameplay & edge-case spec (8 suites)")
+-- ============================================================================
+-- 用例 9：KK 平台线上就绪（禁 DEBUG_MODE 刷档、2.5s 延迟原生结算、断线移交、防脱战、Draft 重随）
+-- ============================================================================
+do
+    -- 9A) 接入 KK 服务器存档的单人局绝不可开启 DEBUG_MODE，-meta_win 必须被拒绝
+    local w = makeWorld({ 0 })
+    w.B.DEBUG_MODE = true -- 即使外部误设 true，Mode.start 在服务端存档可用时也必须强制关闭
+    w.load("modules.main").start()
+    eq(w.B.DEBUG_MODE, false, "KK server-available solo match forces DEBUG_MODE=false")
+    local Mode = w.load("modes.astral_spire")
+    local Archive = w.load("core.archive")
+    local Draft = w.load("systems.draft_system")
+    local EventBus = w.load("core.event_bus")
+
+    for i = 1, #w.chats do
+        if w.chats[i].prefix == "-meta_win" then
+            w.chats[i].fn(0, "-meta_win")
+        end
+    end
+    eq(Archive.get(0, "clears"), 0, "online solo -meta_win must not grant clear")
+
+    -- 9B) 刷怪自动清除警戒点并主动向出生点攻击移动，防 Player(12) 脱战回位
+    Mode.beginClimb()
+    local enemies = Mode.getState().roomEnemies
+    assert(#enemies > 0 and enemies[1].guardRemoved == true, "enemy guard position removed")
+    assert(enemies[1].attackMoved ~= nil, "enemy issued attack-move toward hero spawn")
+
+    -- 9C) Draft.reroll 严格遵守 maxRerolls 次数上限并派发 ON_DRAFT_REROLLED 刷新事件
+    local rerollEvents = 0
+    EventBus.on("ON_DRAFT_REROLLED", function() rerollEvents = rerollEvents + 1 end, 1)
+    Draft.roll(0, { poolId = "spire_relics", title = "三选一", count = 3, showUI = false, canReroll = true, maxRerolls = 1 })
+    local r1 = Draft.reroll(0)
+    assert(r1 ~= nil and #r1 == 3, "first reroll succeeds")
+    eq(rerollEvents, 1, "ON_DRAFT_REROLLED emitted")
+    local r2 = Draft.reroll(0)
+    assert(r2 == nil, "second reroll blocked by maxRerolls=1")
+
+    -- 9D) 胜利结算先落盘、上报统计，并在 2.5s 延迟定时器后调用原生 finishGame
+    Mode.finishMatch("victory")
+    eq(#w.finishedGames, 0, "finishGame must wait for 2.5s archive buffer timer")
+    assert(#w.reportedStats >= 2, "reported platform stats on finish")
+    local settleTimer = nil
+    for i = 1, #w.afterTimers do
+        if w.afterTimers[i].dt >= 2.0 then settleTimer = w.afterTimers[i] end
+    end
+    assert(settleTimer ~= nil, "2.5s delayed finishGame timer scheduled")
+    settleTimer.fn()
+    eq(#w.finishedGames, 1, "finishGame called once for solo player")
+    eq(w.finishedGames[1].pid, 0, "finishGame target pid=0")
+    eq(w.finishedGames[1].isVictory, true, "finishGame marked victory")
+
+    -- 9E) 多人局房主断线：移出离场玩家、清空其 Draft 防卡传送门、移交队长给 pid=1
+    local wm = makeWorld({ 0, 1 })
+    wm.load("modules.main").start()
+    local ModeM = wm.load("modes.astral_spire")
+    local DraftM = wm.load("systems.draft_system")
+    ModeM.beginClimb()
+    DraftM.roll(0, { poolId = "spire_relics", count = 3, showUI = false })
+    assert(DraftM.getPending(0) ~= nil, "pid=0 has pending draft before leave")
+    for i = 1, #wm.leaves do wm.leaves[i](0) end
+    eq(ModeM.getState().leaderPid, 1, "leaderPid transferred to pid=1 when pid=0 leaves")
+    eq(#ModeM.getState().humanPids, 1, "humanPids removes departed pid=0")
+    assert(DraftM.getPending(0) == nil, "departed player's pending draft cleared")
+    eq(#wm.errors, 0, wm.errors[1])
+    eq(#w.errors, 0, w.errors[1])
+end
+
+print("PASS  astral_spire full gameplay & edge-case spec (9 suites)")
