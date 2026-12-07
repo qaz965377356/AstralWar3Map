@@ -10,6 +10,7 @@
 local Bridge = require "bridge.engine_bridge"
 local Entity = require "core.entity"
 local EventBus = require "core.event_bus"
+local Match = require "core.match_state"
 local UiSync = require "core.ui_sync"
 local UiKit = require "ui_core.ui_kit"
 local UiPool = require "ui_core.ui_pool"
@@ -839,6 +840,31 @@ function SpireUI.init(modeRef)
         end
         SpireUI.refresh()
     end, 10)
+
+    EventBus.on("ON_DRAFT_REROLLED", function(ev)
+        if not ev or ev.pid == nil or not uiReady() then
+            return
+        end
+        local player = Bridge.Player.get(ev.pid)
+        local isLocal = (player == nil) or (type(Bridge.Player.isLocal) ~= "function") or Bridge.Player.isLocal(player)
+        if isLocal and type(ev.choices) == "table" and #ev.choices > 0 then
+            PanelDraft.show(ev.pid, {
+                title = ev.title or "碎渊高塔 · 三选一构筑",
+                choices = ev.choices,
+                canReroll = ev.canReroll == true,
+            })
+        end
+    end, 10)
+
+    Match.onFinish(function()
+        if not uiReady() then
+            return
+        end
+        PanelDraft.close()
+        for _, mname in ipairs({ "spire_lobby", "spire_skills", "spire_equip", "spire_shop", "spire_event", "spire_portals", "spire_victory", "meta" }) do
+            UiPool.close(mname)
+        end
+    end)
 
     if not uiReady() then
         return

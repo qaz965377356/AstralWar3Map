@@ -1987,6 +1987,8 @@ function Bridge.Archive.isServerAvailable()
         and type(dz.DzAPI_Map_GetServerValueErrorCode) == "function"
         and japi ~= nil
         and type(japi.RequestExtraStringData) == "function"
+        and type(japi.RequestExtraBooleanData) == "function"
+        and type(japi.RequestExtraIntegerData) == "function"
 end
 
 ---读取玩家服务端存档键值
@@ -2022,9 +2024,29 @@ function Bridge.Archive.saveServer(player, key, value)
     return ok and res == true
 end
 
----是否允许本地文件降级持久化（严格限定单人且 Bridge.DEBUG_MODE 为真，多人强制禁止防异步）
+---上报平台地图统计字段（DzAPI_Map_Stat_SetStat；非平台环境安全跳过）
+---@param player player
+---@param key string
+---@param value any
+---@return boolean
+function Bridge.Archive.reportStat(player, key, value)
+    if player == nil or type(key) ~= "string" or key == "" or not Bridge.Archive.isServerAvailable() then
+        return false
+    end
+    local dz = XG.dzapi
+    if dz == nil or type(dz.DzAPI_Map_Stat_SetStat) ~= "function" then
+        return false
+    end
+    local ok = pcall(dz.DzAPI_Map_Stat_SetStat, player, key, tostring(value or ""))
+    return ok == true
+end
+
+---是否允许本地文件降级持久化（严格限定单人且 Bridge.DEBUG_MODE 为真，且未接入平台服务端存档时才允许）
 ---@return boolean
 function Bridge.Archive.isLocalFallbackAllowed()
+    if Bridge.Archive.isServerAvailable() then
+        return false
+    end
     if Bridge.DEBUG_MODE ~= true then
         return false
     end

@@ -586,6 +586,9 @@ function Mode.enterFloor(floorNum, portalChoice)
                 end
             end
         end
+        if type(Bridge.Unit.issueAttackMove) == "function" then
+            Bridge.Unit.issueAttackMove(u, room.heroSpawn.x, room.heroSpawn.y)
+        end
     end
 
     SpireWorld.clearRoomVisuals()
@@ -694,12 +697,15 @@ function Mode.onCombatRoomCleared()
         local minRar = pactMinRarity or ((kind == "boss" or eliteBonus) and 3 or 1)
         local heroId = _state.heroChoices[pid] or Balance.defaultHeroId
         local recMeta = Meta.getRecord(pid) or {}
-        local canReroll = (tonumber(recMeta.talentRerollLv) or 0) > 0
+        local rerollLv = math.max(0, math.floor(tonumber(recMeta.talentRerollLv) or 0))
+        local canReroll = rerollLv > 0
         local rolled = Draft.roll(pid, {
             poolId = poolId,
+            title = poolTitle,
             count = 3,
             showUI = false,
             canReroll = canReroll,
+            maxRerolls = rerollLv,
             filter = function(item)
                 if item.heroFilter ~= nil and item.heroFilter ~= heroId then
                     return false
@@ -713,9 +719,11 @@ function Mode.onCombatRoomCleared()
         if type(rolled) ~= "table" or #rolled == 0 then
             rolled = Draft.roll(pid, {
                 poolId = poolId,
+                title = poolTitle,
                 count = 3,
                 showUI = false,
                 canReroll = canReroll,
+                maxRerolls = rerollLv,
                 filter = function(item)
                     return item.heroFilter == nil or item.heroFilter == heroId
                 end,
@@ -939,8 +947,10 @@ function Mode.finishMatch(outcome)
     local shards = math.floor((_state.maxReachedFloor * 18 + (effectiveCleared and 180 or 0)) * diff.shardMult * (1 + partyScale.shardBonus))
 
     local Archive = require "core.archive"
+    local settlePids = {}
     for i = 1, #_state.humanPids do
         local pid = _state.humanPids[i]
+        settlePids[#settlePids + 1] = pid
         local prevMax = tonumber(Archive.get(pid, "maxFloor")) or 0
         if _state.maxReachedFloor > prevMax then
             Archive.set(pid, "maxFloor", _state.maxReachedFloor)
@@ -952,12 +962,21 @@ function Mode.finishMatch(outcome)
             end
         end
         Archive.increment(pid, "soulShards", shards)
-        -- 若通关 15F 后进入无尽层最终战败，此处补记 1 次通关；若直接 outcome == "victory"，交由 Meta.onFinish 统一 +1，严禁双加！
-        if outcome ~= "victory" and _state.victoryCleared then
-            Meta.grantClear(pid, 1)
+        -- 若通关 15F 后进入无尽层最终战败，此处补记 1 次通关并存盘；若 outcome == "victory"，交由 Meta.onFinish 统一 +1 并单次落盘，严禁双加或双发存档！
+        if outcome ~= "victory" then
+            if _state.victoryCleared then
+                Meta.grantClear(pid, 1)
+            else
+                Archive.save(pid)
+            end
         end
-        Archive.save(pid)
+        if Bridge.Archive ~= nil and type(Bridge.Archive.reportStat) == "function" then
+            local p = Bridge.Player.get(pid)
+            Bridge.Archive.reportStat(p, "max_floor", _state.maxReachedFloor)
+            Bridge.Archive.reportStat(p, "outcome", outcome)
+        end
     end
+    table.sort(settlePids)
 
     if _tickTimer and _tickTimer.cancel then
         _tickTimer.cancel()
@@ -969,7 +988,27 @@ function Mode.finishMatch(outcome)
         Entity.clearScope(scope, { keepTags = { hero = true }, removeUnits = true })
     end
     AIPartner.destroy()
+
+    if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+        local tag = (outcome == "victory") and "|cffffd24a【凯旋通关！】|r" or "|cffff5555【高塔陨落】|r"
+        Bridge.Player.broadcast(string.format("%s 最高抵达 %dF · 获得塔魂 +%d（存档已同步，2.5 秒后弹出战局结算）",
+            tag, _state.maxReachedFloor or 0, shards), 6.0)
+    end
+
     Match.finish(outcome)
+
+    -- 延迟 2.5 秒再触发原生胜负弹窗（给 KK 平台服务器存档异步发包留足缓冲时间，避免同帧 RemovePlayer 截断写入）
+    if Bridge.Timer and type(Bridge.Timer.after) == "function" and Bridge.Player and type(Bridge.Player.finishGame) == "function" then
+        local isVictory = (outcome == "victory")
+        Bridge.Timer.after(2.5, function()
+            for i = 1, #settlePids do
+                local p = Bridge.Player.get(settlePids[i])
+                if p ~= nil then
+                    Bridge.Player.finishGame(p, isVictory)
+                end
+            end
+        end)
+    end
 end
 
 function Mode.getState()
@@ -978,7 +1017,10 @@ end
 
 function Mode.start()
     local users = Bridge.Player.activeUsers()
-    Bridge.DEBUG_MODE = #users <= 1
+    -- 多人局或已接入 KK 平台服务端存档时严格关闭 DEBUG_MODE（防线上单人房输入 -meta_win 刷云存档）
+    if #users > 1 or (Bridge.Archive ~= nil and type(Bridge.Archive.isServerAvailable) == "function" and Bridge.Archive.isServerAvailable()) then
+        Bridge.DEBUG_MODE = false
+    end
     Entity.init()
     BuffManager.init()
     ElementPlugin.enable()
@@ -1276,6 +1318,48 @@ function Mode.start()
         end
         Mode.checkPartyDefeat()
     end)
+
+    -- 玩家断线/离开监听：移除离场玩家并清理其待选 Draft（防多人卡死传送门），必要时顺位交接队长
+    if Bridge.Event and type(Bridge.Event.onPlayerLeave) == "function" then
+        Bridge.Event.onPlayerLeave(function(leftPlayer)
+            if not _state or Match.isOver() or leftPlayer == nil then
+                return
+            end
+            local leftPid = Bridge.Player.idOf(leftPlayer)
+            local foundIdx = nil
+            for i = 1, #_state.humanPids do
+                if _state.humanPids[i] == leftPid then
+                    foundIdx = i
+                    break
+                end
+            end
+            if foundIdx == nil then
+                return
+            end
+            table.remove(_state.humanPids, foundIdx)
+            Draft.clear(leftPid)
+            local leftHero = Entity.getHero(leftPid)
+            if leftHero ~= nil then
+                SpireSkills.unregisterUnit(leftHero)
+                Entity.unregister(leftHero)
+                if Bridge.Unit.remove then
+                    Bridge.Unit.remove(leftHero)
+                end
+            end
+            if #_state.humanPids == 0 then
+                Mode.finishMatch("defeat")
+                return
+            end
+            if _state.leaderPid == leftPid then
+                _state.leaderPid = _state.humanPids[1]
+                if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
+                    Bridge.Player.broadcast("|cffffd24a[队伍]|r 原队长离开游戏，已自动移交队长给玩家 " .. tostring(_state.leaderPid + 1), 4.5)
+                end
+            end
+            Mode.checkPartyDefeat()
+            SpireUI.refresh()
+        end)
+    end
 
     -- 同步请求入口（底层 xg.Sync 负载均为纯字符串，首参为 player 对象）
     UiSync.register("spire_lobby_cfg", function(player, raw)

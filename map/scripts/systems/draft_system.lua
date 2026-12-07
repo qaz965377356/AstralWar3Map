@@ -134,6 +134,7 @@ function Draft.roll(pid, opts)
         title = opts.title,
         filter = opts.filter,
         canReroll = opts.canReroll == true,
+        maxRerolls = opts.maxRerolls,
         showUI = opts.showUI ~= false,
         choices = choices,
         rerolls = 0,
@@ -157,18 +158,34 @@ function Draft.reroll(pid)
     if pending == nil or not pending.canReroll then
         return nil
     end
-    local prevRerolls = (pending.rerolls or 0) + 1
+    local curRerolls = pending.rerolls or 0
+    if pending.maxRerolls ~= nil and curRerolls >= pending.maxRerolls then
+        return nil
+    end
+    local nextRerolls = curRerolls + 1
+    local stillCanReroll = pending.canReroll and (pending.maxRerolls == nil or nextRerolls < pending.maxRerolls)
     local choices = Draft.roll(pid, {
         poolId = pending.poolId,
         count = pending.count,
         title = pending.title,
         filter = pending.filter,
-        canReroll = pending.canReroll,
+        canReroll = stillCanReroll,
+        maxRerolls = pending.maxRerolls,
         showUI = pending.showUI,
     })
     if _pending[pid] ~= nil then
-        _pending[pid].rerolls = prevRerolls
+        _pending[pid].rerolls = nextRerolls
+        _pending[pid].canReroll = stillCanReroll
+        _pending[pid].maxRerolls = pending.maxRerolls
     end
+    Events.emit("ON_DRAFT_REROLLED", {
+        pid = pid,
+        poolId = pending.poolId,
+        title = pending.title,
+        choices = choices or {},
+        canReroll = stillCanReroll,
+        rerolls = nextRerolls,
+    })
     return choices
 end
 
