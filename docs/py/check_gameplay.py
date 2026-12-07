@@ -13,6 +13,7 @@ REQUIRED_SUITES = {
     'archive_meta_spec.lua',
     'astral_spire_spec.lua',
     'spire_balance_spec.lua',
+    'spire_coop_boss_spec.lua',
     'spire_ui_world_spec.lua',
 }
 TOKEN = re.compile(r'''(?P<comment>--\[(?P<ce>=*)\[.*?\](?P=ce)\]|--[^\r\n]*)
