@@ -10,6 +10,7 @@ local Damage = require "core.damage_pipeline"
 local AttrManager = require "core.attr_manager"
 local BuffManager = require "core.buff_manager"
 local ElementSystem = require "core.element_system"
+local Match = require "core.match_state"
 local Balance = require "config.spire_balance_cfg"
 
 local SpireSkills = {}
@@ -17,6 +18,7 @@ local SpireSkills = {}
 local _states = {} -- unit -> state
 local _roomBounds = nil
 local _astralBeams = {} -- unit -> active aerial sweeping beam channel
+local _whaleUlts = {}   -- unit -> active H010 giant whale multi-wave channel
 local _beamSeq = 0
 
 local ASTRAL_BEAM_RAY_MDX = [[astral\models\AstralBeamRay.mdx]]
@@ -24,6 +26,9 @@ local ASTRAL_BEAM_IMP_MDX = [[astral\models\AstralBeamImpact.mdx]]
 local ASTRAL_BEAM_WAKE_MDX = [[astral\models\AstralBeamWake.mdx]]
 local ASTRAL_RING_MDX = [[astral\models\AstralGravityRing.mdx]]
 local SHOCK_RING_MDX = [[common\models\VfxShockwaveRing.mdx]]
+local DAFEIU_VORTEX_MDX = [[dafeiyu\models\WhaleVortexRing.mdx]]
+local DAFEIU_GEYSER_MDX = [[dafeiyu\models\WhaleGeyserPlume.mdx]]
+local DAFEIU_SPLASH_MDX = [[dafeiyu\models\WhaleTideSplash.mdx]]
 
 ---护盾统一按「取大值刷新 + 刷新持续时间」结算，严禁无限累加叠加成永动机
 local function applyShield(st, amount, durSec)
@@ -36,6 +41,8 @@ local function applyShield(st, amount, durSec)
     return val
 end
 
+local CDR_SLOTS = { "q", "w", "e", "r", "d" }
+
 local function cancelCdrTimer(st, slot)
     if not st or not st.cdrTimers then return end
     if slot ~= nil then
@@ -44,9 +51,13 @@ local function cancelCdrTimer(st, slot)
         if h and h.cancel then pcall(h.cancel) end
         return
     end
-    for k, h in pairs(st.cdrTimers) do
-        st.cdrTimers[k] = nil
-        if h and h.cancel then pcall(h.cancel) end
+    for i = 1, #CDR_SLOTS do
+        local k = CDR_SLOTS[i]
+        local h = st.cdrTimers[k]
+        if h ~= nil then
+            st.cdrTimers[k] = nil
+            if h.cancel then pcall(h.cancel) end
+        end
     end
 end
 
@@ -109,6 +120,29 @@ local function distPointToSegmentSq(px, py, ax, ay, bx, by)
     return dx * dx + dy * dy
 end
 
+---统一解析指向性技能施法角（弧度/度）与施法距：
+---1) 贴身极近距（dist < 24）稳定取英雄面向角，消除极小位移导致的角度剧烈跳变；
+---2) 原生施法（fromNative=true）在极近距（dist < 64）若因碰撞滑过目标点导致矢量反偏 > 90°，同样回退面向角；
+---3) 经 ON_SPELL_CAST 透传 castYaw 给特效导演，保证判定方向与 3D 特效朝向完全一致。
+local function resolveCastAngle(unit, ux, uy, tx, ty, fromNative)
+    local dx, dy = (tx or ux) - ux, (ty or uy) - uy
+    local dist = math.sqrt(dx * dx + dy * dy)
+    local facingDeg = (unit ~= nil and Bridge.Unit and type(Bridge.Unit.getFacing) == "function")
+        and Bridge.Unit.getFacing(unit) or nil
+    if dist < 24 then
+        if facingDeg ~= nil then
+            return math.rad(facingDeg), facingDeg, dist
+        end
+        return 0, 0, dist
+    end
+    local ang = math.atan(dy, dx)
+    local deg = math.deg(ang)
+    if fromNative and dist < 64 and facingDeg ~= nil and math.abs(angleDiffDeg(facingDeg, deg)) > 90 then
+        return math.rad(facingDeg), facingDeg, dist
+    end
+    return ang, deg, dist
+end
+
 local function safeDestroyFx(fx)
     if fx ~= nil and Bridge.Effect and type(Bridge.Effect.destroy) == "function" then
         pcall(Bridge.Effect.destroy, fx)
@@ -147,7 +181,37 @@ local function stopAstralBeam(unit, instantLand)
     end
 end
 
----切房、重置或局终时安全回收全部升空扫射光波句柄并强制落地（按创建序号确定性回收）
+local function stopWhaleUlt(unit, instantLand)
+    local ch = _whaleUlts[unit]
+    if not ch then
+        return
+    end
+    _whaleUlts[unit] = nil
+    if ch.timer and ch.timer.cancel then
+        pcall(ch.timer.cancel)
+    end
+    safeDestroyFx(ch.auraFx)
+    local st = _states[unit]
+    if st then
+        st.whaleChanneling = false
+        st.whaleRemain = 0
+        AttrManager.removeSource(st.attrKey, "spire_dafeiyu_ult")
+        if Bridge.Unit.isAlive(unit) then
+            SpireSkills.syncHeroBaseStats(unit)
+        end
+        SpireSkills.syncHeroSpec(unit)
+    end
+    if unit ~= nil and unit ~= 0 then
+        if Bridge.Unit.setFlyHeight then
+            pcall(Bridge.Unit.setFlyHeight, unit, 0, instantLand and 999 or 560)
+        end
+        if Bridge.Unit.isAlive(unit) and Bridge.Unit.setAnimation then
+            pcall(Bridge.Unit.setAnimation, unit, "stand")
+        end
+    end
+end
+
+---切房、重置或局终时安全回收全部升空扫射光波与巨鲸引导句柄并强制落地（按创建序号确定性回收）
 function SpireSkills.clearActiveChannels()
     local list = {}
     for u, ch in pairs(_astralBeams) do
@@ -157,10 +221,18 @@ function SpireSkills.clearActiveChannels()
     for i = 1, #list do
         stopAstralBeam(list[i].u, true)
     end
+    local wlist = {}
+    for u, ch in pairs(_whaleUlts) do
+        wlist[#wlist + 1] = { u = u, ord = ch.ord or 0 }
+    end
+    table.sort(wlist, function(a, b) return a.ord < b.ord end)
+    for i = 1, #wlist do
+        stopWhaleUlt(wlist[i].u, true)
+    end
 end
 
 function SpireSkills.isBeaming(unit)
-    return _astralBeams[unit] ~= nil
+    return _astralBeams[unit] ~= nil or _whaleUlts[unit] ~= nil
 end
 
 local function unitKey(u)
@@ -290,6 +362,13 @@ function SpireSkills.syncHeroSpec(unit)
         spec.maxStacks = 4
         spec.beaming = st.beaming == true
         spec.beamRemain = math.max(0, st.beamRemain or 0)
+        spec.shieldRemain = math.floor(st.shield or 0)
+    elseif st.heroId == "H010" then
+        local spec = Entity.ensureHeroSpec(pid, "dafeiyu", {})
+        spec.tokens = st.dafeiyuTokens or 0
+        spec.maxTokens = 4
+        spec.channeling = st.whaleChanneling == true
+        spec.remain = math.max(0, st.whaleRemain or 0)
         spec.shieldRemain = math.floor(st.shield or 0)
     end
 end
@@ -449,8 +528,11 @@ function SpireSkills.registerUnit(unit, opts)
         qiStacks = 0,
         swordElementIdx = 1,
         astralStacks = 0,
+        dafeiyuTokens = 0,
         beaming = false,
         beamRemain = 0,
+        whaleChanneling = false,
+        whaleRemain = 0,
         shield = 0,
         shieldRemain = 0,
         teamDmgAmpRemain = 0,
@@ -477,6 +559,7 @@ end
 
 function SpireSkills.unregisterUnit(unit)
     stopAstralBeam(unit, true)
+    stopWhaleUlt(unit, true)
     local st = _states[unit]
     if st then
         cancelCdrTimer(st, nil)
@@ -876,6 +959,7 @@ function SpireSkills.cast(unit, slot, opts)
 
     local ux, uy = Bridge.Unit.getXY(unit)
     local castFromX, castFromY = ux or 0, uy or 0
+    local actualRadius, actualReach, actualHalfW, castYaw = nil, nil, nil, nil
     local tx, ty = opts.tx or ux or 0, opts.ty or uy or 0
     local slv = st.skills[slot]
     local radius = scfg.radius or 320
@@ -1540,16 +1624,379 @@ function SpireSkills.cast(unit, slot, opts)
                 stopAstralBeam(unit, true)
             end
         end
+    elseif st.heroId == "H010" then
+        -- 被动《深度思考·思维链》：每次施法叠 1 层「灵感 Token」（上限 4 层，技伤+5%/CDR+3%）；
+        -- 满 4 层时下次 Q/W 消耗全部层数触发「R1 思维链回响」（+42% 水系共鸣爆震 + 回 16% 蓝）
+        local cotTriggered = false
+        if (slot == "q" or slot == "w") and (st.dafeiyuTokens or 0) >= 4 then
+            cotTriggered = true
+            st.dafeiyuTokens = 0
+            extraMult = extraMult * 1.42
+            st.mana = math.min(st.maxMana, st.mana + math.floor(st.maxMana * 0.16))
+            syncUnitMana(unit, st)
+            AttrManager.removeSource(st.attrKey, "spire_dafeiyu_passive")
+            SpireSkills.syncHeroBaseStats(unit)
+        else
+            st.dafeiyuTokens = math.min(4, (st.dafeiyuTokens or 0) + 1)
+            AttrManager.setSource(st.attrKey, "spire_dafeiyu_passive", {
+                spellAmp = st.dafeiyuTokens * 5,
+                cdr = st.dafeiyuTokens * 3,
+            })
+            SpireSkills.syncHeroBaseStats(unit)
+        end
+
+        if slot == "q" then
+            -- Q《涌泉激流》：沿施法直线穿透 720 码（半宽 145），与 WhaleHydroJet 视觉 1:1 对齐并共享 castYaw
+            local ux, uy = Bridge.Unit.getXY(unit)
+            ux, uy = ux or 0, uy or 0
+            local ang, deg = resolveCastAngle(unit, ux, uy, tx, ty, opts.fromNative)
+            castYaw = deg
+            local reach = 720
+            local halfW = 145
+            actualReach, actualHalfW, actualRadius = reach, halfW, halfW
+            local rayAngles = st.flags.dafeiyu_q_parallel and { ang, ang + math.rad(22), ang - math.rad(22) } or { ang }
+            local allNear = sortedEnemies(Bridge.Player.owner(unit), ux, uy, reach + halfW + 60, opts.enemies)
+            local lineHits, hitSet = {}, {}
+            for i = 1, #allNear do
+                local e = allNear[i]
+                local ex, ey = Bridge.Unit.getXY(e)
+                local hit = false
+                for ri = 1, #rayAngles do
+                    local rBx = ux - math.cos(rayAngles[ri]) * 24
+                    local rBy = uy - math.sin(rayAngles[ri]) * 24
+                    local rxEnd = ux + math.cos(rayAngles[ri]) * reach
+                    local ryEnd = uy + math.sin(rayAngles[ri]) * reach
+                    if distPointToSegmentSq(ex or 0, ey or 0, rBx, rBy, rxEnd, ryEnd) <= halfW * halfW then
+                        hit = true
+                        break
+                    end
+                end
+                if hit then
+                    lineHits[#lineHits + 1] = e
+                    hitSet[e] = true
+                end
+            end
+            -- Lv.3 溅射 2 枚追踪水泡（仅溅射至光束主路径周边 260 码内敌人，视觉落点清晰可辨）
+            if slv >= 3 and #lineHits > 0 then
+                local rxEnd = ux + math.cos(ang) * reach
+                local ryEnd = uy + math.sin(ang) * reach
+                local splashed = 0
+                for i = 1, #allNear do
+                    if splashed >= 2 then break end
+                    local e = allNear[i]
+                    if not hitSet[e] then
+                        local ex, ey = Bridge.Unit.getXY(e)
+                        if distPointToSegmentSq(ex or 0, ey or 0, ux, uy, rxEnd, ryEnd) <= 260 * 260 then
+                            lineHits[#lineHits + 1] = e
+                            hitSet[e] = true
+                            splashed = splashed + 1
+                        end
+                    end
+                end
+            end
+            targets = lineHits
+            if st.flags.dafeiyu_q_parallel then
+                extraMult = extraMult * 1.28
+            end
+            for i = 1, #targets do
+                if slv >= 3 then
+                    BuffManager.apply(targets[i], { key = "dafeiyu_wet_slow", duration = 2.5, data = { slowPct = 30 } })
+                end
+                if slv >= 5 then
+                    BuffManager.apply(targets[i], { key = "dafeiyu_mark", duration = 5.0, data = { ampBonus = 0.28 } })
+                end
+            end
+        elseif slot == "w" then
+            -- W《思维漩涡》：深海漩涡牵引聚怪 + Lv.3 范围+25%与泡泡定身 + Lv.5 3秒22%易伤 + 长上下文觉醒3段余波
+            local pullRad = (scfg.radius or 330) * (slv >= 3 and 1.25 or 1.0) * (st.flags.dafeiyu_w_context and 1.28 or 1.0)
+            actualRadius = pullRad
+            targets = sortedEnemies(Bridge.Player.owner(unit), tx, ty, pullRad, opts.enemies)
+            for i = 1, #targets do
+                local tgt = targets[i]
+                local isBoss = Entity.hasTag and Entity.hasTag(tgt, "boss")
+                if not isBoss and Bridge.Unit.setXY then
+                    local ex, ey = Bridge.Unit.getXY(tgt)
+                    local nx, ny = clampToRoom(tx + ((ex or tx) - tx) * 0.32, ty + ((ey or ty) - ty) * 0.32)
+                    Bridge.Unit.setXY(tgt, nx, ny)
+                end
+                if slv >= 3 and not isBoss then
+                    BuffManager.apply(tgt, { key = "dafeiyu_bubble_bind", duration = 0.80, pausesUnit = true })
+                end
+                if slv >= 5 then
+                    BuffManager.apply(tgt, { key = "dafeiyu_vuln", duration = 3.0, data = { vulnPct = 0.22 } })
+                end
+            end
+            if st.flags.dafeiyu_w_context and Bridge.Timer and type(Bridge.Timer.after) == "function" then
+                local echoDmg = SpireSkills.computeSkillDamage(unit, "w", 40, 1.0)
+                local wOwner = Bridge.Player.owner(unit)
+                local echoScale = math.max(1.25, pullRad / 175.0)
+                for wTick = 1, 3 do
+                    Bridge.Timer.after(wTick * 0.72, function()
+                        if _states[unit] ~= st or Match.isOver() or not Bridge.Unit.isAlive(unit) then return end
+                        if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                            pcall(Bridge.Effect.timed, DAFEIU_SPLASH_MDX, tx, ty, 0.55, { scale = echoScale, core = true })
+                        end
+                        local btgts = sortedEnemies(wOwner, tx, ty, pullRad, opts.enemies)
+                        for bi = 1, #btgts do
+                            Damage.fire({ source = unit, target = btgts[bi], amount = echoDmg, type = "magic", element = "water", isSecondary = true })
+                        end
+                    end)
+                end
+            end
+        elseif slot == "e" then
+            -- E《鲸尾潜跃》：安全瞬步（SetUnitX/Y 不吞原生冷却）+ 刷新深海泡盾 + Lv.3 落地水爆击退 + Lv.5 立刻+2Token并返Q 45% CD
+            local ux, uy = Bridge.Unit.getXY(unit)
+            ux, uy = ux or 0, uy or 0
+            castFromX, castFromY = ux, uy
+            local dx, dy = tx - ux, ty - uy
+            local d = math.sqrt(dx * dx + dy * dy)
+            local maxJump = 620
+            local dstX, dstY = tx, ty
+            local blinkYaw
+            if d > maxJump and d > 1 then
+                dstX = ux + (dx / d) * maxJump
+                dstY = uy + (dy / d) * maxJump
+                blinkYaw = math.deg(math.atan(dy, dx))
+            elseif d < 40 then
+                blinkYaw = Bridge.Unit.getFacing and Bridge.Unit.getFacing(unit) or 0
+                local brad = math.rad(blinkYaw)
+                dstX = ux + math.cos(brad) * 260
+                dstY = uy + math.sin(brad) * 260
+            else
+                blinkYaw = math.deg(math.atan(dy, dx))
+            end
+            dstX, dstY = clampToRoom(dstX, dstY)
+            local moveFn = Bridge.Unit.setXYKeepOrder or Bridge.Unit.setXY
+            if moveFn then
+                moveFn(unit, dstX, dstY)
+            end
+            if Bridge.Unit.setFacing then
+                pcall(Bridge.Unit.setFacing, unit, blinkYaw)
+            end
+            tx, ty = dstX, dstY
+            actualRadius = slv >= 3 and 280 or 180
+            local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 540)
+            shieldGranted = applyShield(st, math.floor(maxHp * (scfg.shieldPct or 0.24) * SpireSkills.getSkillMultiplier(unit, "e")), scfg.dur or 4.5)
+            BuffManager.apply(unit, {
+                key = "dafeiyu_tide_cloak",
+                duration = scfg.dur or 4.5,
+                onAttach = function()
+                    AttrManager.setSource(st.attrKey, "spire_skill_buff", {
+                        spd = scfg.spdBonus or 55,
+                        spellCrit = scfg.spellCritPct or 16,
+                    })
+                    SpireSkills.syncHeroBaseStats(unit)
+                end,
+                onDetach = function()
+                    AttrManager.removeSource(st.attrKey, "spire_skill_buff")
+                    if Bridge.Unit.isAlive(unit) then SpireSkills.syncHeroBaseStats(unit) end
+                end,
+            })
+            if slv >= 3 then
+                local landTargets = sortedEnemies(Bridge.Player.owner(unit), dstX, dstY, 280, opts.enemies)
+                local popDmg = SpireSkills.computeSkillDamage(unit, "e", 66, 1.0)
+                for i = 1, #landTargets do
+                    local lt = landTargets[i]
+                    local res = Damage.fire({
+                        source = unit, target = lt, amount = popDmg,
+                        type = "magic", element = "water", isSecondary = true,
+                    })
+                    totalDealt = totalDealt + (type(res) == "number" and res or popDmg)
+                    if not (Entity.hasTag and Entity.hasTag(lt, "boss")) and Bridge.Unit.setXY then
+                        local lx, ly = Bridge.Unit.getXY(lt)
+                        local kx, ky = (lx or dstX) - dstX, (ly or dstY) - dstY
+                        local kd = math.sqrt(kx * kx + ky * ky)
+                        if kd < 1 then kx, ky, kd = 1, 0, 1 end
+                        local px, py = clampToRoom((lx or dstX) + (kx / kd) * 125, (ly or dstY) + (ky / kd) * 125)
+                        Bridge.Unit.setXY(lt, px, py)
+                    end
+                end
+            end
+            if slv >= 5 then
+                st.dafeiyuTokens = math.min(4, (st.dafeiyuTokens or 0) + 2)
+                AttrManager.setSource(st.attrKey, "spire_dafeiyu_passive", {
+                    spellAmp = st.dafeiyuTokens * 5,
+                    cdr = st.dafeiyuTokens * 3,
+                })
+                SpireSkills.syncHeroBaseStats(unit)
+                if (st.cooldowns.q or 0) > 0 then
+                    st.cooldowns.q = st.cooldowns.q * 0.55
+                    if not st.isAI and hcfg.skills.q and hcfg.skills.q.id then
+                        scheduleCdrRefresh(unit, st, "q", hcfg.skills.q.id, st.cooldowns.q, hcfg.skills.q.cd or 4.6)
+                    end
+                end
+            end
+        elseif slot == "r" then
+            -- R《巨鲸吞海·深度共振》：大肥鱼轻盈浮空咏唱，召唤巨型发光蓝鲸破浪三~四段连环潮汐喷泉砸地！
+            stopWhaleUlt(unit, true)
+            local ultRad = (scfg.radius or 450) * (slv >= 2 and 1.22 or 1.0)
+            actualRadius = ultRad
+            local waveCount = slv >= 2 and 4 or 3
+            local totalDur = slv >= 2 and 2.35 or 1.80
+            local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 540)
+            shieldGranted = applyShield(st, math.floor(maxHp * 0.18), totalDur + 1.0)
+            st.whaleChanneling = true
+            st.whaleRemain = totalDur
+            AttrManager.setSource(st.attrKey, "spire_dafeiyu_ult", { dmgReduce = 35 })
+            SpireSkills.syncHeroBaseStats(unit)
+
+            if Bridge.Unit.enableFly then pcall(Bridge.Unit.enableFly, unit) end
+            if Bridge.Unit.setFlyHeight then pcall(Bridge.Unit.setFlyHeight, unit, 135.0, 480.0) end
+            if Bridge.Unit.setAnimation then pcall(Bridge.Unit.setAnimation, unit, "spell channel") end
+
+            local hx0, hy0 = Bridge.Unit.getXY(unit)
+            hx0, hy0 = hx0 or tx or 0, hy0 or ty or 0
+            local casterOwner = Bridge.Player.owner(unit)
+            local enemyPool = opts.enemies
+            local waveRaw = math.max(1, math.floor(SpireSkills.computeSkillDamage(unit, "r", scfg.baseDmg or 290, extraMult) / waveCount))
+
+            local auraFx = nil
+            if Bridge.Effect and type(Bridge.Effect.create) == "function" then
+                auraFx = Bridge.Effect.create(DAFEIU_VORTEX_MDX, hx0, hy0, { scale = 0.72 })
+            end
+
+            local function doWhaleWave(waveIdx, isFinal)
+                if not Bridge.Unit.isAlive(unit) then return 0 end
+                if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                    local fxScale = isFinal and (ultRad / 195.0) or (ultRad / 185.0)
+                    pcall(Bridge.Effect.timed, isFinal and DAFEIU_GEYSER_MDX or DAFEIU_SPLASH_MDX, tx, ty, 0.90, { scale = fxScale, core = true })
+                end
+                local wTargets = sortedEnemies(casterOwner, tx, ty, ultRad, enemyPool)
+                local wDealt = 0
+                for wi = 1, #wTargets do
+                    local wt = wTargets[wi]
+                    local amt = isFinal and math.floor(waveRaw * 1.30) or waveRaw
+                    local markB = BuffManager.get(wt, "dafeiyu_mark")
+                    if markB and markB.data and markB.data.ampBonus then
+                        amt = math.floor(amt * (1.0 + markB.data.ampBonus))
+                    end
+                    local vulnB = BuffManager.get(wt, "dafeiyu_vuln") or BuffManager.get(wt, "hawke_vuln")
+                    if vulnB and vulnB.data and vulnB.data.vulnPct then
+                        amt = math.floor(amt * (1.0 + vulnB.data.vulnPct))
+                    end
+                    local res = Damage.fire({
+                        source = unit, target = wt, amount = amt,
+                        type = "magic", element = "water",
+                        isSkill = true, skipPipelineSpellAmp = true,
+                    })
+                    wDealt = wDealt + (type(res) == "number" and res or amt)
+                    local isBoss = Entity.hasTag and Entity.hasTag(wt, "boss")
+                    if waveIdx == 1 and not isBoss and Bridge.Unit.setXY then
+                        local wx, wy = Bridge.Unit.getXY(wt)
+                        local nx, ny = clampToRoom(tx + ((wx or tx) - tx) * 0.45, ty + ((wy or ty) - ty) * 0.45)
+                        Bridge.Unit.setXY(wt, nx, ny)
+                    end
+                    if isFinal then
+                        if slv >= 3 and not isBoss then
+                            BuffManager.apply(wt, { key = "dafeiyu_ult_freeze", duration = 1.0, pausesUnit = true })
+                        end
+                        if st.flags.dafeiyu_r_r1 then
+                            BuffManager.apply(wt, { key = "dafeiyu_vuln", duration = 4.0, data = { vulnPct = 0.35 } })
+                        end
+                    end
+                end
+                if isFinal then
+                    if slv >= 3 then
+                        st.mana = math.min(st.maxMana, st.mana + math.floor(st.maxMana * 0.20))
+                        syncUnitMana(unit, st)
+                        st.dafeiyuTokens = math.min(4, (st.dafeiyuTokens or 0) + 2)
+                        AttrManager.setSource(st.attrKey, "spire_dafeiyu_passive", {
+                            spellAmp = st.dafeiyuTokens * 5,
+                            cdr = st.dafeiyuTokens * 3,
+                        })
+                        SpireSkills.syncHeroBaseStats(unit)
+                    end
+                    if st.flags.dafeiyu_r_r1 and (st.cooldowns.r or 0) > 0 then
+                        st.cooldowns.r = st.cooldowns.r * 0.75
+                        if not st.isAI and hcfg.skills.r and hcfg.skills.r.id then
+                            scheduleCdrRefresh(unit, st, "r", hcfg.skills.r.id, st.cooldowns.r, hcfg.skills.r.cd or 25.0)
+                        end
+                    end
+                end
+                return wDealt
+            end
+
+            -- 第 1 波立即引爆
+            totalDealt = totalDealt + doWhaleWave(1, waveCount == 1)
+
+            _beamSeq = _beamSeq + 1
+            local ch = { ord = _beamSeq, auraFx = auraFx, timer = nil }
+            _whaleUlts[unit] = ch
+
+            if Bridge.Timer and type(Bridge.Timer.every) == "function" then
+                local dt = 0.05
+                local elapsed = 0.0
+                local stepIdx = 0
+                local nextWaveIdx = 2
+                local waveInterval = totalDur / math.max(1, waveCount - 1)
+                ch.timer = Bridge.Timer.every(dt, function()
+                    if _whaleUlts[unit] ~= ch then return false end
+                    if not Bridge.Unit.isAlive(unit) then
+                        stopWhaleUlt(unit, true)
+                        return false
+                    end
+                    stepIdx = stepIdx + 1
+                    elapsed = elapsed + dt
+                    st.whaleRemain = math.max(0, totalDur - elapsed)
+
+                    -- ANcl 后摇结束于 ~0.16s，第 4 帧（0.20s）保活 spell channel 浮空咏唱动画！
+                    if (stepIdx == 4 or stepIdx == 24) and Bridge.Unit.setAnimation then
+                        pcall(Bridge.Unit.setAnimation, unit, "spell channel")
+                    end
+                    if ch.auraFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
+                        local ux, uy = Bridge.Unit.getXY(unit)
+                        pcall(Bridge.Effect.move, ch.auraFx, ux or hx0, uy or hy0)
+                    end
+                    if nextWaveIdx <= waveCount and elapsed + 1e-4 >= (nextWaveIdx - 1) * waveInterval then
+                        doWhaleWave(nextWaveIdx, nextWaveIdx == waveCount)
+                        nextWaveIdx = nextWaveIdx + 1
+                        SpireSkills.syncHeroSpec(unit)
+                    end
+                    if elapsed >= totalDur - 1e-4 then
+                        while nextWaveIdx <= waveCount do
+                            doWhaleWave(nextWaveIdx, nextWaveIdx == waveCount)
+                            nextWaveIdx = nextWaveIdx + 1
+                        end
+                        stopWhaleUlt(unit, false)
+                        return false
+                    end
+                end)
+            else
+                stopWhaleUlt(unit, true)
+            end
+        end
+
+        -- 被动满 4 层触发「R1 思维链回响」：0.32s 后于目标处追加深海涟漪共鸣！
+        if cotTriggered and Bridge.Timer and type(Bridge.Timer.after) == "function" then
+            local echoDmg = SpireSkills.computeSkillDamage(unit, slot, 48, 1.0)
+            local cotOwner = Bridge.Player.owner(unit)
+            Bridge.Timer.after(0.32, function()
+                if _states[unit] ~= st or Match.isOver() or not Bridge.Unit.isAlive(unit) then return end
+                if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                    pcall(Bridge.Effect.timed, DAFEIU_SPLASH_MDX, tx, ty, 0.65, { scale = 320.0 / 175.0, core = true })
+                end
+                local ctgts = sortedEnemies(cotOwner, tx, ty, 320, opts.enemies)
+                for ci = 1, #ctgts do
+                    Damage.fire({ source = unit, target = ctgts[ci], amount = echoDmg, type = "magic", element = "water", isSecondary = true })
+                end
+            end)
+        end
     end
 
-    if (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") then
+    if (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") and not (st.heroId == "H010" and slot == "r") then
         local rawDmg = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
         local killedInCast = 0
         for i = 1, #targets do
             local tgt = targets[i]
-            local vulnBuff = BuffManager.get(tgt, "hawke_vuln")
+            local vulnBuff = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln")
             local sunderBuff = BuffManager.get(tgt, "warlord_sunder")
             local finalAmt = rawDmg
+            if st.heroId == "H010" and slot == "w" then
+                local markB = BuffManager.get(tgt, "dafeiyu_mark")
+                if markB and markB.data and markB.data.ampBonus then
+                    finalAmt = math.floor(finalAmt * (1.0 + markB.data.ampBonus))
+                end
+            end
             if vulnBuff and vulnBuff.data and vulnBuff.data.vulnPct then
                 finalAmt = math.floor(finalAmt * (1.0 + vulnBuff.data.vulnPct))
             end
@@ -1610,6 +2057,11 @@ function SpireSkills.cast(unit, slot, opts)
         element = elem,
         giantSword = giantSword,
         dragonForm = st.dragonForm,
+        parallelQ = (st.heroId == "H010" and slot == "q" and st.flags.dafeiyu_q_parallel == true) or nil,
+        actualRadius = actualRadius,
+        actualReach = actualReach,
+        actualHalfW = actualHalfW,
+        castYaw = castYaw,
         dealt = totalDealt,
         healed = totalHealed,
         shield = shieldGranted,
@@ -1693,6 +2145,9 @@ function SpireSkills.castDash(unit, tx, ty)
         Bridge.Unit.setXYKeepOrder(unit, nx, ny)
     elseif Bridge.Unit.setXY then
         Bridge.Unit.setXY(unit, nx, ny)
+    end
+    if Bridge.Unit.setFacing then
+        pcall(Bridge.Unit.setFacing, unit, math.deg(math.atan(dirY, dirX)))
     end
     local maxHp = Bridge.Unit.getMaxHp(unit) or 600
     local shieldAmt = applyShield(st, maxHp * (dcfg.shieldPct or 0.12), dcfg.shieldDur or 0.75)

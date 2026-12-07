@@ -206,13 +206,18 @@ function Player.setAlliance(p1, p2, allied)
     apply(p2, p1)
 end
 
----为玩家触发 War3 原生胜利/失败结算（供 KK 平台对局战绩与正式结算弹窗使用，需在存盘留足缓冲后调用）
+---为玩家触发 War3 原生胜利/失败结算（供 KK 平台对局战绩与正式结算弹窗使用，需在存盘留足缓冲后调用；callEndGame=true 时调起 EndGame(true) 进入战绩页面）
 ---@param p player|nil
 ---@param isVictory boolean
+---@param msg string|nil
+---@param callEndGame boolean|nil
 ---@return boolean
-function Player.finishGame(p, isVictory)
+function Player.finishGame(p, isVictory, msg, callEndGame)
     if p == nil or p == 0 or type(jass.RemovePlayer) ~= "function" then
         return false
+    end
+    if msg ~= nil and msg ~= "" and type(jass.DisplayTimedTextToPlayer) == "function" then
+        pcall(jass.DisplayTimedTextToPlayer, p, 0, 0, 10, tostring(msg))
     end
     local result
     if isVictory then
@@ -230,12 +235,15 @@ function Player.finishGame(p, isVictory)
         return false
     end
     local ok = pcall(jass.RemovePlayer, p, result)
+    if callEndGame == true and type(jass.EndGame) == "function" then
+        pcall(jass.EndGame, true)
+    end
     return ok == true
 end
 
-local _shakeResetTimer = nil
+local _shakeResetTimers = {}
 
----为指定玩家触发短暂镜头震动（仅在本地玩家分支执行，保持异步安全）
+---为指定玩家触发短暂镜头震动（Timer 句柄全端同步创建/回收，仅 CameraSetSourceNoise 走本地分支，彻底杜绝联机异步）
 ---@param p player|nil
 ---@param mag number|nil 震动幅度（默认 8）
 ---@param vel number|nil 震动频率（默认 12）
@@ -244,17 +252,26 @@ function Player.shakeCamera(p, mag, vel, duration)
     if p == nil or type(jass.CameraSetSourceNoise) ~= "function" then
         return
     end
+    local key = (type(jass.GetPlayerId) == "function" and jass.GetPlayerId(p)) or p
+    local prev = _shakeResetTimers[key]
+    if prev ~= nil and prev.cancel then
+        prev.cancel()
+        _shakeResetTimers[key] = nil
+    end
     if jass.GetLocalPlayer() == p then
         pcall(jass.CameraSetSourceNoise, mag or 8, vel or 12)
-        if _shakeResetTimer ~= nil and _shakeResetTimer.cancel then
-            _shakeResetTimer.cancel()
-        end
-        local Timer = require "xg.timer"
-        _shakeResetTimer = Timer.after(duration or 0.25, function()
-            _shakeResetTimer = nil
-            pcall(jass.CameraSetSourceNoise, 0, 0)
-        end)
     end
+    local Timer = require "xg.timer"
+    local handle
+    handle = Timer.after(duration or 0.25, function()
+        if _shakeResetTimers[key] == handle then
+            _shakeResetTimers[key] = nil
+        end
+        if jass.GetLocalPlayer() == p then
+            pcall(jass.CameraSetSourceNoise, 0, 0)
+        end
+    end)
+    _shakeResetTimers[key] = handle
 end
 
 return Player

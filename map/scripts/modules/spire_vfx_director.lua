@@ -47,6 +47,13 @@ local VFX = {
     asLance       = [[astral\models\AstralPrismLance.mdx]],
     asRing        = [[astral\models\AstralGravityRing.mdx]],
     asBolt        = [[astral\models\AstralBolt.mdx]],
+    -- 深海蓝鲸·大肥鱼 H010
+    dfBolt        = [[dafeiyu\models\WhaleBubbleBolt.mdx]],
+    dfJet         = [[dafeiyu\models\WhaleHydroJet.mdx]],
+    dfVortex      = [[dafeiyu\models\WhaleVortexRing.mdx]],
+    dfGeyser      = [[dafeiyu\models\WhaleGeyserPlume.mdx]],
+    dfSplash      = [[dafeiyu\models\WhaleTideSplash.mdx]],
+    dfSpiritUlt   = [[dafeiyu\models\WhaleSpiritUlt.mdx]],
     -- War3 原生经典配合特效（霍克 H004 与 4 英雄辅效）
     warStomp      = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
     thunderClap   = [[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]],
@@ -82,6 +89,7 @@ local SFX = {
     arrow       = [[Abilities\Weapons\SearingArrow\SearingArrowMissileLaunch1.wav]],
     arrowHit    = [[Abilities\Weapons\SearingArrow\SearingArrowTarget1.wav]],
     holy        = [[Abilities\Spells\Human\HolyBolt\HolyBolt.wav]],
+    frost       = [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]],
 }
 
 local _timers = {}
@@ -125,6 +133,19 @@ local function angleDeg(x1, y1, x2, y2)
         return Bridge.Util.angleBetween(x1 or 0, y1 or 0, x2 or 0, y2 or 0)
     end
     return math.deg(math.atan((y2 or 0) - (y1 or 0), (x2 or 0) - (x1 or 0)))
+end
+
+---优先复用伤害引擎透传的单一真源 castYaw；仅在缺省时按统一 24 码贴身死区回退英雄面向角
+local function resolveVisualYaw(caster, hx, hy, tx, ty, opts)
+    if opts and type(opts.castYaw) == "number" then
+        return opts.castYaw
+    end
+    local dx, dy = (tx or hx) - hx, (ty or hy) - hy
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if dist < 24 and caster and Bridge.Unit and type(Bridge.Unit.getFacing) == "function" then
+        return Bridge.Unit.getFacing(caster) or 0
+    end
+    return angleDeg(hx, hy, tx, ty)
 end
 
 local function safeDestroy(fx)
@@ -677,7 +698,81 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
     end
 end
 
----统一入口：按 heroId 分发全部 6 位首发英雄完整原版多段特效与音效
+-- ============================================================================
+-- 7. 深海蓝鲸·大肥鱼 (H010 · 水系思维链蓝鲸法核)
+-- ============================================================================
+local function playDafeiyu(caster, slot, tx, ty, opts)
+    opts = opts or {}
+    local hx, hy = getUnitXY(caster, tx, ty)
+    local function terZ(x, y)
+        if Bridge.Effect and type(Bridge.Effect.getTerrainZ) == "function" then
+            return Bridge.Effect.getTerrainZ(x, y) or 0
+        end
+        return 0
+    end
+    local dx, dy = (tx or hx) - hx, (ty or hy) - hy
+    local dist = math.sqrt(dx * dx + dy * dy)
+    local yaw = resolveVisualYaw(caster, hx, hy, tx, ty, opts)
+    if slot == "q" then
+        local qReach = opts.actualReach or 720
+        local qHalfW = opts.actualHalfW or 145
+        local lenScale = qReach / 620.0
+        local widthScale = math.max(1.40, qHalfW / 64.0)
+        sfx(SFX.frost, hx, hy, 0.05)
+        local sz = terZ(hx, hy) + 52
+        timed(VFX.dfJet, hx, hy, 0.72, { scaleX = lenScale, scaleY = widthScale, scaleZ = widthScale * 0.88, yawDeg = yaw, z = sz }, true)
+        if opts.parallelQ then
+            timed(VFX.dfJet, hx, hy, 0.64, { scaleX = lenScale, scaleY = widthScale * 0.90, scaleZ = widthScale * 0.80, yawDeg = yaw + 22, z = sz }, true)
+            timed(VFX.dfJet, hx, hy, 0.64, { scaleX = lenScale, scaleY = widthScale * 0.90, scaleZ = widthScale * 0.80, yawDeg = yaw - 22, z = sz }, true)
+        end
+        local endDist = math.max(160, math.min(dist >= 24 and dist or qReach, qReach))
+        local mx, my = polar(hx, hy, endDist, yaw)
+        timed(VFX.dfSplash, mx, my, 0.62, math.max(0.92, qHalfW / 115.0), true)
+    elseif slot == "w" then
+        local wRad = opts.actualRadius or 330
+        sfx(SFX.frost, tx, ty, 0.05)
+        timed(VFX.dfVortex, tx, ty, 1.15, wRad / 190.0, true)
+        after(0.42, function()
+            sfx(SFX.shockwave, tx, ty, 0.05)
+            timed(VFX.dfGeyser, tx, ty, 0.95, wRad / 205.0, true)
+            timed(VFX.dfSplash, tx, ty, 0.72, wRad / 175.0, false)
+        end)
+    elseif slot == "e" then
+        local eRad = opts.actualRadius or 180
+        sfx(SFX.frost, tx, ty, 0.05)
+        local fx0, fy0 = opts.fromX, opts.fromY
+        if fx0 ~= nil and fy0 ~= nil then
+            local bdx, bdy = (tx or fx0) - fx0, (ty or fy0) - fy0
+            local bdist = math.sqrt(bdx * bdx + bdy * bdy)
+            if bdist > 35 then
+                local byaw = angleDeg(fx0, fy0, tx, ty)
+                timed(VFX.dfSplash, fx0, fy0, 0.58, 0.88, true)
+                timed(VFX.dfJet, fx0, fy0, 0.40, {
+                    scaleX = math.max(0.24, math.min(1.05, bdist / 620)),
+                    scaleY = 0.55,
+                    scaleZ = 0.55,
+                    yawDeg = byaw,
+                    z = terZ(fx0, fy0) + 52,
+                }, false)
+            end
+        end
+        timed(VFX.dfSplash, tx, ty, 0.72, eRad / 175.0, true)
+        onUnit(VFX.divineShield, caster, "origin", 3.4)
+        floatText("|cff56d4ff鲸尾潜跃！|r", tx, ty, "56d4ff")
+    elseif slot == "r" then
+        local rRad = opts.actualRadius or 450
+        sfx(SFX.frost, hx, hy, 0.05)
+        sfx(SFX.cataclysm, tx, ty, 0.05)
+        if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+            pcall(Bridge.Player.shakeAll, 11, 14, 0.36)
+        end
+        timed(VFX.dfVortex, tx, ty, 2.35, rRad / 190.0, true)
+        timed(VFX.dfSpiritUlt, tx, ty, 2.15, { scale = rRad / 260.0, yawDeg = yaw, z = terZ(tx, ty) + 8 }, true)
+        floatText("|cff7ceeff巨鲸吞海·深度共振！|r", tx, ty, "7ceeff")
+    end
+end
+
+---统一入口：按 heroId 分发全部 7 位首发英雄完整原版多段特效与音效
 function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     opts = opts or {}
     local caster = opts.caster
@@ -685,6 +780,8 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
         playSwordImmortal(caster, slot, tx, ty, opts)
     elseif heroId == "H009" then
         playAstralMaiden(caster, slot, tx, ty, opts)
+    elseif heroId == "H010" then
+        playDafeiyu(caster, slot, tx, ty, opts)
     elseif heroId == "H001" then
         playWarlord(caster, slot, tx, ty)
     elseif heroId == "H005" then

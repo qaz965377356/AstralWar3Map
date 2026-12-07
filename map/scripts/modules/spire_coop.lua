@@ -92,6 +92,18 @@ function Coop.clearAll()
     Coop.resetRoom()
 end
 
+---玩家断线离场时清理其倒地墓碑特效、铭牌与准备状态
+function Coop.onPlayerLeft(pid)
+    if pid == nil then
+        return
+    end
+    if _downed[pid] ~= nil then
+        destroyDownedVisuals(_downed[pid])
+        _downed[pid] = nil
+    end
+    _readyByPid[pid] = nil
+end
+
 function Coop.setRoomElapsed(elapsed)
     _roomElapsed = math.max(0, tonumber(elapsed) or 0)
 end

@@ -68,6 +68,9 @@ local ICON_BY_TYPE = {
     H005 = [[dragonknight\icons\BTNDragonFormToggle.blp]],
     H006 = [[dragonknight\icons\BTNDragonFormRevert.blp]],
     H007 = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
+    H008 = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
+    H009 = [[astral\icons\BTNAstralMaidenHero.blp]],
+    H010 = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
 }
 
 local _inited = false
@@ -557,6 +560,33 @@ local function renderSpec(d)
         Bridge.UI.setText(_specText,
             ct("7ceeff", string.format("法强+%d%% 移速+%d%%", stacks * 6, stacks * 4))
             .. (ready and ("  " .. ct("ffd166", "下次Q/W引爆光爆+回蓝")) or "")
+            .. shieldPart)
+    elseif widgetType == "dafeiyu" then
+        local st = Entity.getHeroSpec(d.pid, "dafeiyu") or {}
+        local tokens = st.tokens or 0
+        local maxTokens = st.maxTokens or 4
+        local channeling = st.channeling == true
+        local remain = st.remain or 0
+        local shieldRemain = st.shieldRemain or 0
+        local ready = tokens >= maxTokens
+        Bridge.UI.setTexture(_specIcon, channeling
+            and [[dafeiyu\icons\BTNDeepSeekR.blp]]
+            or (ready and [[dafeiyu\icons\BTNDeepSeekQ.blp]] or [[dafeiyu\icons\PASBTNDeepSeekPassive.blp]]))
+        _specBar.setFillTex(channeling and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(channeling and math.max(0.05, math.min(1, remain / 2.4)) or (tokens / maxTokens))
+        setShow(_specBar.root, true)
+        setPips(true, tokens)
+        if channeling then
+            Bridge.UI.setText(_tagText, ct("ffd166", string.format("[巨鲸吞海 %.1fs]", remain)))
+        elseif ready then
+            Bridge.UI.setText(_tagText, ct("56d4ff", "[R1思维链就绪]"))
+        else
+            Bridge.UI.setText(_tagText, ct("93c5fd", string.format("[灵感Token %d/%d]", tokens, maxTokens)))
+        end
+        local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("泡盾 %d", math.floor(shieldRemain + 0.5)))) or ""
+        Bridge.UI.setText(_specText,
+            ct("56d4ff", string.format("技伤+%d%% CDR+%d%%", tokens * 5, tokens * 3))
+            .. (ready and ("  " .. ct("ffd166", "下次Q/W触发思维链回响+回蓝")) or "")
             .. shieldPart)
     else
         _specBar.setFillTex(UiLayoutCfg.tex.barGold)

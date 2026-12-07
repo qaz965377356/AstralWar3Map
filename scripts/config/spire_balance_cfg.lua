@@ -211,9 +211,29 @@ Balance.heroes = {
             r = { id = "A058", name = "天穹极光·星冠扫射", icon = [[astral\icons\BTNAstralR.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 680, sweepDur = 4.0, element = "light", tip = "升空头部持续扫射光波4秒 · Lv.2延至4.5秒 · Lv.3超新星终结" },
         },
     },
+    H010 = {
+        id = "H010",
+        name = "深海蓝鲸·大肥鱼",
+        role = "tide_weaver",
+        roleLabel = "水系思维法",
+        tag = "智力 · 深海蓝鲸 · 思维链水法",
+        icon = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
+        specWidget = "dafeiyu",
+        primary = "int",
+        recommendedForAI = false,
+        base = { hp = 540, mp = 400, dmg = 33, armor = 3.2, spd = 316, str = 15, agi = 15, int = 27 },
+        perLevel = { hp = 78, mp = 32, dmg = 5.3, armor = 0.76, str = 2.0, agi = 2.1, int = 5.5 },
+        aiScale = { hp = 0.74, dmg = 0.56, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        skills = {
+            q = { id = "A060", name = "涌泉激流", icon = [[dafeiyu\icons\BTNDeepSeekQ.blp]], cd = 4.6, mp = 22, baseDmg = 86, radius = 340, element = "water", tip = "高压深海激流穿透 · Lv.3潮湿减速+溅射2水泡 · Lv.5挂思维标记W/R+28%" },
+            w = { id = "A061", name = "思维漩涡", icon = [[dafeiyu\icons\BTNDeepSeekW.blp]], cd = 7.8, mp = 34, baseDmg = 104, radius = 330, element = "water", tip = "深海漩涡聚怪+水柱喷发 · Lv.3范围+25%泡泡定身 · Lv.5附3秒22%易伤" },
+            e = { id = "A062", name = "鲸尾潜跃", icon = [[dafeiyu\icons\BTNDeepSeekE.blp]], cd = 9.6, mp = 22, shieldPct = 0.24, spdBonus = 55, spellCritPct = 16, dur = 4.5, element = "water", tip = "鲸尾瞬步+深海泡盾 · Lv.3落地水爆击退 · Lv.5立刻+2层Token并返Q 45%CD" },
+            r = { id = "A063", name = "巨鲸吞海·深度共振", icon = [[dafeiyu\icons\BTNDeepSeekR.blp]], cd = 25.0, mp = 75, baseDmg = 290, radius = 450, element = "water", tip = "召唤巨型发光蓝鲸跃浪三段砸地 · Lv.2追加第4波范围+22% · Lv.3冻结1秒+回蓝回Token" },
+        },
+    },
 }
 
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 

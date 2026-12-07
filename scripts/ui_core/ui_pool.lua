@@ -136,6 +136,16 @@ function UiPool.onModalStateChanged(fn)
     end
 end
 
+---移除栈中指定名称
+local function removeFromStack(name)
+    for i = #_stack, 1, -1 do
+        if _stack[i] == name then
+            table.remove(_stack, i)
+            break
+        end
+    end
+end
+
 ---注册弹窗（面板 init 时调用一次；root 为已预创建的帧句柄）
 ---@param name string
 ---@param root any
@@ -177,16 +187,6 @@ local function closeGroupMembers(group, except)
     end
 end
 
----移除栈中指定名称
-local function removeFromStack(name)
-    for i = #_stack, 1, -1 do
-        if _stack[i] == name then
-            table.remove(_stack, i)
-            break
-        end
-    end
-end
-
 ---打开 L3 弹窗时自动收起低层可见弹窗，杜绝双层叠底
 local function suppressLowerLayers(newLayer, except)
     if newLayer < 3 then
@@ -222,16 +222,16 @@ function UiPool.open(name)
         return false
     end
     UiPool.ensureScrim()
-    closeGroupMembers(rec.group, name)
-    suppressLowerLayers(rec.layer, name)
     if rec.layer < 3 then
         _suspendedDrawer = nil
     end
-
     Bridge.UI.setVisible(rec.root, true)
     rec.visible = true
     removeFromStack(name)
     _stack[#_stack + 1] = name
+
+    closeGroupMembers(rec.group, name)
+    suppressLowerLayers(rec.layer, name)
     syncOverlayAndNotify()
     return true
 end

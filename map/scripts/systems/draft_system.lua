@@ -197,6 +197,21 @@ function Draft.getPending(pid)
     return rec ~= nil and rec.choices or nil
 end
 
+---重新打开玩家当前尚未选完的三选一弹窗（防玩家误按 ESC/X 或切看面板后卡死）
+---@param pid integer
+---@return boolean
+function Draft.reopen(pid)
+    local rec = _pending[pid]
+    if rec == nil or type(rec.choices) ~= "table" or #rec.choices == 0 then
+        return false
+    end
+    return PanelDraft.show(pid, {
+        title = rec.title or "选择强化",
+        choices = rec.choices,
+        canReroll = rec.canReroll == true,
+    })
+end
+
 ---玩家确认选择第 index 项（通常由 UiSync 同步回调驱动）
 ---@param pid integer
 ---@param index integer

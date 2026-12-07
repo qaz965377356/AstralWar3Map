@@ -20,6 +20,7 @@ local _opts = {
     title = "局外成长与永久荣耀",
     ruleText = "每通关获胜 1 局，自动永久累计属性加成；开局出生与复活自动生效，战败不增加次数。",
     icon = DEFAULT_ICON,
+    group = "drawer",
     formatBonus = nil,
 }
 
@@ -130,6 +131,9 @@ function PanelMeta.configure(opts)
     if opts.icon ~= nil then
         _opts.icon = opts.icon
     end
+    if opts.group ~= nil then
+        _opts.group = opts.group
+    end
     if opts.formatBonus ~= nil then
         _opts.formatBonus = opts.formatBonus
     end
@@ -184,6 +188,7 @@ function PanelMeta.getSnapshot(pid)
 
     return {
         pid = targetPid,
+        record = rec,
         clears = clears,
         maxClears = maxClears,
         ratio = ratio,
@@ -342,7 +347,7 @@ local function build(gameUI)
     })
     Bridge.UI.setRelPos(closeBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0, 0.010)
 
-    UiPool.register(MODAL_NAME, panel.root, { layer = 2, group = "drawer", visible = false })
+    UiPool.register(MODAL_NAME, panel.root, { layer = 2, group = _opts.group or "drawer", visible = false })
     Bridge.UI.setVisible(panel.root, false)
 end
 

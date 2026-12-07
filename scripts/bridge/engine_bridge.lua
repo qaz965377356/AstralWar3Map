@@ -1133,11 +1133,25 @@ function Bridge.setAbilityTip(u, abilId, tip)
     end
 end
 
----改写技能详细描述
+---改写技能详细描述（优先 KKAPI DzSetUnitAbilityUberTip，降级兼容 YDWE EXGetUnitAbility + EXSetAbilityDataString）
 function Bridge.setAbilityUberTip(u, abilId, tip)
+    if u == nil or u == 0 or abilId == nil or tip == nil then
+        return
+    end
+    local id = type(abilId) == "string" and Bridge.Util.s2id(abilId) or abilId
     local fn = japiFn("DzSetUnitAbilityUberTip")
-    if fn ~= nil and u ~= nil and u ~= 0 then
-        pcall(fn, u, abilId, tip)
+    if fn ~= nil then
+        pcall(fn, u, id, tip)
+        return
+    end
+    local getAbil = japiFn("EXGetUnitAbility")
+    local setStr = japiFn("EXSetAbilityDataString")
+    if getAbil ~= nil and setStr ~= nil then
+        local ok, ab = pcall(getAbil, u, id)
+        if ok and ab ~= nil and ab ~= 0 then
+            -- ABILITY_DATA_UBERTIP = 218
+            pcall(setStr, ab, 1, 218, tip)
+        end
     end
 end
 
@@ -1223,6 +1237,27 @@ function Bridge.UI.getMouseFocusFrame()
         return nil, false
     end
     return validFrame(frame) and frame or nil, true
+end
+
+---查询当前鼠标指针指向的世界地形坐标 (x, y)（纯本地只读，严禁直接用于同步状态，须经 UiSync 上行）
+---@return number|nil, number|nil
+function Bridge.UI.getMouseTerrainXY()
+    local fnX = japiFn("DzGetMouseTerrainX")
+    local fnY = japiFn("DzGetMouseTerrainY")
+    if fnX == nil or fnY == nil then
+        return nil, nil
+    end
+    local okX, mx = pcall(fnX)
+    local okY, my = pcall(fnY)
+    if not okX or not okY then
+        return nil, nil
+    end
+    mx = tonumber(mx)
+    my = tonumber(my)
+    if mx == nil or my == nil or mx ~= mx or my ~= my or math.abs(mx) > 32768 or math.abs(my) > 32768 then
+        return nil, nil
+    end
+    return mx, my
 end
 
 ---查询游戏窗口当前是否处于激活状态（纯本地只读；接口缺失时默认 true）

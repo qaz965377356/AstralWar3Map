@@ -740,6 +740,112 @@ spec("ArenaSpawner supports autoClear=false, onWaveEmpty, spawnWave, setAutoClea
     eq(Arena.completeRoom("test_arena"), false, "re-entrant completeRoom is a safe no-op")
 end)
 
+spec("XG Player.shakeCamera creates timers synchronously on all clients to prevent desync", function()
+    local timerCount = 0
+    local cancelledCount = 0
+    local noiseCalls = {}
+    local localPlayer = 0
+    local mockJass = {
+        GetLocalPlayer = function() return localPlayer end,
+        GetPlayerId = function(p) return p end,
+        CameraSetSourceNoise = function(mag, vel)
+            noiseCalls[#noiseCalls + 1] = { lp = localPlayer, mag = mag, vel = vel }
+        end,
+    }
+    local scheduled = {}
+    local mockTimer = {
+        after = function(_, fn)
+            timerCount = timerCount + 1
+            local h = {
+                fn = fn,
+                cancel = function() cancelledCount = cancelledCount + 1 end,
+            }
+            scheduled[#scheduled + 1] = h
+            return h
+        end,
+    }
+    local env = setmetatable({}, { __index = _G })
+    env.require = function(name)
+        if name == "jass.common" then return mockJass end
+        if name == "xg.timer" then return mockTimer end
+        error("unexpected require in xg.player test: " .. tostring(name))
+    end
+    local Player = assert(loadfile(assert(package.searchpath("xg.player", package.path)), "t", env))("xg.player")
+
+    -- 客户端 A (localPlayer=0) 与客户端 B (localPlayer=1) 同时对玩家 0 震屏：两边必须创建相同数量 Timer 句柄，仅客户端 A 调镜头噪声
+    localPlayer = 0
+    Player.shakeCamera(0, 10, 14, 0.25)
+    localPlayer = 1
+    Player.shakeCamera(0, 10, 14, 0.25)
+    eq(timerCount, 2, "both local and remote clients allocate deterministic Timer handle")
+    eq(#noiseCalls, 1, "only matching localPlayer applies CameraSetSourceNoise")
+    eq(noiseCalls[1].lp, 0)
+
+    -- 同一客户端内再次对玩家 0 震屏（先重置计数），只取消玩家 0 的前一次 Timer，不干扰玩家 1 的震屏槽
+    cancelledCount = 0
+    localPlayer = 1
+    Player.shakeCamera(1, 8, 12, 0.25)
+    Player.shakeCamera(0, 12, 16, 0.25)
+    eq(cancelledCount, 1, "re-shaking same player cancels only that player's previous timer")
+    scheduled[#scheduled].fn()
+end)
+
+spec("UiPool.register with visible=true succeeds without nil removeFromStack error", function()
+    local w = createWorld({ 0 })
+    w.B.UI = {
+        isAvailable = function() return true end,
+        getGameUI = function() return 1 end,
+        Anchor = { CENTER = 4 },
+        createBackdrop = function() return 99 end,
+        setAbsPos = noop,
+        setAlpha = noop,
+        setIgnoreTrackEvents = noop,
+        setVisible = noop,
+    }
+    local UiPool = w.load("ui_core.ui_pool")
+    UiPool.register("preopen_test", 123, { layer = 2, visible = true })
+    eq(UiPool.isVisible("preopen_test"), true)
+    eq(UiPool.topModal(), "preopen_test")
+end)
+
+spec("XG.Player.finishGame triggers RemovePlayer(DEFEAT) and EndGame(true) when requested", function()
+    local removed, ended, msgs = {}, {}, {}
+    local env = setmetatable({
+        pcall = pcall,
+        tostring = tostring,
+        type = type,
+        math = math,
+        table = table,
+    }, { __index = _G })
+    env.require = function(name)
+        if name == "jass.common" then
+            return {
+                PLAYER_GAME_RESULT_VICTORY = 0,
+                PLAYER_GAME_RESULT_DEFEAT = 1,
+                DisplayTimedTextToPlayer = function(p, x, y, dur, text)
+                    msgs[#msgs + 1] = { p = p, text = text }
+                end,
+                RemovePlayer = function(p, res)
+                    removed[#removed + 1] = { p = p, res = res }
+                end,
+                EndGame = function(flag)
+                    ended[#ended + 1] = flag
+                end,
+            }
+        end
+        error("unexpected require in finishGame test: " .. tostring(name))
+    end
+    local Player = assert(loadfile(assert(package.searchpath("xg.player", package.path)), "t", env))("xg.player")
+    local ok = Player.finishGame({ id = 0 }, false, "defeat", true)
+    eq(ok, true)
+    eq(#removed, 1)
+    eq(removed[1].res, 1)
+    eq(#ended, 1)
+    eq(ended[1], true)
+    eq(#msgs, 1)
+    eq(msgs[1].text, "defeat")
+end)
+
 print(string.format("\nframework_core_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)

@@ -155,6 +155,11 @@ Content.blessings = {
     { id = "b_h009_q", hero = "H009", title = "【觉醒】万花折射", rarity = 4, flag = "astral_q_prism", attrs = { spellAmp = 22 }, desc = "Q 星芒折射光束翻倍且对主目标触发二次折射，伤害 +30%" },
     { id = "b_h009_w", hero = "H009", title = "【觉醒】星陨引力", rarity = 4, flag = "astral_w_burn", attrs = { spellAmp = 16, cdr = 8 }, desc = "W 星穹引力环范围 +30%，引爆后留下 3 段灼烧星阵持续伤害" },
     { id = "b_h009_r", hero = "H009", title = "【觉醒】永恒极光", rarity = 4, flag = "astral_r_eternal", attrs = { int = 18, spellCrit = 10 }, desc = "R 头部光波扫射持续 +1.0 秒（最高 5.0 秒），每段叠加 6% 易伤" },
+
+    -- H010 深海蓝鲸·大肥鱼专属（DeepSeek 思维链 × 水系流派觉醒）
+    { id = "b_h010_q", hero = "H010", title = "【觉醒】并行推理", rarity = 4, flag = "dafeiyu_q_parallel", attrs = { spellAmp = 20 }, desc = "Q 涌泉激流额外扇形齐射 2 道高压副水箭，Q 伤害 +28%" },
+    { id = "b_h010_w", hero = "H010", title = "【觉醒】长上下文漩涡", rarity = 4, flag = "dafeiyu_w_context", attrs = { spellAmp = 16, cdr = 8 }, desc = "W 思维漩涡范围 +28%，引爆后保留 3 段深海余波持续水系轰击" },
+    { id = "b_h010_r", hero = "H010", title = "【觉醒】满血 R1·鲸吞万象", rarity = 4, flag = "dafeiyu_r_r1", attrs = { int = 18, spellCrit = 10 }, desc = "R 巨鲸吞海终段附加 35% 深渊易伤并返还 25% R 冷却" },
 }
 
 ---4 格基础装备视觉模板（100% 复用 assets/common 16 套厚涂图标与 6 套地面模型）

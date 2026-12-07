@@ -162,8 +162,13 @@ local function makeWorld(activeUsers, opts)
             shakeAll = function(mag, vel, dur)
                 w.shakes[#w.shakes + 1] = { all = true, mag = mag, vel = vel, dur = dur }
             end,
-            finishGame = function(p, isVictory)
-                w.finishedGames[#w.finishedGames + 1] = { pid = p, isVictory = isVictory == true }
+            finishGame = function(p, isVictory, msg, callEndGame)
+                w.finishedGames[#w.finishedGames + 1] = {
+                    pid = p,
+                    isVictory = isVictory == true,
+                    msg = msg,
+                    callEndGame = callEndGame == true,
+                }
                 return true
             end,
         },
@@ -784,6 +789,158 @@ do
     Mode.finishMatch("victory")
     eq(w.B.Effect._created, w.B.Effect._destroyed, "UI+match finish cleans all persistent effects")
     eq(#w.errors, 0, "UI mock smoke suite has zero errors")
+end
+
+-- ============================================================================
+-- 用例 6：UI 防死锁与联机安全回归（大厅恢复 / 三选一重开 / 奇遇掉线解锁 / 选门防双击跳层 / 满血防扣费）
+-- ============================================================================
+do
+    local w = makeWorld({ 0, 1 }, { uiAvailable = true })
+    w.load("modules.main").start()
+    local Mode = w.load("modes.astral_spire")
+    local SpireUI = w.load("ui.spire_ui")
+    local UiPool = w.load("ui_core.ui_pool")
+    local PanelMeta = w.load("ui_core.panel_meta")
+    local PanelDraft = w.load("ui_core.panel_draft")
+    local Draft = w.load("systems.draft_system")
+    local Coop = w.load("modules.spire_coop")
+    local SpireSkills = w.load("modules.spire_skills")
+    local Entity = w.load("core.entity")
+
+    -- 1) 大厅打开「塔魂天赋」再关闭 -> 必须自动恢复大厅，不卡死开局
+    eq(UiPool.isVisible("spire_lobby"), true, "lobby opens initially in hub")
+    UiPool.open("spire_talents")
+    eq(UiPool.isVisible("spire_lobby"), false, "talents modal closes lobby via spire_modals mutex")
+    UiPool.close("spire_talents")
+    eq(UiPool.isVisible("spire_lobby"), true, "closing talents in hub restores spire_lobby automatically")
+
+    -- 2) PanelMeta 纳入 spire_modals 互斥组且快照暴露 record（避免渲染旧图文案）
+    UiPool.open("spire_talents")
+    PanelMeta.open()
+    eq(UiPool.isVisible("spire_talents"), false, "opening PanelMeta closes spire_talents via spire_modals")
+    eq(UiPool.isVisible("meta"), true)
+    local metaSnap = PanelMeta.getSnapshot(0)
+    assert(metaSnap.record ~= nil and metaSnap.record.maxFloor ~= nil, "PanelMeta snapshot includes record.maxFloor")
+    PanelMeta.close()
+    eq(UiPool.isVisible("spire_lobby"), true, "closing PanelMeta in hub also restores spire_lobby")
+
+    -- 3) 进塔后：开着弹窗时按 F 不可后台闪步；误关三选一可通过 Draft.reopen 恢复
+    assert(Mode.beginClimb())
+    SpireUI.onPhaseChanged("room_combat")
+    local h0 = Entity.getHero(0)
+    UiPool.open("spire_skills")
+    local sx0, sy0 = h0.x, h0.y
+    w.keyHandlers[0x46][1]()
+    eq(h0.x, sx0, "VK_F ignored while modal is open (X)")
+    eq(h0.y, sy0, "VK_F ignored while modal is open (Y)")
+    UiPool.close("spire_skills")
+
+    -- 4) 3F -> 4F 商店：验证 floor:index 防双击跳层与满血回血防扣费
+    assert(Mode.enterFloor(3, { kind = "combat", roomId = "act1_courtyard" }))
+    local enemies3 = Mode.getState().roomEnemies
+    for i = 1, #enemies3 do
+        w.killUnit(enemies3[i], h0)
+    end
+    -- 误关三选一后可通过 Draft.reopen 重新打开
+    PanelDraft.close()
+    eq(PanelDraft.isVisible(), false, "PanelDraft closed")
+    eq(Draft.reopen(0), true, "Draft.reopen restores pending draft modal")
+    eq(PanelDraft.isVisible(), true, "PanelDraft visible again after reopen")
+    assert(Draft.pick(0, 1))
+    assert(Draft.pick(1, 1))
+
+    -- 3F 选 1 号门 (shop_camp) 进入 4F 商店；重复发同一包 "3:1" 必须被楼层守卫拦截，不能直接跳过 4F 商店冲进 5F Boss
+    w.sync.spire_portal(0, "3:1")
+    eq(Mode.getState().floor, 4, "3:1 advances to 4F shop")
+    eq(Mode.getState().currentRoomKind, "shop", "4F is shop")
+    w.sync.spire_portal(0, "3:1")
+    eq(Mode.getState().floor, 4, "duplicate 3:1 packet does NOT skip 4F shop into 5F Boss")
+
+    -- 满血购买回血被拒且不扣星尘
+    h0.hp = h0.maxHp
+    local goldBefore = Mode.getState().stardust[0]
+    local okHeal, healErr = Mode.shopPurchase(0, "heal", 1)
+    eq(okHeal, false)
+    eq(healErr, "full_hp")
+    eq(Mode.getState().stardust[0], goldBefore, "full HP heal attempt spends zero stardust")
+
+    -- 5) 虚空奇遇房：P0 选完后 P1 掉线 -> 自动判定奇遇完成并刷出传送门
+    assert(Mode.enterFloor(3, { kind = "event", roomId = "event_sanctum" }))
+    w.sync.spire_event_pick(0, "1")
+    eq(Mode.getState().currentEvent.resolved, false, "event still waits for P1")
+    w.leaves[1](1) -- P1 掉线
+    eq(Mode.getState().currentEvent.resolved, true, "leaving teammate resolves void event")
+    eq(Mode.procedure:current(), "room_reward", "resolved void event transitions to room_reward")
+
+    -- 6) Coop.onPlayerLeft 清理墓碑特效不泄漏
+    Coop.reset({ 0, 1 })
+    local dummyHero = w.B.Unit.create(1, "H001", 0, 0)
+    local dummyMate = w.B.Unit.create(0, "H004", 50, 0)
+    Entity.bindHero(1, dummyHero)
+    Entity.bindHero(0, dummyMate)
+    dummyHero.hp = 0
+    eq(Coop.onHeroDowned(1, dummyHero, {}, { 0, 1 }), "downed")
+    Coop.onPlayerLeft(1)
+    eq(Coop.hasDowned(1), false, "Coop.onPlayerLeft clears downed record")
+
+    Mode.finishMatch("victory")
+    eq(w.B.Effect._created, w.B.Effect._destroyed, "all persistent effects cleaned after coop leave/UI suite")
+    eq(#w.errors, 0, "UI deadlock & sync regression suite has zero errors")
+end
+
+-- ============================================================================
+-- 用例 7：F 键朝鼠标方向闪步 + 战败结算弹窗 (spire_result) + EndGame(true) 幂等回归
+-- ============================================================================
+do
+    local w = makeWorld({ 0 }, { uiAvailable = true })
+    w.load("modules.main").start()
+    local Mode = w.load("modes.astral_spire")
+    local SpireUI = w.load("ui.spire_ui")
+    local UiPool = w.load("ui_core.ui_pool")
+    local SpireSkills = w.load("modules.spire_skills")
+    local Entity = w.load("core.entity")
+    local Match = w.load("core.match_state")
+
+    Mode.configureLobby({ pid = 0, aiEnabled = false, difficulty = 1 })
+    assert(Mode.beginClimb())
+    SpireUI.onPhaseChanged("room_combat")
+    local heroD = Entity.getHero(0)
+    local skD = SpireSkills.getState(heroD)
+    skD.dashCd = 0
+    heroD.facing = 0 -- 面向正东
+    local dx0, dy0 = heroD.x, heroD.y
+    w.B.UI.getMouseTerrainXY = function() return heroD.x, heroD.y + 600 end -- 鼠标指向正北（开阔区域）
+    w.keyHandlers[0x46][1]()
+    assert(heroD.y > dy0 + 250 and math.abs(heroD.x - dx0) < 20, "VK_F dashes north toward mouse terrain coordinates")
+    assert(math.abs((heroD.facing or 0) - 90) < 1.0, "dash updates hero facing toward mouse direction (+90)")
+    -- 回退测试：清空鼠标坐标后直接发送空载荷，按当前面向 (+90°) 继续向北位移
+    w.B.UI.getMouseTerrainXY = nil
+    skD.dashCd = 0
+    local dy1 = heroD.y
+    w.sync.spire_dash(0, "")
+    assert(heroD.y > dy1 + 250, "empty spire_dash payload falls back to current facing")
+
+    local stDef = Mode.getState()
+    stDef.reviveTokens[0] = 0
+    heroD.hp = 100
+    w.killUnit(heroD, nil)
+
+    eq(Match.isOver(), true, "solo hero death triggers Match.finish defeat")
+    eq(Mode.getState().matchOutcome, "defeat", "matchOutcome set to defeat")
+    eq(UiPool.isVisible("spire_result"), true, "spire_result modal opens on defeat")
+
+    w.sync.spire_end_game(0, "1")
+    eq(#w.finishedGames, 0, "early end-game waits for 2.5s archive buffer flush")
+    w.step(2.6)
+    eq(#w.finishedGames, 1, "finishGame fires after 2.5s flush when early end was clicked")
+    eq(w.finishedGames[1].isVictory, false, "finishGame marks defeat (isVictory=false)")
+    eq(w.finishedGames[1].callEndGame, true, "finishGame passes callEndGame=true for score screen exit")
+
+    w.step(5.0)
+    w.sync.spire_end_game(0, "1")
+    eq(#w.finishedGames, 1, "triggerNativeEndGame stays idempotent after 6.0s timer and duplicate clicks")
+    eq(w.B.Effect._created, w.B.Effect._destroyed, "all persistent effects cleaned on defeat settlement")
+    eq(#w.errors, 0, "mouse F-dash & defeat settlement suite has zero errors")
 end
 
 print("PASS  spire_coop_boss_spec: P0 coop rescue/shop/MVP, P1 talents/dash/4p, P2 3-act Boss AI & UI smoke passed!")

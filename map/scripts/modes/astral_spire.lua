@@ -63,6 +63,7 @@ local DEFAULT_SYNERGY_BY_HERO = {
     H007 = "thunder",
     H008 = "thunder",
     H009 = "arcane",
+    H010 = "arcane",
 }
 
 local function pickPreferredSynergy(pid)
@@ -196,6 +197,14 @@ local function resetState(humanPids)
         critCdrLast = {},
         thornsLast = {},
         castCountByUnit = {},
+        matchOutcome = nil,
+        matchShards = 0,
+        matchMvp = "",
+        settlePids = nil,
+        archiveFlushReady = false,
+        pendingEarlyEnd = false,
+        nativeEnded = false,
+        endGameTimer = nil,
     }
     for i = 1, #humanPids do
         local pid = humanPids[i]
@@ -1586,10 +1595,17 @@ function Mode.shopPurchase(pid, kind, index)
     end
     local gold = _state.stardust[pid] or 0
     if kind == "heal" then
+        local h = Entity.getHero(pid)
+        if h and Bridge.Unit.isAlive(h) then
+            local curHp = Bridge.Unit.getHp(h) or 0
+            local maxHp = Bridge.Unit.getMaxHp(h) or 600
+            if curHp >= maxHp - 1 then
+                return false, "full_hp"
+            end
+        end
         local cost = Balance.shop.healFullCost
         if gold < cost then return false, "no_gold" end
         _state.stardust[pid] = gold - cost
-        local h = Entity.getHero(pid)
         if h and Bridge.Unit.isAlive(h) then
             Bridge.Unit.setHp(h, Bridge.Unit.getMaxHp(h) or 600)
         end
@@ -1734,22 +1750,48 @@ function Mode.resolveEvent(pid, index)
     return true, ev.id
 end
 
----检查全队是否团灭（主角与 AI 伙伴全部阵亡时立即判败）
-function Mode.checkPartyDefeat()
+---检查全队是否团灭（主角与 AI 伙伴全部阵亡时立即判败；支持传入当前死亡事件单位避开生命未归零边界）
+function Mode.checkPartyDefeat(deadUnit)
     if not _state or Match.isOver() or _state.floor <= 0 then
         return false
     end
     for i = 1, #_state.humanPids do
         local h = Entity.getHero(_state.humanPids[i])
-        if h and Bridge.Unit.isAlive(h) then
+        if h and h ~= deadUnit and Bridge.Unit.isAlive(h) then
             return false
         end
     end
     local aiUnit = AIPartner.getUnit()
-    if aiUnit and Bridge.Unit.isAlive(aiUnit) then
+    if aiUnit and aiUnit ~= deadUnit and Bridge.Unit.isAlive(aiUnit) then
         return false
     end
     Mode.finishMatch("defeat")
+    return true
+end
+
+---触发 War3 原生胜利/战败结算离场（幂等，仅在 Match.isOver() 后生效；末尾传入 callEndGame=true 确保切入战绩页）
+function Mode.triggerNativeEndGame()
+    if not _state or not Match.isOver() or _state.nativeEnded then
+        return false
+    end
+    _state.nativeEnded = true
+    if _state.endGameTimer and _state.endGameTimer.cancel then
+        pcall(_state.endGameTimer.cancel)
+        _state.endGameTimer = nil
+    end
+    local isVictory = (_state.matchOutcome == "victory") or (_state.victoryCleared == true)
+    local endMsg = isVictory
+        and string.format("【凯旋登顶】最高抵达 %dF，结算 +%d 塔魂（存档已同步）。", _state.maxReachedFloor or 0, _state.matchShards or 0)
+        or string.format("【高塔陨落】最高抵达 %dF，结算 +%d 塔魂（存档已同步）。", _state.maxReachedFloor or 0, _state.matchShards or 0)
+    local pids = _state.settlePids or _state.humanPids or {}
+    if Bridge.Player and type(Bridge.Player.finishGame) == "function" then
+        for i = 1, #pids do
+            local p = Bridge.Player.get(pids[i])
+            if p ~= nil then
+                pcall(Bridge.Player.finishGame, p, isVictory, endMsg, i == #pids)
+            end
+        end
+    end
     return true
 end
 
@@ -1763,6 +1805,7 @@ function Mode.finishMatch(outcome)
     local partyScale = Balance.getPartyScale(#_state.humanPids, AIPartner.getUnit() ~= nil)
     local shards = math.floor((_state.maxReachedFloor * 18 + (effectiveCleared and 180 or 0)) * diff.shardMult * (1 + partyScale.shardBonus))
 
+    local mvp = Coop.computeMvpSummary(_state.humanPids) or ""
     local Archive = require "core.archive"
     local settlePids = {}
     for i = 1, #_state.humanPids do
@@ -1795,9 +1838,19 @@ function Mode.finishMatch(outcome)
     end
     table.sort(settlePids)
 
+    _state.matchOutcome = outcome
+    _state.matchShards = shards
+    _state.matchMvp = mvp
+    _state.settlePids = settlePids
+    _state.archiveFlushReady = false
+    _state.pendingEarlyEnd = false
+
     if _tickTimer and _tickTimer.cancel then
         _tickTimer.cancel()
         _tickTimer = nil
+    end
+    if SpireSkills.clearActiveChannels then
+        SpireSkills.clearActiveChannels()
     end
     EliteAI.clear()
     BossAI.clear()
@@ -1811,24 +1864,25 @@ function Mode.finishMatch(outcome)
 
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
         local tag = (outcome == "victory") and "|cffffd24a【凯旋通关！】|r" or "|cffff5555【高塔陨落】|r"
-        local mvp = Coop.computeMvpSummary(_state.humanPids)
         local mvpLine = (mvp ~= "") and ("\n" .. mvp) or ""
-        Bridge.Player.broadcast(string.format("%s 最高抵达 %dF · 获得塔魂 +%d（存档已同步，2.5 秒后弹出战局结算）%s",
+        Bridge.Player.broadcast(string.format("%s 最高抵达 %dF · 获得塔魂 +%d（存档已同步，6 秒后自动弹出战绩结算，也可点击结算面板立即结束）%s",
             tag, _state.maxReachedFloor or 0, shards, mvpLine), 6.0)
     end
 
     Match.finish(outcome)
+    SpireUI.onPhaseChanged("match_over")
 
-    -- 延迟 2.5 秒再触发原生胜负弹窗（给 KK 平台服务器存档异步发包留足缓冲时间，避免同帧 RemovePlayer 截断写入）
-    if Bridge.Timer and type(Bridge.Timer.after) == "function" and Bridge.Player and type(Bridge.Player.finishGame) == "function" then
-        local isVictory = (outcome == "victory")
+    -- 先保留 2.5s 存档发包缓冲窗口，再于 6.0s 后自动触发原生胜负结算与 EndGame（早退点击须等待 2.5s 缓冲就绪后放行）
+    if Bridge.Timer and type(Bridge.Timer.after) == "function" then
         Bridge.Timer.after(2.5, function()
-            for i = 1, #settlePids do
-                local p = Bridge.Player.get(settlePids[i])
-                if p ~= nil then
-                    Bridge.Player.finishGame(p, isVictory)
-                end
+            if not _state then return end
+            _state.archiveFlushReady = true
+            if _state.pendingEarlyEnd then
+                Mode.triggerNativeEndGame()
             end
+        end)
+        _state.endGameTimer = Bridge.Timer.after(6.0, function()
+            Mode.triggerNativeEndGame()
         end)
     end
 end
@@ -2230,7 +2284,7 @@ function Mode.start()
                 return
             end
         end
-        Mode.checkPartyDefeat()
+        Mode.checkPartyDefeat(victim)
     end)
 
     -- 玩家断线/离开监听：移除离场玩家并清理其待选 Draft（防多人卡死传送门），必要时顺位交接队长
@@ -2252,6 +2306,7 @@ function Mode.start()
             end
             table.remove(_state.humanPids, foundIdx)
             Draft.clear(leftPid)
+            Coop.onPlayerLeft(leftPid)
             local leftHero = Entity.getHero(leftPid)
             if leftHero ~= nil then
                 SpireSkills.unregisterUnit(leftHero)
@@ -2271,6 +2326,28 @@ function Mode.start()
                 end
             end
             Mode.checkPartyDefeat()
+            if Match.isOver() then
+                return
+            end
+            local curPhase = Mode.procedure and Mode.procedure:current() or nil
+            if curPhase == "room_event" and _state.currentEvent and not _state.currentEvent.resolved then
+                local resolvedByPid = _state.currentEvent.resolvedByPid or {}
+                local allEvDone = true
+                for i = 1, #_state.humanPids do
+                    if not resolvedByPid[_state.humanPids[i]] then
+                        allEvDone = false
+                        break
+                    end
+                end
+                if allEvDone then
+                    _state.currentEvent.resolved = true
+                    SpireWorld.spawnPortals(_state.currentRoomId, _state.nextPortals)
+                    Mode.procedure:transition("room_reward", { floor = _state.floor, portals = _state.nextPortals })
+                    SpireUI.onPhaseChanged("room_reward")
+                end
+            elseif (curPhase == "room_reward" or curPhase == "post_victory") and #getPendingDraftPids() == 0 then
+                EventBus.emit("ON_ALL_DRAFTS_READY", { phase = curPhase, leaderPid = _state.leaderPid })
+            end
             SpireUI.refresh()
         end)
     end
@@ -2305,7 +2382,18 @@ function Mode.start()
         local pid = Bridge.Player.idOf(player)
         local hero = Entity.getHero(pid)
         if not hero then return end
-        local ok, reason = SpireSkills.castDash(hero)
+        local tx, ty = nil, nil
+        if type(raw) == "string" and raw ~= "" then
+            local sx, sy = raw:match("^%s*([%-]?%d+%.?%d*)%s*,%s*([%-]?%d+%.?%d*)%s*$")
+            if sx ~= nil and sy ~= nil then
+                local nx, ny = tonumber(sx), tonumber(sy)
+                if nx ~= nil and ny ~= nil and nx == nx and ny == ny
+                    and math.abs(nx) <= 32768 and math.abs(ny) <= 32768 then
+                    tx, ty = nx, ny
+                end
+            end
+        end
+        local ok, reason = SpireSkills.castDash(hero, tx, ty)
         if not ok and reason == "cooldown" and Bridge.Player.msg then
             local st = SpireSkills.getState(hero)
             Bridge.Player.msg(player, string.format("|cffffaa44[闪步 F] 冷却中（剩余 %.1f 秒）|r", st and st.dashCd or 0), 1.4)
@@ -2329,14 +2417,41 @@ function Mode.start()
     end)
     UiSync.register("spire_start", function(player)
         local pid = Bridge.Player.idOf(player)
-        if pid == _state.leaderPid and _state.floor == 0 then
-            Mode.beginClimb()
+        if _state.floor ~= 0 then
+            return
         end
+        if pid ~= _state.leaderPid then
+            if Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player, "|cffffaa44[大厅]|r 仅房主（玩家" .. tostring((_state.leaderPid or 0) + 1) .. "）可开启爬塔！", 2.5)
+            end
+            return
+        end
+        Mode.beginClimb()
     end)
     UiSync.register("spire_portal", function(player, raw)
         local pid = Bridge.Player.idOf(player)
-        local idx = tonumber(raw)
-        if pid == _state.leaderPid and idx then
+        local reqFloor, idx = nil, nil
+        if type(raw) == "string" then
+            local fStr, iStr = raw:match("^(%d+):(%d+)$")
+            if fStr and iStr then
+                reqFloor = tonumber(fStr)
+                idx = tonumber(iStr)
+            else
+                idx = tonumber(raw)
+            end
+        else
+            idx = tonumber(raw)
+        end
+        if reqFloor ~= nil and reqFloor ~= _state.floor then
+            return
+        end
+        if pid ~= _state.leaderPid then
+            if Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player, "|cffffaa44[选门]|r 仅队长（玩家" .. tostring((_state.leaderPid or 0) + 1) .. "）可选择下一层传送门！", 2.5)
+            end
+            return
+        end
+        if idx then
             local ok, reason, extra = Mode.choosePortal(idx)
             if not ok and reason == "draft_pending" and Bridge.Player and Bridge.Player.msg then
                 Bridge.Player.msg(player,
@@ -2380,7 +2495,16 @@ function Mode.start()
         if type(raw) ~= "string" then return end
         local kind, idxStr = raw:match("^([%w_]+):?(%d*)$")
         if kind then
-            Mode.shopPurchase(pid, kind, tonumber(idxStr) or 1)
+            local ok, res = Mode.shopPurchase(pid, kind, tonumber(idxStr) or 1)
+            if not ok and Bridge.Player and Bridge.Player.msg then
+                if res == "full_hp" then
+                    Bridge.Player.msg(player, "|cff4ade80[黑市]|r 生命值已满，无需治疗！", 2.2)
+                elseif res == "no_gold" then
+                    Bridge.Player.msg(player, "|cffff6666[黑市]|r 星尘不足！", 2.2)
+                elseif res == "max_tokens" then
+                    Bridge.Player.msg(player, "|cffffd24a[黑市]|r 复活币已达上限（最多 2 枚）！", 2.2)
+                end
+            end
             SpireWorld.syncGoldDisplay(pid, _state.stardust[pid] or 0)
             SpireUI.refresh()
         end
@@ -2400,6 +2524,7 @@ function Mode.start()
                     if Bridge.Player and Bridge.Player.msg then
                         Bridge.Player.msg(player, "|cff4ade80[虚空秘室]|r 你已完成抉择，等待其他队友做出选择后开启传送门。", 3.5)
                     end
+                    EventBus.emit("ON_SPIRE_EVENT_PICKED", { pid = pid, resolved = false })
                     SpireUI.refresh()
                 end
             end
@@ -2407,7 +2532,13 @@ function Mode.start()
     end)
     UiSync.register("spire_post_victory", function(player, raw)
         local pid = Bridge.Player.idOf(player)
-        if pid == _state.leaderPid and type(raw) == "string" then
+        if pid ~= _state.leaderPid then
+            if Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player, "|cffffaa44[结算]|r 仅队长（玩家" .. tostring((_state.leaderPid or 0) + 1) .. "）可选择凯旋或无尽！", 2.5)
+            end
+            return
+        end
+        if type(raw) == "string" then
             local ok, reason, extra = Mode.resolvePostVictory(raw)
             if not ok and reason == "draft_pending" and Bridge.Player and Bridge.Player.msg then
                 Bridge.Player.msg(player,
@@ -2416,8 +2547,24 @@ function Mode.start()
             end
         end
     end)
-
-    -- 聊天指令兜底（Event.onChat(prefix, exact, fn)，支持 -start / -up / -portal / -ai / -vol）
+    UiSync.register("spire_end_game", function(player, raw)
+        if not _state or not Match.isOver() then return end
+        local pid = Bridge.Player.idOf(player)
+        if #_state.humanPids > 1 and pid ~= _state.leaderPid then
+            if Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player, "|cffffaa44[结算]|r 等待房主立即结束，或 6 秒后自动弹出战绩结算。", 2.5)
+            end
+            return
+        end
+        if _state.archiveFlushReady then
+            Mode.triggerNativeEndGame()
+        else
+            _state.pendingEarlyEnd = true
+            if Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player, "|cff5ce1e6[结算]|r 存档同步中，缓冲完成后将立即结束对局...", 2.0)
+            end
+        end
+    end)
     if Bridge.Event and type(Bridge.Event.onChat) == "function" then
         Bridge.Event.onChat("-", false, function(player, text)
             if Match.isOver() or type(text) ~= "string" then return end
@@ -2497,6 +2644,7 @@ function Mode.start()
         local inCombat = _state and Mode.procedure and Mode.procedure:current() == "room_combat"
         if inCombat then
             Coop.tickRescue(dt, _state.humanPids)
+            if Mode.checkPartyDefeat() then return end
             if _state.currentRoomKind == "boss" or _state.currentRoomKind == "miniboss" then
                 BossAI.tick(dt, _state)
             elseif _state.currentRoomKind == "survival" and not _state.survivalCompleted then

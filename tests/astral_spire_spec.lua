@@ -49,8 +49,13 @@ local function makeWorld(activeUsers)
             setAlliance = noop,
             msg = noop,
             broadcast = noop,
-            finishGame = function(p, isVictory)
-                w.finishedGames[#w.finishedGames + 1] = { pid = p, isVictory = isVictory == true }
+            finishGame = function(p, isVictory, msg, callEndGame)
+                w.finishedGames[#w.finishedGames + 1] = {
+                    pid = p,
+                    isVictory = isVictory == true,
+                    msg = msg,
+                    callEndGame = callEndGame == true,
+                }
                 return true
             end,
         },
@@ -74,6 +79,10 @@ local function makeWorld(activeUsers)
             isEnemy = function(u, p) return u ~= nil and u.owner ~= p end,
             getXY = function(u) return u.x or 0, u.y or 0 end,
             setXY = function(u, x, y) u.x = x; u.y = y end,
+            setXYKeepOrder = function(u, x, y)
+                u.x = x; u.y = y
+                u.keptOrderMoves = (u.keptOrderMoves or 0) + 1
+            end,
             getHp = function(u) return u.hp end,
             getMaxHp = function(u) return u.maxHp end,
             setHp = function(u, hp) u.hp = hp end,
@@ -1467,4 +1476,85 @@ do
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  astral_spire full gameplay & edge-case spec (12 suites)")
+-- ============================================================================
+-- 用例 13：H010 深海蓝鲸·大肥鱼回归（7英雄名单 / 觉醒祝福 / 思维链Token / QWER机制 / 零泄漏）
+-- ============================================================================
+do
+    local w = makeWorld({ 0 })
+    w.load("modules.main").start()
+    local Mode = w.load("modes.astral_spire")
+    local Entity = w.load("core.entity")
+    local SpireSkills = w.load("modules.spire_skills")
+    local Balance = w.load("config.spire_balance_cfg")
+    local Content = w.load("config.spire_content_cfg")
+
+    -- 1) 7 英雄序列与 3 枚 H010 专属觉醒祝福齐全
+    eq(#Balance.heroOrder, 7, "Balance.heroOrder contains all 7 heroes")
+    local hasH010 = false
+    for i = 1, #Balance.heroOrder do
+        if Balance.heroOrder[i] == "H010" then hasH010 = true end
+    end
+    assert(hasH010, "H010 is present in Balance.heroOrder")
+    local h10Bless = 0
+    for i = 1, #Content.blessings do
+        if Content.blessings[i].hero == "H010" then h10Bless = h10Bless + 1 end
+    end
+    eq(h10Bless, 3, "H010 has 3 exclusive awakening blessings in Content.blessings")
+
+    -- 2) 选大肥鱼开局 + 升至 10 级解锁全技能 + 被动 Token 叠层与 R1 回响验证
+    Mode.configureLobby({ pid = 0, heroId = "H010", aiEnabled = false, difficulty = 1 })
+    assert(Mode.beginClimb())
+    local hero = Entity.getHero(0)
+    assert(hero ~= nil and hero.id == "H010", "beginClimb spawns H010 DeepSeek Whale hero")
+    SpireSkills.syncLevelTo(hero, 10)
+    SpireSkills.grantSkillPoints(hero, 12)
+    SpireSkills.upgradeSkill(hero, "w")
+    SpireSkills.upgradeSkill(hero, "e")
+    SpireSkills.upgradeSkill(hero, "r")
+
+    local st = SpireSkills.getState(hero)
+    local hx, hy = hero.x, hero.y
+    local mob1 = w.B.Unit.create(12, "m1", hx + 320, hy)
+    local mob2 = w.B.Unit.create(12, "m2", hx + 260, hy + 40)
+    local mobOut = w.B.Unit.create(12, "m3", hx - 900, hy)
+    mob1.hp, mob1.maxHp = 20000, 20000
+    mob2.hp, mob2.maxHp = 20000, 20000
+    mobOut.hp, mobOut.maxHp = 20000, 20000
+    local pool = { mob1, mob2, mobOut }
+
+    -- Q《涌泉激流》命中直线敌人，叠加 1 层 Token
+    local okQ, resQ = SpireSkills.cast(hero, "q", { tx = mob1.x, ty = mob1.y, enemies = pool })
+    assert(okQ and resQ.targetsHit == 2 and mob1.hp < 20000 and mob2.hp < 20000 and mobOut.hp == 20000, "H010 Q hits line targets and spares behind-enemy")
+    eq(st.dafeiyuTokens, 1, "H010 Q adds 1 Inspiration Token")
+
+    -- E《鲸尾潜跃》使用 setXYKeepOrder 瞬步且叠加 Token
+    local keepBefore = hero.keptOrderMoves or 0
+    local okE = SpireSkills.cast(hero, "e", { tx = hx + 220, ty = hy, enemies = pool })
+    assert(okE and (hero.keptOrderMoves or 0) == keepBefore + 1, "H010 E blinks via setXYKeepOrder")
+    eq(st.dafeiyuTokens, 2, "H010 E adds 2nd Inspiration Token")
+
+    -- W《思维漩涡》聚怪并叠第 3 层
+    local okW = SpireSkills.cast(hero, "w", { tx = mob1.x, ty = mob1.y, enemies = pool })
+    assert(okW, "H010 W casts cleanly")
+    eq(st.dafeiyuTokens, 3, "H010 W adds 3rd Inspiration Token")
+
+    -- 再施放 1 次 W 满 4 层 -> 下次 Q 消耗 4 层触发 R1 思维链回响与回蓝
+    st.cooldowns.w = 0; st.cooldowns.q = 0; st.mana = 200
+    assert(SpireSkills.cast(hero, "w", { tx = mob1.x, ty = mob1.y, enemies = pool }))
+    eq(st.dafeiyuTokens, 4, "H010 reaches 4 Inspiration Tokens cap")
+    assert(SpireSkills.cast(hero, "q", { tx = mob1.x, ty = mob1.y, enemies = pool }))
+    eq(st.dafeiyuTokens, 0, "4th-stack Q consumes all Tokens for R1 Chain-of-Thought echo")
+
+    -- R《巨鲸吞海·深度共振》浮空引导多波命中，clearActiveChannels 零泄漏清理
+    local activeBefore = w.B.Effect._active
+    local okR, resR = SpireSkills.cast(hero, "r", { tx = mob1.x, ty = mob1.y, enemies = pool })
+    assert(okR and resR.dealt > 0 and SpireSkills.isBeaming(hero), "H010 R enters active multi-wave channel")
+    SpireSkills.clearActiveChannels()
+    assert(not SpireSkills.isBeaming(hero) and w.B.Effect._active == activeBefore, "clearActiveChannels cleans H010 ult cleanly")
+
+    Mode.finishMatch("defeat")
+    eq(w.B.Effect._created, w.B.Effect._destroyed, "zero effect leaks across H010 suite")
+    eq(#w.errors, 0, w.errors[1])
+end
+
+print("PASS  astral_spire full gameplay & edge-case spec (13 suites)")

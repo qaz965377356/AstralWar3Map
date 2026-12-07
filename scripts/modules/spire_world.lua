@@ -565,6 +565,11 @@ function SpireWorld.init(opts)
             element = evt.element,
             giantSword = evt.giantSword,
             dragonForm = evt.dragonForm,
+            parallelQ = evt.parallelQ,
+            actualRadius = evt.actualRadius,
+            actualReach = evt.actualReach,
+            actualHalfW = evt.actualHalfW,
+            castYaw = evt.castYaw,
         })
         if evt.isAI and evt.skillName then
             local cx, cy = ex, ey
