@@ -670,6 +670,76 @@ spec("XG Effect 3D matrix order (Reset->Scale->RotateY->RotateZ) and terrain Z a
     end
 end)
 
+spec("DamagePipeline scales floating text size with damage and highlights crits/reactions", function()
+    local w = createWorld({ 0 })
+    local floats = {}
+    w.B.Effect.floatText = function(txt, x, y, opt)
+        floats[#floats + 1] = { txt = txt, x = x, y = y, opt = opt }
+    end
+    local Damage = w.load("core.damage_pipeline")
+    local sLow = Damage.computeFloatStyle(40, {})
+    local sMid = Damage.computeFloatStyle(400, {})
+    local sHigh = Damage.computeFloatStyle(2500, {})
+    local sCrit = Damage.computeFloatStyle(2500, { physCrit = true })
+    local sSpellCrit = Damage.computeFloatStyle(6500, { spellCritMult = 1.8, mult = 2.0 })
+    local sMega = Damage.computeFloatStyle(999999, { physCrit = true })
+    local sSec = Damage.computeFloatStyle(40, { isSecondary = true })
+
+    assert(sLow.size < sMid.size and sMid.size < sHigh.size, "higher damage produces strictly larger float font")
+    assert(sCrit.size > sHigh.size, "physical crit produces larger font than equal normal damage")
+    eq(sCrit.r, 255); eq(sCrit.priority, true)
+    assert(sCrit.text:sub(-1) == "!", "crit damage text ends with exclamation")
+    assert(sSpellCrit.size > sCrit.size or sSpellCrit.text:sub(-2) == "!!", "mega spell crit scales further")
+    eq(sSpellCrit.b, 255); eq(sSpellCrit.priority, true)
+    assert(sMega.size <= 0.036 + 1e-6, "crit font size clamped to safe War3 ceiling")
+    assert(sSec.size >= 0.0185 and sSec.size <= sLow.size, "secondary tick respects minSize floor")
+
+    -- 集成验证 Damage.fire 调用动态飘字
+    local hero = w.B.Unit.create(0, "H001", 0, 0)
+    local mob = w.B.Unit.create(12, "m1", 100, 0)
+    mob.hp = 50000; mob.maxHp = 50000
+    Damage.fire({ source = hero, target = mob, amount = 60, type = "magic" })
+    Damage.fire({ source = hero, target = mob, amount = 6000, type = "magic", spellCritMult = 1.75 })
+    assert(#floats >= 2, "Damage.fire emitted floating damage texts")
+    assert(floats[#floats].opt.size > floats[1].opt.size, "high-dmg spell crit floatText is larger than low normal hit")
+    eq(floats[#floats].opt.priority, true, "high-dmg crit marks priority=true")
+end)
+
+spec("ArenaSpawner supports autoClear=false, onWaveEmpty, spawnWave, setAutoClear, and single-fire completeRoom", function()
+    local w = createWorld({ 0 })
+    local Arena = w.load("systems.arena_spawner")
+    local clearedCount = 0
+    local waveEmptyCount = 0
+
+    local u1 = Arena.startRoom({
+        scope = "test_arena",
+        owner = 12,
+        waves = { { unitType = "ugho", count = 2, x = 0, y = 0 } },
+        autoClear = false,
+        onWaveEmpty = function() waveEmptyCount = waveEmptyCount + 1 end,
+        onClear = function() clearedCount = clearedCount + 1 end,
+    })
+    eq(#u1, 2)
+    eq(Arena.aliveCount("test_arena"), 2)
+
+    -- 击杀第 1 波：因为 autoClear=false，不得触发 onClear，但应触发 onWaveEmpty
+    w.B.Unit.kill(u1[1])
+    w.B.Unit.kill(u1[2])
+    eq(Arena.aliveCount("test_arena"), 0)
+    eq(clearedCount, 0, "autoClear=false prevents premature room clear")
+    eq(waveEmptyCount, 1, "onWaveEmpty fires when wave becomes empty")
+
+    -- 追加第 2 波并通过 completeRoom 提前结房（清除残敌且仅触发 1 次 onClear）
+    local u2 = Arena.spawnWave("test_arena", { { unitType = "uske", count = 3, x = 50, y = 50 } })
+    eq(#u2, 3)
+    eq(Arena.aliveCount("test_arena"), 3)
+    eq(Arena.completeRoom("test_arena", { removeRemaining = true, triggerOnClear = true }), true)
+    eq(Arena.aliveCount("test_arena"), 0)
+    eq(w.B.Unit.isAlive(u2[1]), false, "completeRoom removes surviving enemies")
+    eq(clearedCount, 1, "completeRoom triggers onClear once")
+    eq(Arena.completeRoom("test_arena"), false, "re-entrant completeRoom is a safe no-op")
+end)
+
 print(string.format("\nframework_core_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)
