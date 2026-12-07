@@ -56,13 +56,19 @@ function Log.errorHandle(msg)
     local tb = debug.traceback(text, 2)
     Log.error("[LUA ERROR]", tb)
     pcall(function()
-        jass.DisplayTimedTextToPlayer(jass.Player(0), 0, 0, 15, "|cffff3333[LUA ERROR] " .. text .. "|r")
+        local lp = type(jass.GetLocalPlayer) == "function" and jass.GetLocalPlayer() or nil
+        if lp == nil or lp == 0 then
+            lp = jass.Player(0)
+        end
+        if lp ~= nil and lp ~= 0 then
+            jass.DisplayTimedTextToPlayer(lp, 0, 0, 15, "|cffff3333[LUA ERROR] " .. text .. "|r")
+        end
     end)
     return tb
 end
 
 ---初始化控制台、文件日志与全局错误处理器
----@param debugMode boolean|nil 是否开启控制台窗口（默认 true）
+---@param debugMode boolean|nil 是否开启控制台窗口（默认 false）
 function Log.init(debugMode)
     if _initialized then
         return
@@ -71,9 +77,7 @@ function Log.init(debugMode)
 
     pcall(function()
         if console then
-            if debugMode ~= false then
-                console.enable = true
-            end
+            console.enable = (debugMode == true)
             if console.write then
                 print = console.write
             end

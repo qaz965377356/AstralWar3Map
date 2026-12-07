@@ -13,8 +13,8 @@ runtime.catch_crash = true
 local Util = require "xg.util"
 local Log = require "xg.log"
 
--- 立即初始化日志与全局错误处理器
-Log.init(true)
+-- 立即初始化日志与全局错误处理器（线上默认关闭黑色控制台窗口，保留文件日志与异常捕获）
+Log.init(false)
 
 local Timer = require "xg.timer"
 local Event = require "xg.event"
