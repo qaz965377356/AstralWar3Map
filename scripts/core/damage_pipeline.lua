@@ -28,6 +28,20 @@ local _elementHandler = nil
 ---@type fun(hero:unit, fx:number|nil, fy:number|nil):number|nil 可选外部法术暴击判定器
 local _spellCritRoller = nil
 local _baseCritDamage = 150
+local LN10 = 2.302585092994046
+local _floatCfg = {
+    minSize = 0.0185,
+    baseSize = 0.020,
+    maxNormalSize = 0.030,
+    critBonus = 0.0048,
+    reactionBonus = 0.0015,
+    secondaryPenalty = 0.0012,
+    maxCritSize = 0.036,
+    logLow = 1.7,       -- ~50 伤害起算基础字号
+    logSpan = 2.7,      -- ~25,000 伤害达普通字号上限
+    highDmgColorAt = 1500,
+    megaCritAt = 5000,
+}
 local _skillScaling = {
     enabled = false,
     apBaseline = 120,
@@ -51,8 +65,8 @@ local _getHeroPid = nil
 ---@type fun(hero:unit):number 攻击力估算
 local _getAttackPower = nil
 
----配置伤害管线通用参数（如基础暴击伤害百分比、后期技能成长乘区）
----@param opts { baseCritDamage:number|nil, skillScaling:table|nil }
+---配置伤害管线通用参数（如基础暴击伤害百分比、后期技能成长乘区、飘字缩放参数）
+---@param opts { baseCritDamage:number|nil, skillScaling:table|nil, floatText:table|nil }
 function Damage.configure(opts)
     if type(opts) ~= "table" then
         return
@@ -63,6 +77,13 @@ function Damage.configure(opts)
     if type(opts.skillScaling) == "table" then
         for k, v in pairs(opts.skillScaling) do
             _skillScaling[k] = v
+        end
+    end
+    if type(opts.floatText) == "table" then
+        for k, v in pairs(opts.floatText) do
+            if type(v) == "number" and _floatCfg[k] ~= nil then
+                _floatCfg[k] = v
+            end
         end
     end
 end
@@ -167,9 +188,102 @@ function Damage.rollSpellCrit(hero, fx, fy)
         if x == nil then
             x, y = Bridge.Unit.getXY(hero)
         end
-        Bridge.Effect.floatText("法术暴击!", x, y, { r = 80, g = 170, b = 255, size = 0.036, lifespan = 2.0 })
+        Bridge.Effect.floatText("法术暴击!", x, y, { r = 80, g = 170, b = 255, size = 0.028, z = 58, lifespan = 1.2, priority = true })
     end
     return mult
+end
+
+---计算动态伤害飘字样式：伤害越高（对数缩放）字号越大，暴击与元素反应额外放大并高亮
+---@param amount number 伤害数值
+---@param opts { physCrit:boolean|nil, spellCritMult:number|nil, isCrit:boolean|nil, critKind:string|nil, mult:number|nil, isSecondary:boolean|nil }|nil
+---@return table style
+function Damage.computeFloatStyle(amount, opts)
+    opts = opts or {}
+    local amt = math.max(1, tonumber(amount) or 0)
+    local isPhysCrit = (opts.physCrit == true) or (opts.isCrit == true and opts.critKind == "physical")
+    local isSpellCrit = (opts.spellCritMult ~= nil and opts.spellCritMult > 1) or (opts.isCrit == true and opts.critKind ~= "physical")
+    local isCrit = isPhysCrit or isSpellCrit
+
+    local log10Val = math.log(amt) / LN10
+    local span = math.max(0.1, _floatCfg.logSpan or 2.7)
+    local t = (log10Val - (_floatCfg.logLow or 1.7)) / span
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
+
+    local size = _floatCfg.baseSize + t * (_floatCfg.maxNormalSize - _floatCfg.baseSize)
+    if opts.isSecondary == true and not isCrit then
+        size = math.max(_floatCfg.minSize, size - (_floatCfg.secondaryPenalty or 0.0012))
+    end
+    if (opts.mult or 1) > 1.1 then
+        size = size + (_floatCfg.reactionBonus or 0.0015)
+    end
+    if isCrit then
+        size = math.min(_floatCfg.maxCritSize, size + (_floatCfg.critBonus or 0.0048))
+    else
+        size = math.min(_floatCfg.maxNormalSize, size)
+    end
+
+    local text = tostring(math.floor(amt))
+    local r, g, b = 255, 255, 255
+    if isPhysCrit then
+        r, g, b = 255, 72, 64
+        text = text .. (amt >= (_floatCfg.megaCritAt or 5000) and "!!" or "!")
+    elseif isSpellCrit then
+        r, g, b = 85, 185, 255
+        text = text .. (amt >= (_floatCfg.megaCritAt or 5000) and "!!" or "!")
+    elseif amt >= (_floatCfg.highDmgColorAt or 1500) then
+        r, g, b = 255, 236, 150
+    end
+
+    local highDmg = amt >= (_floatCfg.highDmgColorAt or 1500)
+    local lifespan = isCrit and 1.80 or (highDmg and 1.65 or 1.45)
+    local fadepoint = lifespan * 0.52
+    local z = isCrit and 42 or (highDmg and 34 or 26)
+    local speed = isCrit and 0.036 or 0.032
+
+    return {
+        text = text,
+        r = r,
+        g = g,
+        b = b,
+        size = size,
+        lifespan = lifespan,
+        fadepoint = fadepoint,
+        z = z,
+        speed = speed,
+        isCrit = isCrit,
+        priority = isCrit or highDmg,
+    }
+end
+
+---在目标单位头顶展示动态字号伤害数字（技能与普攻共用）
+---@param target unit
+---@param amount number
+---@param opts table|nil
+---@return table|nil style
+function Damage.showFloatText(target, amount, opts)
+    if target == nil or target == 0 or (tonumber(amount) or 0) < 1 then
+        return nil
+    end
+    if Bridge.Effect == nil or type(Bridge.Effect.floatText) ~= "function" then
+        return nil
+    end
+    local style = Damage.computeFloatStyle(amount, opts)
+    local tx, ty = Bridge.Unit.getXY(target)
+    _driftStep = (_driftStep % 11) + 1
+    local drift = math.rad(35 + _driftStep * 10) -- 确定性扇形错开，不消耗联机随机数
+    Bridge.Effect.floatText(style.text, tx or 0, ty or 0, {
+        r = style.r,
+        g = style.g,
+        b = style.b,
+        size = style.size,
+        z = style.z,
+        lifespan = style.lifespan,
+        fadepoint = style.fadepoint,
+        vx = math.cos(drift) * style.speed,
+        vy = math.sin(drift) * style.speed,
+        priority = style.priority,
+    })
+    return style
 end
 
 ---吸血结算（按实际伤害比例回复）
@@ -371,22 +485,13 @@ function Damage.fire(opts)
         return 0
     end
 
-    -- 6) 伤害数字：白=普通 蓝=法术暴击 红=物理暴击；上半圆随机方向漂浮，1.5s 渐隐
-    if not ctx.silent and settled >= 1 and Bridge.Effect ~= nil and type(Bridge.Effect.floatText) == "function" then
-        local tx, ty = Bridge.Unit.getXY(target)
-        local nr, ng, nb = 255, 255, 255
-        if ctx.physCrit then
-            nr, ng, nb = 255, 70, 70
-        elseif ctx.spellCritMult ~= nil and ctx.spellCritMult > 1 then
-            nr, ng, nb = 90, 170, 255
-        end
-        _driftStep = (_driftStep % 11) + 1
-        local drift = math.rad(35 + _driftStep * 10) -- 确定性扇形错开，不消耗联机随机数
-        local speed = 0.032
-        Bridge.Effect.floatText(tostring(math.floor(settled)), tx, ty, {
-            r = nr, g = ng, b = nb, size = 0.020,
-            lifespan = 1.5, fadepoint = 0.75,
-            vx = math.cos(drift) * speed, vy = math.sin(drift) * speed,
+    -- 6) 伤害数字：字号随伤害对数放大，暴击/元素反应进一步放大；白=普通 暖金=高伤 蓝=法暴 红=物暴
+    if not ctx.silent and settled >= 1 then
+        Damage.showFloatText(target, settled, {
+            physCrit = ctx.physCrit,
+            spellCritMult = ctx.spellCritMult,
+            mult = ctx.mult,
+            isSecondary = ctx.isSecondary,
         })
     end
 

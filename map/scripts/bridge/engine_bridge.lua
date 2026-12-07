@@ -1763,6 +1763,7 @@ local MAX_ACTIVE_EFFECTS = 64    -- 非核心特效并发活跃硬上限
 local MAX_CORE_ACTIVE = 96       -- 含核心特效在内的绝对并发安全上限
 local FLOAT_TEXT_WINDOW = 1.50   -- 漂浮字统计窗口（秒）
 local FLOAT_TEXT_CAP = 36        -- 1.5s 窗口内漂浮字上限（为传送门常驻铭牌永久预留 64 槽，绝不击穿 War3 100 上限）
+local FLOAT_TEXT_PRIORITY_CAP = 44 -- 暴击/高伤飘字额外预留 8 槽，仍为常驻铭牌留足 56 槽（远低于 War3 100 上限）
 
 local _fxBurstStamps = {}
 local _fxCellLast = {}
@@ -1952,7 +1953,8 @@ function Bridge.Effect.floatText(text, x, y, opts)
         end
     end
     _floatTextStamps = keep
-    if #_floatTextStamps >= FLOAT_TEXT_CAP then
+    local cap = (type(opts) == "table" and opts.priority == true) and FLOAT_TEXT_PRIORITY_CAP or FLOAT_TEXT_CAP
+    if #_floatTextStamps >= cap then
         return nil
     end
     _floatTextStamps[#_floatTextStamps + 1] = now

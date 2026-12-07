@@ -1026,7 +1026,7 @@ function SpireSkills.cast(unit, slot, opts)
                 key = "ranger_windstep",
                 duration = dur,
                 onAttach = function()
-                    AttrManager.setSource(st.attrKey, "spire_skill_buff", { spd = spdB, aspd = aspdB, crit = critB })
+                    AttrManager.setSource(st.attrKey, "spire_skill_buff", { spd = spdB, aspd = aspdB, crit = critB, spellCrit = critB })
                     SpireSkills.syncHeroBaseStats(unit)
                 end,
                 onDetach = function()
