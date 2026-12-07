@@ -200,6 +200,16 @@ function BossAI.getBossVulnerabilityMult()
     return 1.0
 end
 
+--- 判断目标单位是否处于 15F 末日陨星庇护结界内
+function BossAI.isUnitInSanctuary(unit)
+    if not _ctx or not _ctx.sanctuary or not unit or not Bridge.Unit.isAlive(unit) then
+        return false
+    end
+    local ux, uy = Bridge.Unit.getXY(unit)
+    local sc = _ctx.sanctuary
+    return dist(ux, uy, sc.x, sc.y) <= (sc.radius or 230)
+end
+
 -- ============================================================================
 -- Act 1 (5F 骸骨领主): 多点名地刺 + 狂袭冲锋(2.2s 失衡易伤)
 -- ============================================================================
@@ -484,6 +494,7 @@ function BossAI.triggerDoomMeteor()
             local ux, uy = Bridge.Unit.getXY(u)
             if dist(ux, uy, safeX, safeY) <= safeRad then
                 local pid = Entity.getHeroPid(u)
+                SpireSkills.addShield(u, math.floor((Bridge.Unit.getMaxHp(u) or 600) * 0.12), 2.0)
                 if pid ~= nil then
                     BuffManager.apply(u, {
                         key = "boss_sanctuary_counter",
