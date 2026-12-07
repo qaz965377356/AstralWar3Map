@@ -153,8 +153,18 @@ function SpireUI.getSnapshot(pid)
     end
 
     local readyCount, readyTotal = Coop.getReadyCount(st.humanPids)
+    local pendingDraftCount = 0
+    local hPids = st.humanPids or { p }
+    if type(Draft.getPending) == "function" then
+        for i = 1, #hPids do
+            if Draft.getPending(hPids[i]) ~= nil then
+                pendingDraftCount = pendingDraftCount + 1
+            end
+        end
+    end
     return {
         pid = p,
+        leaderPid = st.leaderPid,
         phase = _modeRef.procedure and _modeRef.procedure:current() or "hub",
         floor = st.floor,
         roomLabel = room and room.label or st.currentRoomId,
@@ -190,8 +200,9 @@ function SpireUI.getSnapshot(pid)
         readyTotal = readyTotal,
         isReady = Coop.isReady(p),
         leaderboard = Coop.getLeaderboard(st.humanPids),
-        streak = Coop.getStreak(),
         draftWait = Coop.getDraftWaitSummary(st.humanPids, Draft),
+        pendingDraftCount = pendingDraftCount,
+        allDraftsDone = (pendingDraftCount == 0),
         downedList = Coop.getDownedList(st.humanPids),
         metaRecord = Meta.getRecord(p),
     }
@@ -227,7 +238,7 @@ local function buildHud()
 
     local btnDash = UiKit.CreateButton({
         name = "spire_btn_dash", parent = root.root, w = 0.058, h = 0.026,
-        text = "闪步[Space]", style = "green",
+        text = "闪步[F]", style = "green",
         onClick = function() UiSync.request("spire_dash", "") end,
     })
     Bridge.UI.setRelPos(btnDash.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.282, 0)
@@ -565,7 +576,7 @@ local TALENT_ICONS = {
     talentRerollLv = [[common\icons\BTNCommonScrollTome.blp]],
 }
 
----构建右上角可折叠队友战报监控卡（DPS / 血量 / 连斩 / 倒地救援进度）
+---构建右上角可折叠队友战报监控卡（DPS / 血量 / 倒地救援进度）
 local function buildBattleCard()
     local bc = UiLayoutCfg.hud.battleCard
     local box = UiKit.CreateBox({
@@ -808,9 +819,6 @@ function SpireUI.refresh()
         elseif snap.phase == "room_combat" and snap.roomKind == "elemental" then
             extraTag = string.format(" | 反应:%d/%d", snap.elementalCount or 0, snap.elementalTarget or 6)
         end
-        if snap.streak and snap.streak.count >= 2 then
-            extraTag = extraTag .. string.format(" | %d连斩", snap.streak.count)
-        end
         if snap.draftWait then
             extraTag = extraTag .. " | " .. snap.draftWait
         end
@@ -818,7 +826,9 @@ function SpireUI.refresh()
             floorText, snap.roomLabel, snap.aliveEnemies, extraTag, snap.stardust, snap.heroLevel, snap.skillPoints, snap.synergyText)
         Bridge.UI.setText(_frames.hud.infoTxt, line)
         if _frames.hud.btnDash then
-            _frames.hud.btnDash.setText(snap.dashCd > 0.05 and string.format("闪 %.1fs", snap.dashCd) or "闪步[Space]")
+            local onCd = (snap.dashCd or 0) > 0.05
+            _frames.hud.btnDash.setText(onCd and string.format("闪 %.1fs", snap.dashCd) or "闪步[F]")
+            _frames.hud.btnDash.setActive(not onCd)
         end
         _frames.hud.btnSkills.setText(snap.skillPoints > 0 and ("加点(" .. snap.skillPoints .. ")") or "技能")
         _frames.hud.btnAI.setVisible(snap.hasActiveAI == true)
@@ -827,6 +837,9 @@ function SpireUI.refresh()
         local showPortals = (snap.phase == "room_reward" or snap.phase == "room_shop" or eventDone)
             and snap.portals and #snap.portals > 0
         _frames.hud.btnPortals.setVisible(showPortals == true)
+        if showPortals then
+            _frames.hud.btnPortals.setText(snap.allDraftsDone and "选门" or string.format("待选(%d)", snap.pendingDraftCount or 1))
+        end
     end
 
     if _frames.lobby and snap.phase == "hub" then
@@ -930,6 +943,11 @@ function SpireUI.refresh()
     end
 
     if _frames.portals and snap.portals then
+        if _frames.portals.panel and type(_frames.portals.panel.setTitle) == "function" then
+            _frames.portals.panel.setTitle(snap.allDraftsDone
+                and "选择下一层能量门（点卡片或走入北侧光柱）"
+                or string.format("等待全员选牌（剩余 %d 人未完成三选一）", snap.pendingDraftCount or 1))
+        end
         local list = snap.portals
         local count = math.min(#list, #_frames.portals.cards)
         for i = 1, count do
@@ -1029,10 +1047,7 @@ function SpireUI.refresh()
             end
             if not bc.state.collapsed then
                 local fLine = ""
-                if snap.streak and snap.streak.count >= 2 then
-                    fLine = string.format("|cffff9933连斩:%d%s (%.1fs)|r",
-                        snap.streak.count, snap.streak.tierName and (" " .. snap.streak.tierName) or "", snap.streak.remain or 0)
-                elseif #(snap.downedList or {}) > 0 then
+                if #(snap.downedList or {}) > 0 then
                     fLine = "|cffff6666有队友倒地，靠近墓碑 2.5s 拉起！|r"
                 else
                     fLine = snap.draftWait or string.format("|cffaaaaaa本层用时 %.0fs|r", snap.roomElapsed or 0)
@@ -1125,7 +1140,7 @@ function SpireUI.init(modeRef)
             return string.format("第%d层 · 星尘 %d · %s", snap.floor, snap.stardust, snap.synergyText)
         end,
     })
-    -- 监听 L2 Draft 选卡事件（避免与 Draft.roll 内部的 PanelDraft.configure 冲突），选完自动弹出选门或 15F 凯旋抉择
+    -- 监听 L2 Draft 选卡事件：每人选完关闭各自弹窗；仅当全员都选完时才提示并由队长自动弹出选门 / 15F 凯旋抉择
     EventBus.on("ON_DRAFT_PICKED", function(ev)
         if not ev or ev.pid == nil then
             return
@@ -1134,11 +1149,23 @@ function SpireUI.init(modeRef)
         if player and Bridge.Player.msg and ev.item then
             Bridge.Player.msg(player, "|cffffd24a[构筑]|r 已选择：" .. tostring(ev.item.title or ev.item.id), 3.0)
         end
+        local snap = SpireUI.getSnapshot(ev.pid)
+        local allDone = snap and snap.allDraftsDone == true
         local isLocal = (player == nil) or (type(Bridge.Player.isLocal) ~= "function") or Bridge.Player.isLocal(player)
         if isLocal and uiReady() then
             PanelDraft.close()
-            local snap = SpireUI.getSnapshot(ev.pid)
-            if snap then
+            if not allDone and player and Bridge.Player.msg then
+                Bridge.Player.msg(player, "|cff99ffaa[构筑]|r 你已完成选牌，等待其余队友选完后开启下层选门。", 3.5)
+            end
+        end
+        if allDone and snap then
+            if (snap.humanCount or 1) > 1 then
+                local leader = Bridge.Player.get(snap.leaderPid or 0)
+                if leader and Bridge.Player.msg then
+                    Bridge.Player.msg(leader, "|cff4ade80[全员就绪]|r 全体队友已完成三选一构筑，队长可选择下一层能量门！", 3.5)
+                end
+            end
+            if uiReady() and localPid() == (snap.leaderPid or 0) then
                 if snap.phase == "post_victory" then
                     UiPool.open("spire_victory")
                 elseif snap.phase == "room_reward" and snap.portals and #snap.portals > 0 then
@@ -1217,7 +1244,7 @@ function SpireUI.init(modeRef)
 
     buildVictoryModal()
     if Bridge.Event and type(Bridge.Event.onKeyDown) == "function" then
-        Bridge.Event.onKeyDown(0x20, function()
+        Bridge.Event.onKeyDown(0x46, function() -- VK_F
             if Match.isOver() or PanelDraft.isVisible() then
                 return
             end

@@ -934,7 +934,29 @@ function Mode.onCombatRoomCleared()
     SpireUI.onPhaseChanged("room_reward")
 end
 
----选择传送门前往下一层（下标 1..#nextPortals；禁止在战斗中或未结算奇遇时逃课跳层）
+local function getPendingDraftPids()
+    local pending = {}
+    if not _state or type(Draft.getPending) ~= "function" then
+        return pending
+    end
+    local pids = _state.humanPids or { _state.leaderPid or 0 }
+    for i = 1, #pids do
+        if Draft.getPending(pids[i]) ~= nil then
+            pending[#pending + 1] = pids[i]
+        end
+    end
+    return pending
+end
+
+local function formatPidNames(pids)
+    local names = {}
+    for i = 1, #(pids or {}) do
+        names[#names + 1] = "玩家" .. tostring(pids[i] + 1)
+    end
+    return table.concat(names, "、")
+end
+
+---选择传送门前往下一层（下标 1..#nextPortals；必须清房、奇遇结算且全员完成三选一后方可切层）
 function Mode.choosePortal(portalIndex)
     if not _state or Match.isOver() then
         return false, "match_over"
@@ -945,6 +967,10 @@ function Mode.choosePortal(portalIndex)
     end
     if curPhase == "room_event" and _state.currentEvent and not _state.currentEvent.resolved then
         return false, "event_unresolved"
+    end
+    local pending = getPendingDraftPids()
+    if #pending > 0 then
+        return false, "draft_pending", pending
     end
     local portal = _state.nextPortals and _state.nextPortals[portalIndex]
     if not portal then
@@ -1522,7 +1548,7 @@ function Mode.start()
         end
         if Entity.hasTag and Entity.hasTag(victim, "enemy") then
             local killerPid = killer and Entity.getHeroPid(killer) or nil
-            Coop.onEnemyKilled(killerPid, _state.humanPids)
+            Coop.onEnemyKilled(killerPid)
             if killer and Bridge.Unit.isAlive(killer) and SpireSkills.hasFlag(killer, "mech_kill_siphon") then
                 local kmh = Bridge.Unit.getMaxHp(killer) or 600
                 Bridge.Unit.setHp(killer, math.min(kmh, (Bridge.Unit.getHp(killer) or kmh) + math.floor(kmh * 0.07)))
@@ -1627,7 +1653,7 @@ function Mode.start()
         local ok, reason = SpireSkills.castDash(hero)
         if not ok and reason == "cooldown" and Bridge.Player.msg then
             local st = SpireSkills.getState(hero)
-            Bridge.Player.msg(player, string.format("|cffffaa44[闪步] 冷却中（%.1fs）|r", st and st.dashCd or 0), 1.4)
+            Bridge.Player.msg(player, string.format("|cffffaa44[闪步 F] 冷却中（剩余 %.1f 秒）|r", st and st.dashCd or 0), 1.4)
         end
         SpireUI.refresh()
     end)
@@ -1656,7 +1682,12 @@ function Mode.start()
         local pid = Bridge.Player.idOf(player)
         local idx = tonumber(raw)
         if pid == _state.leaderPid and idx then
-            Mode.choosePortal(idx)
+            local ok, reason, extra = Mode.choosePortal(idx)
+            if not ok and reason == "draft_pending" and Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player,
+                    string.format("|cffffaa44[选门暂缓]|r 仍有队友未完成三选一构筑（%s），请等待全员选完后再进入下一层！",
+                        formatPidNames(extra)), 3.8)
+            end
         end
     end)
     UiSync.register("spire_upgrade_skill", function(player, raw)
@@ -1722,7 +1753,12 @@ function Mode.start()
     UiSync.register("spire_post_victory", function(player, raw)
         local pid = Bridge.Player.idOf(player)
         if pid == _state.leaderPid and type(raw) == "string" then
-            Mode.resolvePostVictory(raw)
+            local ok, reason, extra = Mode.resolvePostVictory(raw)
+            if not ok and reason == "draft_pending" and Bridge.Player and Bridge.Player.msg then
+                Bridge.Player.msg(player,
+                    string.format("|cffffaa44[无尽入口暂缓]|r 仍有队友未完成三选一构筑（%s），请等待全员选完！",
+                        formatPidNames(extra)), 3.8)
+            end
         end
     end)
 
@@ -1739,7 +1775,12 @@ function Mode.start()
                 if h then SpireSkills.upgradeSkill(h, arg1:lower()) end
                 SpireUI.refresh()
             elseif cmd == "portal" and pid == _state.leaderPid then
-                Mode.choosePortal(tonumber(arg1) or 1)
+                local ok, reason, extra = Mode.choosePortal(tonumber(arg1) or 1)
+                if not ok and reason == "draft_pending" and Bridge.Player and Bridge.Player.msg then
+                    Bridge.Player.msg(player,
+                        string.format("|cffffaa44[选门暂缓]|r 仍有队友未完成三选一构筑（%s），请等待全员选完后再进入下一层！",
+                            formatPidNames(extra)), 3.8)
+                end
             elseif cmd == "ai" and pid == _state.leaderPid then
                 AIPartner.setTactic(arg1:lower())
                 SpireUI.refresh()
@@ -1801,7 +1842,6 @@ function Mode.start()
         local inCombat = _state and Mode.procedure and Mode.procedure:current() == "room_combat"
         if inCombat then
             Coop.tickRescue(dt, _state.humanPids)
-            Coop.tickStreak(dt, _state.humanPids)
             if _state.currentRoomKind == "boss" then
                 BossAI.tick(dt, _state)
             end

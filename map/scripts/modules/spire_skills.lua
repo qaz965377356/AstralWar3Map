@@ -1658,7 +1658,7 @@ function SpireSkills.addShield(unit, amount, durSec)
     return granted
 end
 
----通用星穹闪步（Space 快捷键或按钮触发：位移不打断技能 CD + 短护盾）
+---通用星穹闪步（F 快捷键或按钮触发：位移不打断技能 CD + 短护盾，受最低 2.5s CD 保护）
 ---@param unit any
 ---@param tx number|nil
 ---@param ty number|nil
@@ -1668,13 +1668,13 @@ function SpireSkills.castDash(unit, tx, ty)
     if not st or not Bridge.Unit.isAlive(unit) then
         return false, "invalid_unit"
     end
-    if (st.dashCd or 0) > 0.15 then
+    if (st.dashCd or 0) > 0.05 then
         return false, "cooldown"
     end
     if Bridge.Unit.isPaused and Bridge.Unit.isPaused(unit) then
         return false, "paused"
     end
-    local dcfg = Balance.dash or { cd = 5.0, distance = 340, shieldPct = 0.12, shieldDur = 0.75 }
+    local dcfg = Balance.dash or { cd = 5.0, minCd = 2.5, distance = 340, shieldPct = 0.12, shieldDur = 0.75 }
     local ux, uy = Bridge.Unit.getXY(unit)
     ux, uy = ux or 0, uy or 0
     local dx, dy = (tx or ux) - ux, (ty or uy) - uy
@@ -1699,7 +1699,7 @@ function SpireSkills.castDash(unit, tx, ty)
 
     local totals = AttrManager.getTotal(st.attrKey) or {}
     local cdr = math.min(Balance.attrCaps.cdr or 50, math.max(0, totals.cdr or 0))
-    st.dashCd = (dcfg.cd or 5.0) * (1.0 - cdr / 100.0)
+    st.dashCd = math.max(dcfg.minCd or 2.5, (dcfg.cd or 5.0) * (1.0 - cdr / 100.0))
     SpireSkills.syncHeroSpec(unit)
 
     EventBus.emit("ON_HERO_DASH", {

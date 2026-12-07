@@ -510,7 +510,7 @@ do
 end
 
 -- ============================================================================
--- 用例 3 (P1)：塔魂天赋升级与开局注入 + 起手流派遗物 + 闪步位移/护盾/CD + 10/20/35连斩 + 4人倍率
+-- 用例 3 (P1)：塔魂天赋升级与开局注入 + 起手流派遗物 + 闪步位移/护盾/CD + 击杀计数 + 4人倍率
 -- ============================================================================
 do
     local sharedStore = {}
@@ -572,16 +572,14 @@ do
     local cx = w.B.Unit.getXY(hero)
     assert(cx < 50000, "castDash clamps hero position inside room")
 
-    -- 连斩狂热 10 -> 20 -> 35 击杀触发与 4.5s 断连衰减清除
-    for _ = 1, 10 do Coop.onEnemyKilled(0, { 0 }) end
-    eq(Coop.getStreak().tierIdx, 1, "10 kills trigger tier 1 streak")
-    for _ = 1, 10 do Coop.onEnemyKilled(0, { 0 }) end
-    eq(Coop.getStreak().tierIdx, 2, "20 kills trigger tier 2 streak")
-    for _ = 1, 15 do Coop.onEnemyKilled(0, { 0 }) end
-    eq(Coop.getStreak().tierIdx, 3, "35 kills trigger tier 3 streak")
-    w.step(8.5)
-    eq(Coop.getStreak().count, 0, "streak resets after decay window")
-    eq(Coop.getStreak().tierIdx, 0, "streak tier resets after decay")
+    -- 击杀统计正常记录，且已移除连杀奖励增益
+    for _ = 1, 5 do Coop.onEnemyKilled(0) end
+    eq(Coop.getStats(0).kills, 5, "onEnemyKilled still records player kills")
+    eq(Balance.coop.streakTiers, nil, "killstreak rewards removed from config")
+    eq(Coop.getStreak, nil, "Coop.getStreak removed")
+    eq(Coop.tickStreak, nil, "Coop.tickStreak removed")
+    local AttrManager = w.load("core.attr_manager")
+    eq(AttrManager.getSource(0, "spire_streak_fever"), nil, "no spire_streak_fever buff granted")
 
     -- 4 人队伍倍率与 Draft talentRerollLv 注入检查
     local s4 = Balance.getPartyScale(4, false)
@@ -707,7 +705,7 @@ do
 end
 
 -- ============================================================================
--- 用例 5：实机 UI 组装与空格闪步热键冒烟校验（模拟 Bridge.UI.isAvailable() == true）
+-- 用例 5：实机 UI 组装 + 全员三选一拦截切层 + F 键闪步与冷却验证（uiAvailable = true）
 -- ============================================================================
 do
     local w = makeWorld({ 0, 1 }, { uiAvailable = true })
@@ -715,25 +713,77 @@ do
     local Mode = w.load("modes.astral_spire")
     local SpireUI = w.load("ui.spire_ui")
     local Entity = w.load("core.entity")
+    local Draft = w.load("systems.draft_system")
+    local SpireSkills = w.load("modules.spire_skills")
 
     Mode.configureLobby({ pid = 0, heroId = "H008", aiEnabled = true, aiHeroId = "H004" })
     SpireUI.refresh()
     assert(#w.uiFrames > 25, "UI mock created HUD + Lobby + BattleCard + Talents + Shop frames")
 
-    -- 开局并触发空格(0x20)热键 -> 应通过 UiSync 调用 spire_dash 并推动 P0 位移
+    -- 开局并触发 F (0x46) 热键 -> 应通过 UiSync 调用 spire_dash、进入冷却并拒绝立即连按；确认不再绑定空格(0x20)
     assert(Mode.beginClimb())
     SpireUI.onPhaseChanged("room_combat")
     local h0 = Entity.getHero(0)
     local startX, startY = h0.x, h0.y
-    local spaceHandlers = w.keyHandlers[0x20]
-    assert(spaceHandlers and #spaceHandlers >= 1, "Spacebar (0x20) hotkey registered in SpireUI.init")
-    spaceHandlers[1]()
-    assert(h0.x ~= startX or h0.y ~= startY, "Spacebar triggers UiSync spire_dash and moves hero")
+    eq(w.keyHandlers[0x20], nil, "Spacebar (0x20) must NOT be bound to dash")
+    local fHandlers = w.keyHandlers[0x46]
+    assert(fHandlers and #fHandlers >= 1, "VK_F (0x46) hotkey registered in SpireUI.init")
+    fHandlers[1]()
+    assert(h0.x ~= startX or h0.y ~= startY, "VK_F triggers UiSync spire_dash and moves hero")
+    local sk = SpireSkills.getState(h0)
+    assert(sk and (sk.dashCd or 0) >= 2.5, "dash enters >= 2.5s cooldown after VK_F")
+
+    -- 冷却期间连按 F 不可再次位移
+    local cdX, cdY = h0.x, h0.y
+    fHandlers[1]()
+    eq(h0.x, cdX, "dash blocked while on cooldown (X unchanged)")
+    eq(h0.y, cdY, "dash blocked while on cooldown (Y unchanged)")
+
+    -- 等待 5.5s 冷却转好后转身向北再按 F 应可位移并重新进入 CD
+    w.step(5.5)
+    assert((sk.dashCd or 0) <= 0.05, "dash cooldown recovered after 5.5s")
+    w.B.Unit.setFacing(h0, 90)
+    fHandlers[1]()
+    assert(h0.y > cdY and (sk.dashCd or 0) >= 2.5, "dash usable again after 5.5s cooldown")
     SpireUI.refresh()
+
+    -- 清空 1F 触发双人三选一：任意一名队友未选完时，无论直接调用还是同步点击选门都必须拦截
+    local enemies1 = Mode.getState().roomEnemies
+    for i = 1, #enemies1 do
+        w.killUnit(enemies1[i], h0)
+    end
+    eq(Mode.procedure:current(), "room_reward", "clearing 1F enters room_reward")
+    local gOk1, gErr1 = Mode.choosePortal(1)
+    assert(not gOk1 and gErr1 == "draft_pending", "blocked when P0 & P1 still have pending drafts")
+
+    assert(Draft.pick(0, 1), "P0 finishes 1F draft first")
+    local gOk2, gErr2 = Mode.choosePortal(1)
+    assert(not gOk2 and gErr2 == "draft_pending", "still blocked while P1 has not picked draft")
+    w.sync.spire_portal(0, "1")
+    eq(Mode.getState().floor, 1, "UI spire_portal sync also cannot bypass pending teammate draft")
+
+    assert(Draft.pick(1, 1), "P1 finishes 1F draft")
+    local gOk3 = Mode.choosePortal(1)
+    assert(gOk3 and Mode.getState().floor == 2, "advances to 2F once ALL players finished draft")
+
+    -- 2F 战斗房间清场后：若 P0 选完而 P1 掉线/退出，自动解除阻塞可立即进门
+    if Mode.getState().currentRoomKind ~= "combat" then
+        assert(Mode.enterFloor(2, { kind = "combat", label = "幻境试炼" }))
+    end
+    local enemies2 = Mode.getState().roomEnemies
+    for i = 1, #enemies2 do
+        w.killUnit(enemies2[i], h0)
+    end
+    assert(Draft.pick(0, 1), "P0 picks 2F draft")
+    local bOk, bErr = Mode.choosePortal(1)
+    assert(not bOk and bErr == "draft_pending", "still waits for P1 on 2F")
+    w.leaves[1](1) -- P1 离开游戏
+    local afterLeaveOk = Mode.choosePortal(1)
+    assert(afterLeaveOk and Mode.getState().floor == 3, "leaving teammate unblocks choosePortal immediately")
 
     Mode.finishMatch("victory")
     eq(w.B.Effect._created, w.B.Effect._destroyed, "UI+match finish cleans all persistent effects")
     eq(#w.errors, 0, "UI mock smoke suite has zero errors")
 end
 
-print("PASS  spire_coop_boss_spec: P0 coop rescue/shop/MVP, P1 talents/dash/streak/4p, P2 3-act Boss AI & UI smoke passed!")
+print("PASS  spire_coop_boss_spec: P0 coop rescue/shop/MVP, P1 talents/dash/4p, P2 3-act Boss AI & UI smoke passed!")

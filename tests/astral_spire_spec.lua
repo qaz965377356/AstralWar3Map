@@ -384,6 +384,12 @@ do
     end
     eq(Mode.procedure:current(), "post_victory", "15F clear enters post_victory branch")
 
+    local Draft = w.load("systems.draft_system")
+    -- 反例：尚未选完 15F 三选一时，不可强行跳入无尽 16F
+    local blockOk, blockErr = Mode.resolvePostVictory("endless")
+    assert(not blockOk and blockErr == "draft_pending", "endless portal waits until 15F draft picked")
+    assert(Draft.pick(0, 1), "pick 15F draft")
+
     -- 选择踏入无尽 16F，然后再结算胜利验证存档写入
     local endlessOk = Mode.resolvePostVictory("endless")
     assert(endlessOk and Mode.getState().floor == 16, "can enter 16F endless")

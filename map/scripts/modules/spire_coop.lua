@@ -1,9 +1,8 @@
----[L3] 《碎渊高塔》联机协作、倒地互救、实时战报与连杀狂热模块（P0 + P1）
+---[L3] 《碎渊高塔》联机协作、倒地互救与实时战报模块（P0）
 ---职责：
 ---  1. 多人倒地灵魂墓碑与队友靠近 2.5s 互救 + 复活徽记自动复活
 ---  2. 实时战报统计（总伤/暴击/承伤/治疗/击杀/救援）与清层 MVP 评选
----  3. 全队连杀狂热系统（10/20/35 连杀触发全队临时激励 + 音效震屏）
----  4. 大厅就绪与三选一等待状态汇总
+---  3. 大厅就绪与三选一等待状态汇总
 local Bridge = require "bridge.engine_bridge"
 local Entity = require "core.entity"
 local AttrManager = require "core.attr_manager"
@@ -17,13 +16,11 @@ local Coop = {}
 local TOMBSTONE_FX = [[common\models\CommonLootBeam.mdx]]
 local RESCUE_FX = [[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]]
 local RESCUE_SFX = [[Abilities\Spells\Human\HolyBolt\HolyBolt.wav]]
-local STREAK_SFX = [[Abilities\Spells\NightElf\BattleRoar\BattleRoar.wav]]
 
 local _stats = {}         -- pid -> { damage, crits, taken, healed, kills, rescues }
 local _downed = {}        -- pid -> { pid, unit, x, y, progress, fx, labelTag }
 local _rescuesInRoom = 0
 local _readyByPid = {}
-local _streak = { count = 0, remain = 0, tierIdx = 0 }
 local _roomElapsed = 0
 
 local function ensureStat(pid)
@@ -64,20 +61,9 @@ local function playSfx(path, x, y)
     end
 end
 
-local function clearStreakBuffs(humanPids)
-    for i = 1, #(humanPids or {}) do
-        local pid = humanPids[i]
-        AttrManager.removeSource(pid, "spire_streak_fever")
-        local h = Entity.getHero(pid)
-        if h and Bridge.Unit.isAlive(h) then
-            SpireSkills.syncHeroBaseStats(h)
-        end
-    end
-end
-
 ---开局重置全部联机状态
 function Coop.reset(humanPids)
-    Coop.clearAll(humanPids)
+    Coop.clearAll()
     _stats = {}
     _readyByPid = {}
     _roomElapsed = 0
@@ -101,13 +87,9 @@ function Coop.resetRoom()
     _roomElapsed = 0
 end
 
----局终彻底回收所有墓碑特效与连杀属性
-function Coop.clearAll(humanPids)
+---局终彻底回收所有墓碑特效
+function Coop.clearAll()
     Coop.resetRoom()
-    _streak = { count = 0, remain = 0, tierIdx = 0 }
-    if humanPids ~= nil then
-        clearStreakBuffs(humanPids)
-    end
 end
 
 function Coop.setRoomElapsed(elapsed)
@@ -410,78 +392,13 @@ function Coop.computeMvpSummary(humanPids)
 end
 
 -- ============================================================================
--- 3. 全队连杀狂热系统（10 / 20 / 35 连斩）
+-- 3. 敌方击杀统计记录
 -- ============================================================================
 
-function Coop.onEnemyKilled(killerPid, humanPids)
+function Coop.onEnemyKilled(killerPid)
     if killerPid ~= nil then
         Coop.recordKill(killerPid)
     end
-    _streak.count = _streak.count + 1
-    _streak.remain = (Balance.coop and Balance.coop.streakDecaySec) or 4.5
-
-    local tiers = (Balance.coop and Balance.coop.streakTiers) or {}
-    local hitTierIdx = 0
-    local hitTier = nil
-    for i = 1, #tiers do
-        if _streak.count >= tiers[i].kills then
-            hitTierIdx = i
-            hitTier = tiers[i]
-        end
-    end
-
-    if hitTier ~= nil and hitTierIdx > _streak.tierIdx then
-        _streak.tierIdx = hitTierIdx
-        _streak.remain = math.max(_streak.remain, hitTier.dur or 6.0)
-        for i = 1, #(humanPids or {}) do
-            local pid = humanPids[i]
-            AttrManager.setSource(pid, "spire_streak_fever", {
-                spd = hitTier.spd or 30,
-                aspd = hitTier.aspd or 15,
-                spellAmp = hitTier.spellAmp or 10,
-            })
-            local h = Entity.getHero(pid)
-            if h and Bridge.Unit.isAlive(h) then
-                SpireSkills.syncHeroBaseStats(h)
-            end
-        end
-        local leader = Entity.getHero((humanPids or {})[1] or 0)
-        local sx, sy = 0, 0
-        if leader then
-            sx, sy = Bridge.Unit.getXY(leader)
-        end
-        playSfx(STREAK_SFX, sx, sy)
-        if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
-            Bridge.Player.shakeAll(5, 10, 0.20)
-        end
-        if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-            Bridge.Player.broadcast(string.format("|cffff9933【%s · %d连斩！】|r全队移速+%d · 攻速+%d%% · 技伤+%d%%！",
-                hitTier.name, _streak.count, hitTier.spd or 0, hitTier.aspd or 0, hitTier.spellAmp or 0), 3.8)
-        end
-        EventBus.emit("ON_COOP_STREAK", { count = _streak.count, tier = hitTierIdx, name = hitTier.name })
-    end
-end
-
-function Coop.tickStreak(dt, humanPids)
-    if _streak.count <= 0 then
-        return
-    end
-    _streak.remain = _streak.remain - dt
-    if _streak.remain <= 0 then
-        _streak = { count = 0, remain = 0, tierIdx = 0 }
-        clearStreakBuffs(humanPids)
-    end
-end
-
-function Coop.getStreak()
-    local tiers = (Balance.coop and Balance.coop.streakTiers) or {}
-    local tier = _streak.tierIdx > 0 and tiers[_streak.tierIdx] or nil
-    return {
-        count = _streak.count,
-        remain = _streak.remain,
-        tierIdx = _streak.tierIdx,
-        tierName = tier and tier.name or nil,
-    }
 end
 
 -- ============================================================================
