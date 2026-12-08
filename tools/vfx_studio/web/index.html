@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>War3 VFX & Hero Studio · 伪实机工坊</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-gem">◆</span>
+      <span class="brand-title">War3 VFX &amp; Hero Studio</span>
+      <span class="brand-sub">MDX800 · DX9 60fps</span>
+    </div>
+
+    <div class="toolbar-group" id="modeBar">
+      <button class="seg-btn active" data-mode="asset">资产 / 英雄检查</button>
+      <button class="seg-btn" data-mode="skill">技能连招 3D 回放</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btnAbMode" class="pill-btn dx9-true" title="快捷键 B：切换 War3 真实 Additive(3)=SRC_COLOR² 与模拟 AddAlpha(4)=SRC_ALPHA 对比">
+        DX9 真实混合 (FM3=暗化)
+      </button>
+    </div>
+
+    <div class="toolbar-group" id="cameraBar">
+      <span class="tb-label">相机</span>
+      <button class="seg-btn active" data-cam="combat" title="快捷键 1">War3 56°</button>
+      <button class="seg-btn" data-cam="front" title="快捷键 2">正面</button>
+      <button class="seg-btn" data-cam="side" title="快捷键 3">侧面</button>
+      <button class="seg-btn" data-cam="back" title="快捷键 4">背面</button>
+      <button class="seg-btn" data-cam="top" title="快捷键 5">顶视</button>
+      <button class="seg-btn" data-cam="cams" id="btnCamPortrait" title="快捷键 6：直连模型内 CAMS 3D头像相机" disabled>CAMS头像</button>
+    </div>
+
+    <div class="toolbar-group" id="groundBar">
+      <span class="tb-label">地面</span>
+      <button class="seg-btn active" data-ground="slate">暗石板</button>
+      <button class="seg-btn" data-ground="grass">亮草地</button>
+      <button class="seg-btn" data-ground="stone">浅石砖</button>
+      <button class="seg-btn" data-ground="black">纯黑</button>
+    </div>
+
+    <div class="toolbar-group toggles">
+      <label class="chk"><input type="checkbox" id="chkGrid" checked />网格/尺</label>
+      <label class="chk"><input type="checkbox" id="chkRuler" />90u参照</label>
+      <label class="chk"><input type="checkbox" id="chkAtch" />ATCH</label>
+      <label class="chk"><input type="checkbox" id="chkClid" />CLID</label>
+      <label class="chk"><input type="checkbox" id="chkBones" />骨骼</label>
+      <label class="chk"><input type="checkbox" id="chkWire" />线框</label>
+      <label class="chk"><input type="checkbox" id="chkBackface" />背面洋红</label>
+    </div>
+
+    <div class="status-right">
+      <span id="hotBadge" class="hot-badge">热重载就绪</span>
+      <span id="fpsLabel" class="fps-label">-- FPS</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- 左侧资产浏览器 / 技能连招控制台 -->
+    <aside class="sidebar-left">
+      <div id="assetSidebarPane" class="sidebar-pane">
+        <div class="search-box">
+          <input id="searchInput" type="search" placeholder="搜索 78 个 MDX (如 Astral / Whale / Dragon)..." />
+        </div>
+        <div class="filter-tabs" id="filterTabs">
+          <button class="ftab active" data-filter="all">全部 <span id="cntAll">0</span></button>
+          <button class="ftab" data-filter="vfx">VFX <span id="cntVfx">0</span></button>
+          <button class="ftab" data-filter="hero">英雄 <span id="cntHero">0</span></button>
+          <button class="ftab" data-filter="portrait">头像 <span id="cntPortrait">0</span></button>
+          <button class="ftab" data-filter="prop">道具 <span id="cntProp">0</span></button>
+          <button class="ftab warn" data-filter="fm3">FM3待升 <span id="cntFm3">0</span></button>
+        </div>
+        <div id="assetList" class="asset-list"></div>
+      </div>
+
+      <div id="skillSidebarPane" class="sidebar-pane hidden">
+        <div class="skill-ctrl-box">
+          <div class="panel-hd">真 Lua 技能回放配置</div>
+          <label class="fld-row"><span>地形高度</span>
+            <select id="selTerrain" class="seq-select">
+              <option value="slope" selected>斜坡地形 (测试 getTerrainZ)</option>
+              <option value="flat">平地 (z = 0)</option>
+            </select>
+          </label>
+          <label class="fld-row"><span>目标靶子</span>
+            <select id="selDummy" class="seq-select">
+              <option value="pack" selected>4 靶群 (展示扫射切目标)</option>
+              <option value="single">单靶定点 (精准验证落点)</option>
+              <option value="none">无靶 (360° 自由扫射)</option>
+            </select>
+          </label>
+          <div class="fld-row">
+            <span>目标 X/Y</span>
+            <div class="xy-inputs">
+              <input id="inpTargetX" type="number" value="480" step="40" />
+              <input id="inpTargetY" type="number" value="220" step="40" />
+            </div>
+          </div>
+          <div class="skill-tip">提示：在 3D 战场按住 <strong>Alt + 左键</strong> 点地面可任意 360° 重置目标并重录！</div>
+          <button id="btnRecordSkill" class="pill-btn dx9-sim" style="width:100%;margin-top:6px;">▶ 重新录制当前技能</button>
+        </div>
+        <div id="skillCatalogList" class="asset-list"></div>
+      </div>
+    </aside>
+
+    <!-- 中央 WebGL2 3D 视口 + 底部时间轴 -->
+    <section class="viewport-col">
+      <div class="viewport-stage" id="viewportStage">
+        <canvas id="glCanvas"></canvas>
+        <canvas id="overlayCanvas"></canvas>
+        <div id="portraitGuide" class="portrait-guide hidden">
+          <div class="portrait-frame-label">War3 3D 头像裁切框 (4:5 · CAMS)</div>
+        </div>
+        <div id="hudOverlay" class="hud-overlay">
+          <span id="hudModelTitle">未加载模型</span>
+          <span id="hudHint">左键旋转 · 右键/Shift拖动平移 · 滚轮缩放 · Space 播放/暂停 · B 切换 DX9/AddAlpha</span>
+        </div>
+        <div id="abBanner" class="ab-banner hidden">
+          模拟模式：MTLS FilterMode 3 (Additive) 已临时按 AddAlpha(4) 预览（仅对比用，磁盘文件未改动）
+        </div>
+      </div>
+
+      <footer class="timeline-bar">
+        <select id="seqSelect" class="seq-select"></select>
+        <button id="btnPlay" class="tl-btn" title="Space">⏸ 暂停</button>
+        <button id="btnStepBack" class="tl-btn" title="[">-20ms</button>
+        <button id="btnStepFwd" class="tl-btn" title="]">+20ms</button>
+        <input id="timeSlider" type="range" min="0" max="1000" value="0" class="time-slider" />
+        <span id="timeReadout" class="time-readout">0 / 0 ms</span>
+        <select id="speedSelect" class="speed-select" title="播放倍速">
+          <option value="0.1">0.1x</option>
+          <option value="0.25">0.25x</option>
+          <option value="0.5">0.5x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2">2.0x</option>
+        </select>
+        <label class="chk"><input type="checkbox" id="chkLoop" checked />循环</label>
+        <button id="btnResetCam" class="tl-btn">复位视角</button>
+      </footer>
+    </section>
+
+    <!-- 右侧诊断与属性面板 -->
+    <aside class="sidebar-right">
+      <div id="pairedJumpBar" class="paired-bar hidden"></div>
+
+      <section class="panel-card">
+        <div class="panel-hd">模型概览</div>
+        <div id="statsGrid" class="stats-grid"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-hd">
+          <span>自动化体检报告</span>
+          <span id="auditSummaryBadge" class="badge ok">0 错 / 0 警</span>
+        </div>
+        <div id="auditList" class="audit-list"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-hd">材质层 (MTLS) &amp; 混合模式</div>
+        <div id="materialList" class="material-list"></div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-hd">贴图预览 (BLP1 → PNG)</div>
+        <div id="textureGrid" class="texture-grid"></div>
+      </section>
+
+      <section class="panel-card" id="heroMetaCard">
+        <div class="panel-hd">挂点 / 碰撞体 / 相机</div>
+        <div id="heroMetaBody" class="meta-body"></div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

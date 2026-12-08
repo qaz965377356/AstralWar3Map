@@ -1,0 +1,207 @@
+"""BLP1 texture resolver, RGBA/PNG cache, and pixel diagnostics for War3 VFX Studio."""
+from __future__ import annotations
+
+import hashlib
+import io
+from pathlib import Path
+import sys
+from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DOCS_PY = REPO_ROOT / "docs" / "py"
+if str(DOCS_PY) not in sys.path:
+    sys.path.insert(0, str(DOCS_PY))
+
+import war3_art_lib as war3_art  # noqa: E402
+
+
+def normalize_rel_path(raw: str) -> str:
+    s = (raw or "").strip().replace("\\", "/")
+    while s.startswith("/"):
+        s = s[1:]
+    return s
+
+
+class BlpCache:
+    """Case-insensitive BLP1 decoder with mtime cache, optional MPQ dir, and pixel analytics."""
+
+    def __init__(
+        self,
+        resource_dir: Optional[Path] = None,
+        mpq_dir: Optional[Path] = None,
+    ) -> None:
+        self.resource_dir = Path(resource_dir) if resource_dir else (REPO_ROOT / "map" / "resource")
+        self.mpq_dir = Path(mpq_dir) if mpq_dir else None
+        self._index: Dict[str, Path] = {}
+        self._img_cache: Dict[str, Tuple[float, Image.Image, bytes, np.ndarray, bool, bool]] = {}
+        self._stats_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self.refresh_index()
+
+    def refresh_index(self) -> None:
+        idx: Dict[str, Path] = {}
+        roots = []
+        if self.mpq_dir and self.mpq_dir.is_dir():
+            roots.append(self.mpq_dir)
+        if self.resource_dir.is_dir():
+            roots.append(self.resource_dir)
+        for root in roots:
+            for p in root.rglob("*"):
+                if p.is_file():
+                    rel = p.relative_to(root).as_posix().lower()
+                    idx[rel] = p
+        self._index = idx
+
+    def lookup(self, tex_path: str) -> Optional[Path]:
+        norm = normalize_rel_path(tex_path).lower()
+        if not norm:
+            return None
+        hit = self._index.get(norm)
+        if hit and hit.is_file():
+            return hit
+        if norm.endswith(".tga"):
+            alt = self._index.get(norm[:-4] + ".blp")
+            if alt and alt.is_file():
+                return alt
+        # Lazy refresh in case new file was forged while server is running
+        self.refresh_index()
+        hit = self._index.get(norm)
+        if hit and hit.is_file():
+            return hit
+        return None
+
+    def _make_placeholder(self, tex_path: str, replaceable_id: int = 0) -> Image.Image:
+        if replaceable_id == 1:
+            # Team Color (Player 1 red/royal blue stylized swatch)
+            return Image.new("RGBA", (64, 64), (42, 132, 238, 255))
+        if replaceable_id == 2:
+            # Soft radial team glow
+            y, x = np.mgrid[0:64, 0:64]
+            dx = (x - 31.5) / 31.5
+            dy = (y - 31.5) / 31.5
+            r = np.clip(1.0 - np.hypot(dx, dy), 0.0, 1.0) ** 2
+            arr = np.zeros((64, 64, 4), dtype=np.uint8)
+            arr[..., 0] = (r * 90).astype(np.uint8)
+            arr[..., 1] = (r * 175).astype(np.uint8)
+            arr[..., 2] = (r * 255).astype(np.uint8)
+            arr[..., 3] = (r * 255).astype(np.uint8)
+            return Image.fromarray(arr)
+
+        digest = hashlib.md5(normalize_rel_path(tex_path).lower().encode("utf-8")).digest()
+        c1 = (50 + digest[0] % 80, 50 + digest[1] % 80, 60 + digest[2] % 90, 255)
+        img = Image.new("RGBA", (64, 64), c1)
+        draw = ImageDraw.Draw(img)
+        for yy in range(0, 64, 16):
+            for xx in range(0, 64, 16):
+                if ((xx // 16) + (yy // 16)) % 2 == 0:
+                    draw.rectangle([xx, yy, xx + 15, yy + 15], fill=(28, 32, 42, 255))
+        draw.rectangle([0, 0, 63, 63], outline=(230, 180, 80, 255), width=2)
+        return img
+
+    def resolve(
+        self,
+        tex_path: str,
+        replaceable_id: int = 0,
+    ) -> Tuple[Image.Image, bytes, np.ndarray, bool, bool]:
+        """Return (PIL RGBA Image, PNG bytes, float32 [H,W,4] 0..1 array, is_real, valid_blp1)."""
+        key = f"{replaceable_id}:{normalize_rel_path(tex_path).lower()}"
+        path = self.lookup(tex_path) if tex_path else None
+        mtime = path.stat().st_mtime if path else -1.0
+
+        cached = self._img_cache.get(key)
+        if cached and cached[0] == mtime:
+            return cached[1], cached[2], cached[3], cached[4], cached[5]
+
+        is_real = False
+        valid_blp1 = False
+        img: Optional[Image.Image] = None
+
+        if path is not None:
+            raw = path.read_bytes()
+            if path.suffix.lower() == ".blp":
+                valid_blp1 = len(raw) >= 4 and raw[:4] == b"BLP1"
+                if valid_blp1:
+                    try:
+                        img = war3_art.decode_blp1_to_rgba(raw).convert("RGBA")
+                        is_real = True
+                    except Exception:
+                        img = None
+            else:
+                try:
+                    img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                    is_real = True
+                    valid_blp1 = True
+                except Exception:
+                    img = None
+
+        if img is None:
+            img = self._make_placeholder(tex_path, replaceable_id=replaceable_id)
+
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        png_bytes = buf.getvalue()
+        arr = np.asarray(img, dtype=np.float32) / 255.0
+
+        self._img_cache[key] = (mtime, img, png_bytes, arr, is_real, valid_blp1)
+        return img, png_bytes, arr, is_real, valid_blp1
+
+    def analyze_texture(self, tex_path: str, replaceable_id: int = 0) -> Dict[str, Any]:
+        """Compute brightness, saturation, whiteout score, and U-axis seam/fade diagnostics."""
+        key = f"{replaceable_id}:{normalize_rel_path(tex_path).lower()}"
+        path = self.lookup(tex_path) if tex_path else None
+        mtime = path.stat().st_mtime if path else -1.0
+
+        cached = self._stats_cache.get(key)
+        if cached and cached[0] == mtime:
+            return cached[1]
+
+        img, _png, arr, is_real, valid_blp1 = self.resolve(tex_path, replaceable_id=replaceable_id)
+        h, w, _ = arr.shape
+        rgb = arr[..., :3] * 255.0
+        alpha = arr[..., 3]
+        vis_mask = alpha > 0.08
+
+        if np.any(vis_mask):
+            vis_rgb = rgb[vis_mask]
+            mean_rgb = vis_rgb.mean(axis=0)
+            chroma = (vis_rgb.max(axis=1) - vis_rgb.min(axis=1)).mean()
+            luma = (0.299 * vis_rgb[:, 0] + 0.587 * vis_rgb[:, 1] + 0.114 * vis_rgb[:, 2]).mean()
+        else:
+            mean_rgb = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+            chroma = 0.0
+            luma = 0.0
+
+        # U-axis seamlessness & head/tail fade detection (for TXAN scrolling textures)
+        edge_cols = max(1, w // 20)
+        left_col = arr[:, 0, :]
+        right_col = arr[:, w - 1, :]
+        seam_diff = float(np.abs(left_col - right_col).mean())
+
+        # Effective intensity = RGB luma * alpha
+        eff = (0.299 * arr[..., 0] + 0.587 * arr[..., 1] + 0.114 * arr[..., 2]) * alpha
+        u_profile = eff.mean(axis=0)  # shape (W,)
+        mid_start, mid_end = int(w * 0.25), max(int(w * 0.25) + 1, int(w * 0.75))
+        u_mid_mean = float(u_profile[mid_start:mid_end].mean())
+        u_left_mean = float(u_profile[:edge_cols].mean())
+        u_right_mean = float(u_profile[w - edge_cols :].mean())
+        u_edge_ratio = min(u_left_mean, u_right_mean) / max(u_mid_mean, 1e-4)
+
+        stats: Dict[str, Any] = {
+            "width": int(w),
+            "height": int(h),
+            "isReal": bool(is_real),
+            "validBlp1": bool(valid_blp1),
+            "meanRgb": [round(float(mean_rgb[0]), 1), round(float(mean_rgb[1]), 1), round(float(mean_rgb[2]), 1)],
+            "meanLuma": round(float(luma), 1),
+            "meanChroma": round(float(chroma), 1),
+            "isNearWhite": bool(luma >= 232.0 and chroma <= 14.0),
+            "uSeamDiff": round(seam_diff, 4),
+            "uMidMean": round(u_mid_mean, 4),
+            "uLeftMean": round(u_left_mean, 4),
+            "uRightMean": round(u_right_mean, 4),
+            "uEdgeRatio": round(float(u_edge_ratio), 4),
+        }
+        self._stats_cache[key] = (mtime, stats)
+        return stats
