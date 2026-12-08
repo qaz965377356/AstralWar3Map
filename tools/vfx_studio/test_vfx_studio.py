@@ -1,0 +1,312 @@
+"""Automated unit & integration test suite for tools/vfx_studio/."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+import numpy as np
+from PIL import Image
+
+STUDIO_DIR = Path(__file__).resolve().parent
+REPO_ROOT = STUDIO_DIR.parents[1]
+RESOURCE_DIR = REPO_ROOT / "map" / "resource"
+if str(STUDIO_DIR) not in sys.path:
+    sys.path.insert(0, str(STUDIO_DIR))
+
+from blp_cache import BlpCache  # noqa: E402
+from mdx_parser import parse_mdx_bytes, parse_mdx_file, serialize_for_web  # noqa: E402
+from render_preview import blend_dx9_pixels, render_asset_sheet, render_skill_storyboard  # noqa: E402
+from server import create_server  # noqa: E402
+from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
+from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
+
+
+class TestMdxParserAndColors(unittest.TestCase):
+    def test_parse_all_78_mdx_zero_errors(self) -> None:
+        mdxs = sorted(RESOURCE_DIR.rglob("*.mdx"))
+        self.assertGreaterEqual(len(mdxs), 78)
+        cache = BlpCache(RESOURCE_DIR)
+        types = {"vfx": 0, "hero": 0, "portrait": 0, "prop": 0}
+
+        for p in mdxs:
+            parsed = parse_mdx_file(p, RESOURCE_DIR)
+            self.assertEqual(parsed["version"], 800, p.name)
+            self.assertEqual(parsed["boundsErrors"], [], f"Bounds error in {p}: {parsed['boundsErrors']}")
+            types[parsed["assetType"]] = types.get(parsed["assetType"], 0) + 1
+            web = serialize_for_web(parsed)
+            self.assertEqual(len(web["geosets"]), len(parsed["geosets"]))
+            for tex in parsed["textures"]:
+                if tex["path"]:
+                    st = cache.analyze_texture(tex["path"], tex["replaceableId"])
+                    self.assertTrue(st["isReal"], f"Missing texture {tex['path']} in {p.name}")
+                    self.assertTrue(st["validBlp1"], f"Non-BLP1 texture {tex['path']} in {p.name}")
+
+        self.assertGreaterEqual(types["hero"], 3)
+        self.assertGreaterEqual(types["portrait"], 3)
+        self.assertGreaterEqual(types["vfx"], 60)
+
+    def test_mdx800_binary_color_order_rgb_and_kgac_bgr(self) -> None:
+        # Fire enchantment must remain orange-red (R > B), Water jet must remain blue (B > R)
+        fire = parse_mdx_file(RESOURCE_DIR / "elements/models/ElementEnchantFire.mdx", RESOURCE_DIR)
+        self.assertTrue(fire["geosetAnims"])
+        fc = fire["geosetAnims"][0]["color"]
+        self.assertGreater(fc[0], fc[2], f"Fire GEOA color inverted: {fc}")
+
+        water = parse_mdx_file(RESOURCE_DIR / "dafeiyu/models/WhaleHydroJet.mdx", RESOURCE_DIR)
+        w_geo = water["geosetAnims"][0]["color"]
+        self.assertGreater(w_geo[2], w_geo[0], f"Water GEOA color inverted: {w_geo}")
+        w_mid = water["emitters"][0]["segmentColors"][1]
+        self.assertGreater(w_mid[2], w_mid[0], f"Water PRE2 mid color inverted: {w_mid}")
+
+        # Verify KGAC animated track reverses binary BGR -> RGB
+        kgac = b"KGAC" + struct.pack("<iii", 1, 1, -1) + struct.pack("<i3f", 0, 0.2, 0.5, 0.9)
+        geoa_body = struct.pack("<fI3fI", 1.0, 2, 0.9, 0.5, 0.2, 0) + kgac
+        geoa_chunk = b"GEOA" + struct.pack("<I", 4 + len(geoa_body)) + struct.pack("<I", 4 + len(geoa_body)) + geoa_body
+        modl = b"Test".ljust(80, b"\x00") + b"".ljust(260, b"\x00") + struct.pack("<f6fI", 100.0, 0, 0, 0, 10, 10, 10, 150)
+        raw = (
+            b"MDLX"
+            + b"VERS" + struct.pack("<II", 4, 800)
+            + b"MODL" + struct.pack("<I", len(modl)) + modl
+            + geoa_chunk
+        )
+        parsed = parse_mdx_bytes(raw, "synthetic.mdx")
+        self.assertAlmostEqual(parsed["geosetAnims"][0]["color"][0], 0.9, places=4)
+        self.assertAlmostEqual(parsed["geosetAnims"][0]["kgac"]["keys"][0]["v"][0], 0.9, places=4)
+        self.assertAlmostEqual(parsed["geosetAnims"][0]["kgac"]["keys"][0]["v"][2], 0.2, places=4)
+
+
+class TestDx9BlendingAndAudit(unittest.TestCase):
+    def test_dx9_blend_additive_vs_addalpha_pixel_math(self) -> None:
+        dst = np.array([[0.10, 0.10, 0.10]], dtype=np.float32)
+        src = np.array([[0.50, 0.40, 0.80]], dtype=np.float32)
+        alp = np.array([0.25], dtype=np.float32)
+
+        # FM3 Additive: dst + src * src (ignores alpha=0.25, squares midtones down 50-60%!)
+        out_fm3 = blend_dx9_pixels(dst, src, alp, filter_mode=3, simulate_addalpha=False)
+        np.testing.assert_allclose(out_fm3, dst + src * src, atol=1e-5)
+
+        # FM4 AddAlpha: dst + src * alpha
+        out_fm4 = blend_dx9_pixels(dst, src, alp, filter_mode=4, simulate_addalpha=False)
+        np.testing.assert_allclose(out_fm4, dst + src * alp[:, None], atol=1e-5)
+
+        # Simulate A/B override promotes FM3 -> FM4
+        out_sim = blend_dx9_pixels(dst, src, alp, filter_mode=3, simulate_addalpha=True)
+        np.testing.assert_allclose(out_sim, out_fm4, atol=1e-5)
+
+        # At full alpha=1.0, AddAlpha (0.50) is 2x brighter than DX9 Additive (0.25) on midtones!
+        alp_full = np.array([1.0], dtype=np.float32)
+        b_fm3 = blend_dx9_pixels(dst, src, alp_full, filter_mode=3)
+        b_fm4 = blend_dx9_pixels(dst, src, alp_full, filter_mode=4)
+        self.assertGreater(float(b_fm4[0, 0] - dst[0, 0]), float(b_fm3[0, 0] - dst[0, 0]) * 1.9)
+
+    def test_audit_rules_positive_and_negative(self) -> None:
+        cache = BlpCache(RESOURCE_DIR)
+        # Clean upgraded assets pass with 0 errors and 0 warnings
+        for rel in ("astral/models/AstralBeamRay.mdx", "astral/models/AstralMaiden.mdx", "astral/models/AstralMaiden_Portrait.mdx"):
+            rep = audit_parsed_model(parse_mdx_file(RESOURCE_DIR / rel, RESOURCE_DIR), cache, resource_root=RESOURCE_DIR)
+            self.assertEqual(rep["errors"], 0, rel)
+            self.assertEqual(rep["warnings"], 0, f"Unexpected warnings in {rel}: {rep['issues']}")
+
+        # Legacy FM3 asset triggers warning by default and error under --strict-vfx
+        dk_parsed = parse_mdx_file(RESOURCE_DIR / "dragonknight/models/DragonBreathCone.mdx", RESOURCE_DIR)
+        rep_norm = audit_parsed_model(dk_parsed, cache, strict_vfx=False, resource_root=RESOURCE_DIR)
+        codes = {i["code"] for i in rep_norm["issues"]}
+        self.assertIn("MTLS_ADDITIVE_DARKENING", codes)
+        self.assertIn("TXAN_U_SEAM_GAP", codes)
+        self.assertEqual(rep_norm["errors"], 0)
+
+        rep_strict = audit_parsed_model(dk_parsed, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        self.assertGreater(rep_strict["errors"], 0)
+
+        # Synthetic hero missing CLID & portrait missing CAMS must fail with error
+        hero_bad = parse_mdx_file(RESOURCE_DIR / "astral/models/AstralMaiden.mdx", RESOURCE_DIR)
+        hero_bad["collisions"] = []
+        rep_h = audit_parsed_model(hero_bad, cache, resource_root=RESOURCE_DIR)
+        self.assertIn("HERO_MISSING_CLID", {i["code"] for i in rep_h["issues"]})
+        self.assertGreater(rep_h["errors"], 0)
+
+        port_bad = parse_mdx_file(RESOURCE_DIR / "astral/models/AstralMaiden_Portrait.mdx", RESOURCE_DIR)
+        port_bad["cameras"] = []
+        rep_p = audit_parsed_model(port_bad, cache, resource_root=RESOURCE_DIR)
+        self.assertIn("PORTRAIT_MISSING_CAMS", {i["code"] for i in rep_p["issues"]})
+        self.assertGreater(rep_p["errors"], 0)
+
+        # Full directory audit completes cleanly with 0 blocking errors
+        summary = audit_directory(RESOURCE_DIR, strict_vfx=False)
+        self.assertEqual(summary["totalErrors"], 0)
+        self.assertGreaterEqual(summary["totalModels"], 78)
+
+
+class TestOffscreenRendererAndHttpServer(unittest.TestCase):
+    def test_offscreen_renders_vfx_hero_portrait_and_ab(self) -> None:
+        cache = BlpCache(RESOURCE_DIR)
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            for rel, ab in (
+                ("astral/models/AstralBeamRay.mdx", False),
+                ("astral/models/AstralMaiden.mdx", False),
+                ("astral/models/AstralMaiden_Portrait.mdx", False),
+                ("loot/models/LootBeamR5.mdx", True),
+            ):
+                img, rep = render_asset_sheet(RESOURCE_DIR / rel, RESOURCE_DIR, cache, ab_addalpha=ab, cell=128)
+                self.assertEqual(rep["errors"], 0)
+                self.assertGreater(img.width, 200)
+                self.assertGreater(img.height, 150)
+                arr = np.asarray(img, dtype=np.float32)
+                self.assertGreater(float(arr.std()), 12.0, f"Render looks blank for {rel}")
+                out_p = out_dir / (Path(rel).stem + ".png")
+                img.save(out_p)
+                self.assertTrue(out_p.is_file() and out_p.stat().st_size > 2000)
+
+                if ab:
+                    # On LootBeamR5 (3 FM3 layers), real DX9 FM3 row and simulated AddAlpha row must differ measurably
+                    cell_h = 128
+                    top_row = arr[52 : 52 + cell_h, :, :]
+                    bot_row = arr[52 + cell_h + 30 : 52 + cell_h * 2 + 30, :, :]
+                    diff = float(np.abs(top_row - bot_row).mean())
+                    max_diff = float(np.abs(top_row - bot_row).max())
+                    self.assertGreater(diff, 0.05, f"FM3 vs AddAlpha A/B rows look identical (diff={diff})")
+                    self.assertGreater(max_diff, 15.0, f"FM3 vs AddAlpha peak pixel delta too small ({max_diff})")
+
+    def test_http_server_endpoints_and_security(self) -> None:
+        httpd, _backend = create_server("127.0.0.1", 0, RESOURCE_DIR)
+        port = httpd.server_address[1]
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        try:
+            base = f"http://127.0.0.1:{port}"
+            for static_path in ("/", "/style.css", "/mdx_scene.js", "/webgl_renderer.js", "/app.js"):
+                with urlopen(base + static_path) as r:
+                    self.assertEqual(r.status, 200)
+                    self.assertGreater(len(r.read()), 100)
+
+            with urlopen(base + "/api/models") as r:
+                catalog = json.loads(r.read().decode("utf-8"))
+                self.assertGreaterEqual(catalog["counts"]["all"], 78)
+                self.assertGreaterEqual(catalog["counts"]["hero"], 3)
+
+            with urlopen(base + "/api/model?path=astral/models/AstralMaiden.mdx") as r:
+                payload = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(payload["model"]["assetType"], "hero")
+                self.assertEqual(payload["pairedPortrait"], "astral/models/AstralMaiden_Portrait.mdx")
+                self.assertEqual(payload["audit"]["errors"], 0)
+
+            with urlopen(base + "/api/mtime?path=astral/models/AstralMaiden.mdx") as r:
+                mt = json.loads(r.read().decode("utf-8"))
+                self.assertGreater(mt["stamp"], 0)
+
+            with urlopen(base + "/api/texture?path=astral/textures/AstralBeamTex.blp") as r:
+                png = r.read()
+                self.assertTrue(png.startswith(b"\x89PNG"))
+
+            # Path traversal must be rejected (400 or 404)
+            with self.assertRaises(HTTPError) as ctx:
+                urlopen(base + "/api/model?path=../../AGENTS.md")
+            self.assertIn(ctx.exception.code, (400, 404))
+
+            # Phase 2 Live-Lua Skill Replay HTTP endpoints
+            with urlopen(base + "/api/replay/skills") as r:
+                sk = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(sk["ok"])
+                self.assertGreaterEqual(len(sk["heroes"]), 7)
+
+            with urlopen(base + "/api/replay/run?hero=H009&slot=r&tx=480&ty=220&terrain=slope&dummy=single") as r:
+                rep = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(rep["castOk"])
+                self.assertEqual(rep["audit"]["errors"], 0)
+                self.assertGreaterEqual(rep["audit"]["beamMetrics"]["samples"], 50)
+                self.assertLess(rep["audit"]["beamMetrics"]["maxTipErr"], 25.0)
+        finally:
+            _backend.close()
+            httpd.shutdown()
+            httpd.server_close()
+
+
+class TestPhase2SkillChoreographyReplay(unittest.TestCase):
+    def test_live_lua_skill_replay_and_3d_beam_accuracy(self) -> None:
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            # H009:r on both flat & slope terrains with single stationary dummy at (480, 220)
+            for terrain in ("flat", "slope"):
+                rec = client.record_skill(
+                    "H009", "r", target_x=480, target_y=220, terrain_mode=terrain, dummy_mode="single"
+                )
+                self.assertTrue(rec["castOk"], terrain)
+                self.assertEqual(rec["errors"], [], terrain)
+                self.assertEqual(rec["audit"]["errors"], 0, f"{terrain}: {rec['audit']['issues']}")
+                self.assertEqual(rec["telemetry"]["leakedEffects"], [], terrain)
+                bm = rec["audit"]["beamMetrics"]
+                self.assertGreaterEqual(bm["samples"], 50, terrain)
+                self.assertLess(bm["maxTipErr"], 25.0, f"Beam drift on {terrain}: {bm}")
+
+            # H008:q/r and H010:q/w/r must execute cleanly with 0 leaks & 0 Lua errors
+            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r")):
+                rec = client.record_skill(hero, slot, target_x=480, target_y=220, terrain_mode="slope", dummy_mode="single")
+                self.assertTrue(rec["castOk"], f"{hero}:{slot}")
+                self.assertEqual(rec["errors"], [], f"{hero}:{slot}")
+                self.assertEqual(rec["audit"]["errors"], 0, f"{hero}:{slot}: {rec['audit']['issues']}")
+                self.assertEqual(rec["telemetry"]["leakedEffects"], [], f"{hero}:{slot}")
+
+            # Verify 5-frame 3D storyboard renders cleanly for H009:r
+            rec_sb = client.record_skill("H009", "r", target_x=480, target_y=220, terrain_mode="slope", dummy_mode="pack")
+            cache = BlpCache(RESOURCE_DIR)
+            img = render_skill_storyboard(rec_sb, RESOURCE_DIR, cache, cell=144)
+            self.assertGreater(img.width, 600)
+            self.assertGreater(float(np.asarray(img, dtype=np.float32).std()), 15.0)
+        finally:
+            client.close()
+
+    def test_skill_audit_catches_all_5_kkwe_red_lines(self) -> None:
+        # Synthetic recording violating all 5 KKWE rules simultaneously
+        bad_rec = {
+            "dt": 0.05,
+            "errors": [],
+            "frames": [
+                {
+                    "t": 0.5,
+                    "units": [{"id": 1, "role": "caster", "flyHeight": 220, "x": 0, "y": 0, "z": 220, "terrainZ": 0}],
+                    "effects": [
+                        {
+                            "id": 10, "modelPath": "astral/models/AstralBeamRay.mdx",
+                            "x": 0, "y": 0, "z": 250, "pitchDeg": 25.0,
+                            # Identity mat4 points straight along +X (760, 0, 250), far away from impact (400, 300, 16)
+                            "mat4": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,250,1],
+                        },
+                        {
+                            "id": 11, "modelPath": "astral/models/AstralBeamImpact.mdx",
+                            "x": 400, "y": 300, "z": 16, "pitchDeg": None,
+                            "mat4": [1,0,0,0, 0,1,0,0, 0,0,1,0, 400,300,16,1],
+                        },
+                    ],
+                }
+            ] * 10,
+            "telemetry": {
+                "leakedEffects": [{"id": 10, "modelPath": "astral/models/AstralBeamRay.mdx", "createdAt": 0.0}],
+                "transformBatches": [
+                    {"t": 0.1, "fxId": 10, "isCreate": False, "ops": ["Reset", "RotZ", "RotY", "Scale"]}
+                ],
+                "animEvents": [{"t": 0.0, "role": "caster", "anim": "spell channel"}],
+                "setUnitPosSwallows": [{"t": 0.0, "unitId": 1, "x": 200, "y": 0}],
+                "dedupCollisions": [{"t": 0.05, "modelPath": "common/models/VfxSlashCross.mdx", "x": 100, "y": 100}],
+            },
+        }
+        au = audit_skill_replay(bad_rec, RESOURCE_DIR)
+        codes = {i["code"] for i in au["issues"]}
+        self.assertIn("SKILL_EFFECT_HANDLE_LEAK", codes)
+        self.assertIn("SKILL_BEAM_AIM_DRIFT", codes)
+        self.assertIn("SKILL_ANCL_ANIM_DROP", codes)
+        self.assertIn("SKILL_SETUNITPOS_SWALLOW", codes)
+        self.assertIn("SKILL_DEDUP_COLLISION", codes)
+        self.assertGreaterEqual(au["errors"], 3)
+        self.assertGreaterEqual(au["warnings"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

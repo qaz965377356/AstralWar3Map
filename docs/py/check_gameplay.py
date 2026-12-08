@@ -201,6 +201,21 @@ def main():
         else:
             print("[SKIP] tools/ui_studio/test_ui_studio.py (Pillow not installed)")
 
+    # 伪实机 VFX & Hero Studio 自动化体检（需 Pillow + NumPy；覆盖 78 个 MDX800 解析、DX9 混合数学、英雄/头像规范与离屏渲染）
+    vfx_studio_test = ROOT / 'tools' / 'vfx_studio' / 'test_vfx_studio.py'
+    if vfx_studio_test.is_file():
+        try:
+            import PIL  # noqa: F401
+            import numpy  # noqa: F401
+            has_vfx_deps = True
+        except ImportError:
+            has_vfx_deps = False
+        if has_vfx_deps:
+            print("[RUN] tools/vfx_studio/test_vfx_studio.py")
+            subprocess.run([sys.executable, str(vfx_studio_test)], cwd=ROOT, check=True)
+        else:
+            print("[SKIP] tools/vfx_studio/test_vfx_studio.py (Pillow/NumPy not installed)")
+
     print(f"[OK] {len(lua_files)} Lua files & {len(found)} suites passed.")
 
 
