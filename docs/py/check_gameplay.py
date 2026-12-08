@@ -187,6 +187,20 @@ def main():
         print(f"[RUN] {path.name}")
         subprocess.run([lua, str(path)], cwd=ROOT, check=True)
 
+    # 伪实机 UI Studio 自动化体检（需 Pillow；覆盖 12 场景 Lua 零报错 + 0 布局越界/遮挡/溢出 + 交互与写回）
+    ui_studio_test = ROOT / 'tools' / 'ui_studio' / 'test_ui_studio.py'
+    if ui_studio_test.is_file():
+        try:
+            import PIL  # noqa: F401
+            has_pil = True
+        except ImportError:
+            has_pil = False
+        if has_pil:
+            print("[RUN] tools/ui_studio/test_ui_studio.py")
+            subprocess.run([sys.executable, str(ui_studio_test)], cwd=ROOT, check=True)
+        else:
+            print("[SKIP] tools/ui_studio/test_ui_studio.py (Pillow not installed)")
+
     print(f"[OK] {len(lua_files)} Lua files & {len(found)} suites passed.")
 
 

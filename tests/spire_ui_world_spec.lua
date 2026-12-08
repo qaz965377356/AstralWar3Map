@@ -247,10 +247,18 @@ do
     SpireWorld.tick(0.5, Mode.getState())
     eq(Mode.getState().floor, 2, "walking into portal after draft transitions to 2F")
 
-    -- UI 快照校验
+    -- UI 快照校验（含阶段二新增的遗物/流派/难度/头像只读字段）
     local snap = SpireUI.getSnapshot(0)
     assert(snap ~= nil and snap.floor == 2 and snap.heroId == "H001", "UI snapshot accurate on 2F")
     assert(#snap.skillRows == 4 and snap.skillRows[1].unlocked == true, "UI snapshot exposes Q/W/E/R progression")
+    assert(type(snap.relics) == "table" and #snap.relics >= 1 and snap.relics[1].icon ~= nil,
+        "UI snapshot exposes owned relics with icon and rarity")
+    assert(type(snap.synergyCounts) == "table" and type(snap.synergyTiers) == "table",
+        "UI snapshot exposes synergy counts and tiers")
+    assert(type(snap.difficultyName) == "string" and snap.difficultyName ~= "",
+        "UI snapshot exposes difficulty display name")
+    assert(type(snap.heroChoices) == "table" and snap.heroChoices[0] == "H001",
+        "UI snapshot exposes heroChoices for battle card avatars")
 end
 
 -- ============================================================================
