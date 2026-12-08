@@ -170,7 +170,7 @@ function UiPool.register(name, root, opts)
     end
 end
 
----关闭同组其它弹窗
+---关闭同组其它弹窗（原子切换期间静默收起，避免瞬时触发 onModalStateChanged 导致闪烁或回弹）
 local function closeGroupMembers(group, except)
     if group == nil then
         return
@@ -181,8 +181,11 @@ local function closeGroupMembers(group, except)
     end
     for i = 1, #members do
         local other = members[i]
-        if other ~= except and _registry[other] ~= nil and _registry[other].visible then
-            UiPool.close(other)
+        local rec = other ~= except and _registry[other] or nil
+        if rec ~= nil and rec.visible then
+            Bridge.UI.setVisible(rec.root, false)
+            rec.visible = false
+            removeFromStack(other)
         end
     end
 end
