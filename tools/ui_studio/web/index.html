@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>War3 UI Studio · 碎渊高塔伪实机编辑器</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <strong>War3 UI Studio</strong>
+      <span class="badge-dim">0.80 × 0.60</span>
+    </div>
+
+    <div class="toolbar-group">
+      <div class="segmented" id="modeSwitch">
+        <button data-mode="interact" class="active" title="点击触发真实 Lua 回调 / 悬停显示 Tooltip (快捷键 E)">交互模式</button>
+        <button data-mode="edit" title="点选、拖拽移动、拉边缩放与配置写回 (快捷键 E)">编辑模式</button>
+      </div>
+
+      <label class="ctrl-inline">
+        <span>英雄</span>
+        <select id="heroSelect"></select>
+      </label>
+
+      <label class="ctrl-inline">
+        <span>视口</span>
+        <select id="aspectSelect">
+          <option value="4:3">4:3 基准</option>
+          <option value="16:9-stretch">16:9 实机拉伸</option>
+          <option value="16:9-fit">16:9 等比留边</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btnToggleNative" class="pill active" title="显示/隐藏 War3 原生底栏、小地图、6格背包、12格技能栏">原生底栏</button>
+      <button id="btnToggleGrid" class="pill" title="0.05 坐标网格 (快捷键 G)">网格</button>
+      <button id="btnToggleAudit" class="pill active" title="红框标记布局体检问题">体检红框</button>
+
+      <label class="pill file-pill" title="载入实机截图或参考 UI 截图作为画布底图">
+        <span>垫参考图</span>
+        <input type="file" id="bgFileInput" accept="image/*" hidden />
+      </label>
+      <input type="range" id="bgOpacity" min="0" max="100" value="55" title="参考底图透明度" class="opacity-slider" />
+      <button id="btnClearBg" class="icon-btn" title="清除参考底图" style="display:none">✕</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="btnTick" class="btn-subtle" title="推进模拟计时器 1 秒">+1s</button>
+      <button id="btnReload" class="btn-gold" title="重启 Lua 沙箱加载最新代码 (快捷键 R)">热重载 Lua</button>
+      <button id="btnExportPng" class="btn-subtle" title="调用同源 Pillow 渲染器导出高清 PNG">导出 PNG</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Sidebar -->
+    <aside class="sidebar left-pane">
+      <div class="pane-tabs">
+        <button data-tab="scenes" class="active">场景 (12)</button>
+        <button data-tab="tree">Frame 树</button>
+        <button data-tab="audit">体检 <span id="auditCountBadge" class="count-badge">0</span></button>
+      </div>
+
+      <section id="tab-scenes" class="tab-panel active">
+        <div id="sceneList" class="scene-list"></div>
+      </section>
+
+      <section id="tab-tree" class="tab-panel">
+        <div class="tree-controls">
+          <input type="text" id="treeSearch" placeholder="搜索 Frame 名称 / 文本..." />
+          <label class="chk-inline"><input type="checkbox" id="treeOnlyVis" checked /> 仅可见</label>
+        </div>
+        <div id="frameTree" class="frame-tree"></div>
+      </section>
+
+      <section id="tab-audit" class="tab-panel">
+        <div id="auditList" class="audit-list"></div>
+      </section>
+    </aside>
+
+    <!-- Center Canvas -->
+    <section class="stage-pane">
+      <div class="stage-wrap" id="stageWrap">
+        <div class="viewport aspect-4-3" id="viewport">
+          <img id="bgUnderlay" class="bg-underlay" alt="" style="display:none" />
+          <div class="ui-space" id="uiSpace">
+            <div class="grid-layer" id="gridLayer" style="display:none"></div>
+            <div class="native-layer" id="nativeLayer"></div>
+            <div class="frames-layer" id="framesLayer"></div>
+            <div class="audit-layer" id="auditLayer"></div>
+            <div class="snap-layer" id="snapLayer"></div>
+            <div class="edit-layer" id="editLayer"></div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span id="statusCoord">War3: (0.000, 0.000)</span>
+        <span id="statusMeta">场景: —</span>
+        <span id="statusCounts">可见帧: 0</span>
+        <span id="statusErrors" class="status-ok">Lua 报错: 0</span>
+      </footer>
+    </section>
+
+    <!-- Right Inspector -->
+    <aside class="sidebar right-pane">
+      <div class="pane-header">
+        <strong>属性检视器</strong>
+        <button id="btnClearAllOverrides" class="btn-mini" title="清空全部临时拖拽覆盖">清空覆盖</button>
+      </div>
+      <div id="inspectorEmpty" class="empty-hint">
+        切换到 <b>编辑模式 (E)</b> 点击画布控件，或在左侧 <b>Frame 树</b> 中选中任意节点即可实时调参、拖拽缩放与写回配置。<br /><br />
+        小技巧：<br />
+        • 拖拽默认优先选逻辑容器（按住 <code>Alt</code> 可精准选内部子帧）<br />
+        • 选中后可用方向键按 <code>0.001</code> 精细微调（<code>Shift</code> + 方向键 <code>0.010</code>）<br />
+        • <code>Cmd/Ctrl+S</code> 可快速保存已绑定配置项
+      </div>
+
+      <div id="inspectorBody" class="inspector-body" style="display:none">
+        <div class="insp-title-row">
+          <div class="insp-name" id="inspName">—</div>
+          <span class="tag-pill" id="inspTag">BACKDROP</span>
+        </div>
+        <div class="insp-sub" id="inspSource">源码: —</div>
+        <div class="insp-bind" id="inspBind"></div>
+
+        <div class="insp-section">
+          <div class="section-label">坐标与尺寸 (War3 0.80×0.60 左下原点)</div>
+          <div class="num-grid">
+            <label><span>X (左)</span><input type="number" step="0.002" id="inX" /></label>
+            <label><span>Y (下)</span><input type="number" step="0.002" id="inY" /></label>
+            <label><span>W (宽)</span><input type="number" step="0.002" id="inW" /></label>
+            <label><span>H (高)</span><input type="number" step="0.002" id="inH" /></label>
+            <label><span>透明</span><input type="number" step="5" min="0" max="255" id="inAlpha" /></label>
+            <label><span>字号</span><input type="number" step="0.0005" id="inFont" /></label>
+          </div>
+          <div class="quick-align">
+            <button id="btnCenterX" class="btn-mini">水平居中</button>
+            <button id="btnCenterY" class="btn-mini">垂直居中</button>
+            <button id="btnSelectParent" class="btn-mini">选父容器</button>
+          </div>
+        </div>
+
+        <div class="insp-section" id="inspTexSection">
+          <div class="section-label">贴图资源</div>
+          <div class="tex-preview-row">
+            <img id="inspTexImg" class="tex-thumb" alt="" />
+            <div class="tex-path" id="inspTexPath">—</div>
+          </div>
+        </div>
+
+        <div class="insp-section" id="inspTextSection">
+          <div class="section-label">原始文本</div>
+          <pre class="raw-text" id="inspTextRaw"></pre>
+        </div>
+
+        <div class="insp-actions">
+          <button id="btnSaveCfg" class="btn-gold full-w">保存写回 ui_layout_cfg.lua</button>
+          <button id="btnCopyLua" class="btn-subtle full-w">复制 Lua 定位补丁</button>
+          <button id="btnRevertFrame" class="btn-danger full-w">撤销本帧临时修改</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
