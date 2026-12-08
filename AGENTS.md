@@ -6,7 +6,7 @@
 
 1. **先读手册**：核心规范、事件清单与多类型玩法示例见 [通用框架规范与新图工作流](docs/通用框架规范与新图工作流.md)；涉及 **3D 模型 / 技能特效 / 贴图 / 3D 光束旋转** 必读 [特效与模型制作规范](docs/特效与模型制作规范.md)。
 2. **确认模式与层边界**：当前激活模式由 [mode_cfg.lua](scripts/config/mode_cfg.lua)（`active = "astral_spire"`）决定，模式入口位于 `scripts/modes/astral_spire.lua`。禁止反向跨层 `require`。
-3. **测试与收口**：修改后补齐 `tests/*_spec.lua` 正反例，并在根目录跑通 `python3 docs/py/check_gameplay.py`（自动含 `tools/ui_studio/test_ui_studio.py` 12 场景 UI 体检）；涉及 UI 改动须用 `tools/ui_studio/render_preview.py --native-hud` 离屏出图视觉复核，并运行 `python3 docs/py/build_map.py --sync-only` 同步镜像脚本。
+3. **测试与收口**：修改后补齐 `tests/*_spec.lua` 正反例，并在根目录跑通 `python3 docs/py/check_gameplay.py`（自动含 `tools/ui_studio/test_ui_studio.py` 12 场景 UI 体检与 `tools/vfx_studio/test_vfx_studio.py` 78 模型 DX9/英雄体检）；涉及 UI 改动须用 `tools/ui_studio/render_preview.py --native-hud`、涉及特效/英雄模型改动须用 `tools/vfx_studio/render_preview.py` 离屏出图视觉复核，并运行 `python3 docs/py/build_map.py --sync-only` 同步镜像脚本。
 
 ## 五层单向架构与职责
 
@@ -29,6 +29,7 @@
    - War3 1.27a `MTLS` 发光材质**必须用 `AddAlpha (4)`**，严禁用 `Additive (3)`（后者 `SRC_COLOR*SRC_COLOR` 会压暗 70%～85% 且忽略 Alpha 淡出）；高冲击光束/爆点底层应垫暗色 `Blend (2)` 对比层；滚动 `TXAN` 贴图 U 轴必须无缝且严禁头尾渐隐。
    - 3D 指向光束严格按 `Reset → Size(1.0) → MatScale → RotateY(+pitch) → RotateZ(yaw)` 顺序变换并叠加 `getTerrainZ`（仅用于视觉）；持续大招必须单句柄 0.05s 复用并做 `ANcl` `0.20s` 动画保活。
    - `EVENT_PLAYER_UNIT_SPELL_EFFECT` 内施法者瞬步必须用 `Bridge.Unit.setXYKeepOrder`（`SetUnitX/Y`），严禁 `SetUnitPosition` 或 `DzSetUnitAbilityCool(..., nil)` 吞掉原生冷却。
+   - 改动任何 `.mdx` 特效、英雄/3D头像模型或 `spire_skills.lua` / `spire_vfx_director.lua` 技能编排后，用 `python3 tools/vfx_studio/server.py --open` 在 WebGL2 60fps 伪实机工坊（支持资产/英雄检查与真 Lua 技能连招 3D 回放双模式、DX9/AddAlpha A/B 对比、4 种地面底衬、CAMS 头像与 ATCH/CLID 诊断）交互检查，并用 `python3 tools/vfx_studio/render_preview.py`（`--model` / `--all-heroes` / `--skill H009:r`）+ `python3 tools/vfx_studio/vfx_audit.py` 做离屏复核与结构审计。
 
 7. **UI 布局与伪实机验证红线**（工具位于 `tools/ui_studio/`）：
    - 所有常驻 HUD 根帧坐标须收口至 `scripts/config/ui_layout_cfg.lua` 并在 `tools/ui_studio/layout_writer.py` 登记绑定，禁止在 `spire_ui.lua` 散落不可维护的魔法坐标；弹窗开启时须通过 `UiPool.onModalStateChanged` 自动隐藏四周常驻 HUD，严禁战报/任务卡遮挡弹窗或 `[X]` 关闭按钮。

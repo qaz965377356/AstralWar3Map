@@ -19,8 +19,8 @@ Use this procedure whenever authoring or upgrading Warcraft III 1.27a / KKWE `.m
    - *Exception*: `PRE2` particle emitters already map `FilterMode = 1 (Additive)` to `SRC_ALPHA, ONE`; only `MTLS` layers must use `AddAlpha (4)`.
 2. **Pair bright `AddAlpha (4)` cores with dark `Blend (2)` contrast under-layers**:
    - On bright grass/stone terrain, pure additive VFX wash out. Put a dark semi-transparent `Blend (2)` sheath/scorch crater underneath (e.g. dark violet sheath on beams, charred crater on impacts), then stack pure-white core + saturated neon `AddAlpha (4)` layers on top.
-3. **Prevent white-out blowout (`GEOA` / `RIBB` BGR colors)**:
-   - When reusing white textures on meshes/ribbons, write explicit colors into `GEOA` / `RIBB` (note: MDX800 stores color triplets in **BGR byte order**, not RGB) or bake saturated gradients into the `.blp`.
+3. **Prevent white-out blowout (`GEOA` / `RIBB` colors)**:
+   - When reusing white textures on meshes/ribbons, write explicit colors into `GEOA` / `RIBB` or bake saturated gradients into the `.blp`. Note (verified against `4eb0da/war3-model` & `flowtsohg/mdx-m3-viewer`): binary MDX800 static `GEOA.color`, `RIBB.color`, and `PRE2.SegmentColor` are **RGB**; only MDL text and animated `KGAC` keyframes are **BGR**.
 4. **Keep scrolling `TXAN` U-axis textures 100% seamless**:
    - Never multiply a U-axis head/tail fade (`u_fade`) onto scrolling beam/stream textures—it creates periodic dark gaps mid-beam. Fade only along V edges or via `MTLS` alpha tracks.
 5. **Match geometry to silhouette (avoid visual artifacts)**:
@@ -37,10 +37,9 @@ Use this procedure whenever authoring or upgrading Warcraft III 1.27a / KKWE `.m
    - Codec / BLP1 / preview renderer: `docs/py/mdx800_codec.py`
 2. **Generate assets and contact-sheet previews**:
    - Run `python docs/py/vfx_model_forge.py` or `python docs/py/build_astral_maiden.py --vfx-only`.
-3. **Run pixel-level Visual QA (mandatory)**:
-   - Inspect generated `docs/art/*_preview.png` sheets. (In long sessions `>150k` tokens or for multi-sheet audits, delegate inspection to a read-only `research` subagent returning text-only findings.)
+3. **Run pixel-level Visual QA & DX9 Studio Audit (mandatory)**:
+   - Inspect in real-time WebGL2 (`python3 tools/vfx_studio/server.py --open`, checking dark slate + bright grass + live DX9 vs AddAlpha A/B toggle) and generate DX9-faithful offscreen sheets (`python3 tools/vfx_studio/render_preview.py --model <rel.mdx> --out /tmp/vfx_preview`).
    - Check brightness/saturation, contrast on dark & light ground, absence of rectangular card edges, absence of wireframe/ring misuse, and smooth nose/tail tapers. Iterate until clean `PASS`.
 4. **Verify MDX800 binary, `FilterMode`, BLP1, and imports**:
-   - Parse every `.mdx` with `tools/vfx_toolkit/node_modules/war3-model` (`parseMDX`) asserting `Version === 800` and glowing `MTLS` layers have `FilterMode === 4`.
-   - Confirm all `.blp` files start with `BLP1`.
-   - Run `python docs/py/build_map.py` and `python docs/py/check_resource_imports.py`.
+   - Run `python3 tools/vfx_studio/vfx_audit.py --model <rel.mdx> --strict-vfx` (or full repo `python3 tools/vfx_studio/vfx_audit.py`) asserting `Version === 800`, glowing `MTLS` layers have `FilterMode === 4`, seamless U-scroll, and valid `BLP1` headers.
+   - Run `python3 docs/py/build_map.py --sync-only` (or `python docs/py/build_map.py` on Windows) and `python3 docs/py/check_resource_imports.py`.
