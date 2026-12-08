@@ -44,6 +44,13 @@ Run from the repository root:
    ```powershell
    python -c "import subprocess,shutil;lua=shutil.which('lua') or 'lua';[subprocess.run([lua,'tests/astral_spire_spec.lua'],check=True,stdout=subprocess.DEVNULL) for _ in range(20)];print('STABILITY_20X_OK')"
    ```
+6. **Verify Live-Lua UI Studio 12-scene layout audit & offscreen visual QA (mandatory for any UI change)**:
+   ```sh
+   python3 tools/ui_studio/test_ui_studio.py
+   python3 tools/ui_studio/render_preview.py --native-hud --aspect 4:3 --out /tmp/ui_qa_43
+   python3 tools/ui_studio/render_preview.py --native-hud --aspect 16:9-stretch --scenes combat,combat_coop4,lobby,draft,equip --out /tmp/ui_qa_169
+   ```
+   Confirm `luaErr=0`, `auditErr=0`, `auditWarn=0` across all 12 scenes and visually inspect the rendered PNGs before handoff.
 
 ## 3. Handoff Report Template
 
