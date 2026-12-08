@@ -20,6 +20,7 @@ local PanelHeroStatus = require "ui_core.panel_hero_status"
 local UiLayoutCfg = require "config.ui_layout_cfg"
 
 local Draft = require "systems.draft_system"
+local Relics = require "systems.relic_system"
 local Meta = require "systems.meta_progression"
 local Balance = require "config.spire_balance_cfg"
 local Content = require "config.spire_content_cfg"
@@ -37,6 +38,70 @@ local SYNERGY_BTN_ICONS = {
     frost   = [[common\icons\BTNCommonTowerShield.blp]],
     blood   = [[common\icons\BTNCommonBattleAxe.blp]],
     arcane  = [[common\icons\BTNCommonArcaneStaff.blp]],
+}
+
+local SYNERGY_SHORT_NAMES = {
+    flame   = "炽焰",
+    thunder = "疾雷",
+    frost   = "极寒",
+    blood   = "嗜血",
+    arcane  = "秘法",
+}
+
+local RELIC_BY_ID = {}
+for i = 1, #(Content.relics or {}) do
+    local r = Content.relics[i]
+    if r and r.id then
+        RELIC_BY_ID[r.id] = r
+    end
+end
+
+local ROOM_QUEST_META = {
+    combat = {
+        badge = "常规清剿", color = "c5d0e0", barTex = UiLayoutCfg.tex.barGold,
+        rewardIcon = [[common\icons\BTNCommonTreasureChest.blp]],
+        rewardText = "三选一遗物 + 星尘",
+    },
+    elite = {
+        badge = "精英悬赏", color = "c084fc", barTex = UiLayoutCfg.tex.barFlame,
+        rewardIcon = [[common\icons\BTNCommonRubyRing.blp]],
+        rewardText = "限时高阶装备 + 遗物",
+    },
+    elemental = {
+        badge = "元素试炼", color = "38bdf8", barTex = UiLayoutCfg.tex.barMp,
+        rewardIcon = [[common\icons\BTNCommonArcaneStaff.blp]],
+        rewardText = "元素共鸣额外遗物",
+    },
+    survival = {
+        badge = "生存防线", color = "4ade80", barTex = UiLayoutCfg.tex.barHp,
+        rewardIcon = [[common\icons\BTNCommonTowerShield.blp]],
+        rewardText = "星尘嘉奖 + 构筑三选一",
+    },
+    gauntlet = {
+        badge = "连波歼灭", color = "fb923c", barTex = UiLayoutCfg.tex.barFlame,
+        rewardIcon = [[common\icons\BTNCommonIronHelm.blp]],
+        rewardText = "1.45x 星尘 + 机制改造",
+    },
+    miniboss = {
+        badge = "守关首领", color = "f87171", barTex = UiLayoutCfg.tex.barFlame,
+        rewardIcon = [[common\icons\BTNCommonTreasureChest.blp]],
+        rewardText = "高阶神装 + 丰厚星尘",
+    },
+    boss = {
+        badge = "终焉首领", color = "f87171", barTex = UiLayoutCfg.tex.barFlame,
+        rewardIcon = [[common\icons\BTNCommonSunAmulet.blp]],
+        rewardText = "传说遗物 + 通关荣耀",
+    },
+    shop = {
+        badge = "黑市营地", color = "ffd166", barTex = UiLayoutCfg.tex.barGold,
+        rewardIcon = [[common\icons\BTNCommonTreasureChest.blp]],
+        rewardText = "消耗星尘整备补给",
+    },
+    event = {
+        badge = "虚空奇遇", color = "c084fc", barTex = UiLayoutCfg.tex.barMp,
+        rewardIcon = [[common\icons\BTNCommonShadowCloak.blp]],
+        rewardText = "抉择奇遇或诅咒契约",
+    },
 }
 
 local SpireUI = {}
@@ -174,6 +239,24 @@ function SpireUI.getSnapshot(pid)
             bossHpPct = 0
         end
     end
+    local rawRelics = Relics.list(p) or {}
+    local relicList = {}
+    for i = 1, #rawRelics do
+        local entry = rawRelics[i]
+        local def = RELIC_BY_ID[entry.id]
+        if def then
+            relicList[#relicList + 1] = {
+                id = def.id,
+                name = def.name,
+                icon = def.icon or [[common\icons\BTNCommonScrollTome.blp]],
+                rarity = def.rarity or 1,
+                tags = def.tags or {},
+                desc = def.desc or "",
+                stacks = entry.stacks or 1,
+            }
+        end
+    end
+    local diffCfg = Balance.difficulties[st.difficulty]
     return {
         pid = p,
         leaderPid = st.leaderPid,
@@ -197,10 +280,14 @@ function SpireUI.getSnapshot(pid)
         stardust = st.stardust[p] or 0,
         heroId = heroId,
         heroName = hcfg and hcfg.name or heroId,
+        heroChoices = st.heroChoices or {},
         heroLevel = sk and sk.level or 1,
         skillPoints = sk and sk.skillPoints or 0,
         dashCd = sk and (sk.dashCd or 0) or 0,
         skillRows = skillRows,
+        relics = relicList,
+        synergyCounts = SpireSynergy.getCounts(p) or {},
+        synergyTiers = SpireSynergy.getActiveTiers(p) or {},
         synergyText = SpireSynergy.formatSummary(p),
         starterSynergy = (st.starterSynergy and st.starterSynergy[p]) or "flame",
         reviveTokens = (st.reviveTokens and st.reviveTokens[p]) or 0,
@@ -211,6 +298,7 @@ function SpireUI.getSnapshot(pid)
         aiHeroId = st.aiHeroId,
         aiTactic = ai and ai.tactic or "follow",
         difficulty = st.difficulty,
+        difficultyName = (diffCfg and diffCfg.name) or ("N" .. tostring(st.difficulty or 1)),
         portals = st.nextPortals or {},
         shopInventory = (st.shopInventories and st.shopInventories[p]) or st.shopInventory,
         currentEvent = st.currentEvent,
@@ -235,136 +323,400 @@ function SpireUI.getSnapshot(pid)
     }
 end
 
----构建顶部常驻 HUD（含智能上下文复开/选门按钮，随时可恢复被关闭的三选一/奇遇/黑市/大厅）
-local function buildHud()
-    local root = UiKit.CreateBox({
-        name = "spire_hud_bar",
-        parent = Bridge.UI.getGameUI(),
-        w = 0.76,
-        h = 0.046,
+---智能上下文复开弹窗（随时恢复被关闭的三选一 / 奇遇 / 黑市 / 凯旋 / 能量门 / 大厅）
+local function openContextualModal()
+    local snap = SpireUI.getSnapshot(localPid())
+    if snap and snap.hasLocalPendingDraft and type(Draft.reopen) == "function" then
+        Draft.reopen(localPid())
+        SpireUI.refresh()
+        return
+    end
+    if snap and snap.phase == "hub" then
+        UiPool.open("spire_lobby")
+        SpireUI.refresh()
+        return
+    end
+    if snap and snap.phase == "room_event" and not snap.localEventDone then
+        UiPool.open("spire_event")
+        SpireUI.refresh()
+        return
+    end
+    if snap and snap.phase == "post_victory" then
+        if snap.allDraftsDone then
+            UiPool.open("spire_victory")
+            SpireUI.refresh()
+        elseif Bridge.Player and Bridge.Player.msg then
+            Bridge.Player.msg(Bridge.Player.localPlayer(), "|cffffaa44[等待]|r 还有队友未完成三选一构筑！", 2.5)
+        end
+        return
+    end
+    if snap and snap.phase == "room_shop" then
+        if UiPool.isVisible("spire_shop") then
+            UiPool.open("spire_portals")
+        else
+            UiPool.open("spire_shop")
+        end
+        SpireUI.refresh()
+        return
+    end
+    SpireUI.toggleModal("spire_portals")
+end
+
+local function syncRightColumnLayout()
+    local bc = _frames.battleCard
+    local qc = _frames.questCard
+    if not bc or not qc then
+        return
+    end
+    local bH = bc.state.collapsed and bc.cfg.miniH or (bc.state.currentFullH or bc.cfg.fullH)
+    local qTop = bc.cfg.top - bH - 0.006
+    Bridge.UI.setAbsPos(qc.box.root, Bridge.UI.Anchor.TOP_RIGHT, qc.cfg.right, qTop)
+end
+
+local function toggleBattleCardCollapse()
+    local bc = _frames.battleCard
+    if not bc then
+        return
+    end
+    bc.state.collapsed = not bc.state.collapsed
+    local targetH = bc.state.collapsed and bc.cfg.miniH or (bc.state.currentFullH or bc.cfg.fullH)
+    bc.box.setSize(bc.cfg.w, targetH)
+    bc.btnToggle.setText(bc.state.collapsed and "展" or "收")
+    for i = 1, #(bc.colHeads or {}) do
+        Bridge.UI.setVisible(bc.colHeads[i], not bc.state.collapsed)
+    end
+    for i = 1, 4 do
+        local row = bc.rows[i]
+        row.box.setVisible((not bc.state.collapsed) and row.active == true)
+    end
+    Bridge.UI.setVisible(bc.footTxt, not bc.state.collapsed)
+    syncRightColumnLayout()
+    if _frames.topHud and _frames.topHud.toggleBtn and not _frames.topHud.portalMode then
+        _frames.topHud.toggleBtn.setText(bc.state.collapsed and "战报 ∨" or "战报 ∧")
+    end
+end
+
+---构建顶部减负双件套：顶部居中状态胶囊 + 下方战报/选门挂件钮 + 右上紧凑资源条
+local function buildTopHud()
+    local gameUI = Bridge.UI.getGameUI()
+    local tb = UiLayoutCfg.hud.spireTopBanner
+    local tt = UiLayoutCfg.hud.spireTopToggle
+    local rs = UiLayoutCfg.hud.spireResStrip
+
+    local banner = UiKit.CreateBox({
+        name = "spire_top_banner",
+        parent = gameUI,
+        w = tb.w,
+        h = tb.h,
         borderTex = UiLayoutCfg.tex.borderGold,
-        fillTex = UiLayoutCfg.tex.fillObsidian,
-        fillAlpha = 238,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 236,
+        ignoreTrack = true,
     })
-    Bridge.UI.setAbsPos(root.root, Bridge.UI.Anchor.TOP, 0.40, 0.570)
+    Bridge.UI.setAbsPos(banner.root, Bridge.UI.Anchor.TOP, tb.x, tb.y)
+
+    local trim = Bridge.UI.createBackdrop("spire_top_trim", banner.root, UiLayoutCfg.tex.borderGoldBright, tb.w - 0.006, 0.002)
+    Bridge.UI.setRelPos(trim, Bridge.UI.Anchor.TOP, banner.root, Bridge.UI.Anchor.TOP, 0, -0.001)
+    Bridge.UI.setIgnoreTrackEvents(trim, true)
 
     local infoTxt = Bridge.UI.createText(
-        "spire_hud_txt", root.root, "碎渊高塔 · 备战中",
-        UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, 0.365, 0.038
+        "spire_top_txt", banner.root, "碎渊高塔 · 整备中",
+        UiLayoutCfg.fonts.sub, Bridge.UI.Align.CENTER, tb.w - 0.014, tb.h - 0.006
     )
-    Bridge.UI.setRelPos(infoTxt, Bridge.UI.Anchor.LEFT, root.root, Bridge.UI.Anchor.LEFT, 0.008, 0)
+    Bridge.UI.setRelPos(infoTxt, Bridge.UI.Anchor.CENTER, banner.root, Bridge.UI.Anchor.CENTER, 0, 0)
     Bridge.UI.setIgnoreTrackEvents(infoTxt, true)
 
-    local btnPortals = UiKit.CreateButton({
-        name = "spire_btn_portals", parent = root.root, w = 0.058, h = 0.026,
-        text = "选门", style = "green",
+    local toggleBtn = UiKit.CreateButton({
+        name = "spire_top_toggle",
+        parent = gameUI,
+        w = tt.w,
+        h = tt.h,
+        text = "战报 ∧",
+        style = "slate",
+        fontSize = UiLayoutCfg.fonts.badge,
         onClick = function()
-            local snap = SpireUI.getSnapshot(localPid())
-            if snap and snap.hasLocalPendingDraft and type(Draft.reopen) == "function" then
-                Draft.reopen(localPid())
-                SpireUI.refresh()
-                return
+            if _frames.topHud and _frames.topHud.portalMode then
+                openContextualModal()
+            else
+                toggleBattleCardCollapse()
             end
-            if snap and snap.phase == "hub" then
-                UiPool.open("spire_lobby")
-                SpireUI.refresh()
-                return
-            end
-            if snap and snap.phase == "room_event" and not snap.localEventDone then
-                UiPool.open("spire_event")
-                SpireUI.refresh()
-                return
-            end
-            if snap and snap.phase == "post_victory" then
-                if snap.allDraftsDone then
-                    UiPool.open("spire_victory")
-                    SpireUI.refresh()
-                elseif Bridge.Player and Bridge.Player.msg then
-                    Bridge.Player.msg(Bridge.Player.localPlayer(), "|cffffaa44[等待]|r 还有队友未完成三选一构筑！", 2.5)
-                end
-                return
-            end
-            if snap and snap.phase == "room_shop" then
-                if UiPool.isVisible("spire_shop") then
-                    UiPool.open("spire_portals")
-                else
-                    UiPool.open("spire_shop")
-                end
-                SpireUI.refresh()
-                return
-            end
-            SpireUI.toggleModal("spire_portals")
         end,
     })
-    Bridge.UI.setRelPos(btnPortals.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.323, 0)
-    btnPortals.setVisible(false)
+    Bridge.UI.setAbsPos(toggleBtn.root, Bridge.UI.Anchor.TOP, tt.x, tt.y)
 
-    local btnDash = UiKit.CreateButton({
-        name = "spire_btn_dash", parent = root.root, w = 0.054, h = 0.026,
-        text = "闪步[F]", style = "green",
-        onClick = function() UiSync.request("spire_dash", "") end,
+    local resStrip = UiKit.CreateBox({
+        name = "spire_res_strip",
+        parent = gameUI,
+        w = rs.w,
+        h = rs.h,
+        borderTex = UiLayoutCfg.tex.borderSlate,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 232,
+        ignoreTrack = true,
     })
-    Bridge.UI.setRelPos(btnDash.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.265, 0)
+    Bridge.UI.setAbsPos(resStrip.root, Bridge.UI.Anchor.TOP_RIGHT, rs.right, rs.top)
 
-    local btnSkills = UiKit.CreateButton({
-        name = "spire_btn_skills", parent = root.root, w = 0.052, h = 0.026,
-        text = "技能", style = "gold",
-        onClick = function() SpireUI.toggleModal("spire_skills") end,
-    })
-    Bridge.UI.setRelPos(btnSkills.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.209, 0)
+    local resTxt = Bridge.UI.createText(
+        "spire_res_txt", resStrip.root, "",
+        UiLayoutCfg.fonts.badge, Bridge.UI.Align.CENTER, rs.w - 0.010, rs.h - 0.004
+    )
+    Bridge.UI.setRelPos(resTxt, Bridge.UI.Anchor.CENTER, resStrip.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(resTxt, true)
 
-    local btnAI = UiKit.CreateButton({
-        name = "spire_btn_ai", parent = root.root, w = 0.056, h = 0.026,
-        text = "AI:随行", style = "slate",
-        onClick = function()
-            local snap = SpireUI.getSnapshot(localPid())
-            local cur = snap and snap.aiTactic or "follow"
-            local nextIdx = 1
-            for i = 1, #_tacticOrder do
-                if _tacticOrder[i] == cur then
-                    nextIdx = (i % #_tacticOrder) + 1
-                    break
-                end
-            end
-            UiSync.request("spire_ai_tactic", _tacticOrder[nextIdx])
-        end,
-    })
-    Bridge.UI.setRelPos(btnAI.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.149, 0)
+    banner.setVisible(false)
+    toggleBtn.setVisible(false)
+    resStrip.setVisible(false)
 
-    local btnEquip = UiKit.CreateButton({
-        name = "spire_btn_equip", parent = root.root, w = 0.044, h = 0.026,
-        text = "装备", style = "slate",
-        onClick = function() SpireUI.toggleModal("spire_equip") end,
-    })
-    Bridge.UI.setRelPos(btnEquip.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.101, 0)
-
-    local btnTalents = UiKit.CreateButton({
-        name = "spire_btn_talents", parent = root.root, w = 0.044, h = 0.026,
-        text = "天赋", style = "gold",
-        onClick = function() SpireUI.toggleModal("spire_talents") end,
-    })
-    Bridge.UI.setRelPos(btnTalents.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.053, 0)
-
-    local btnMeta = UiKit.CreateButton({
-        name = "spire_btn_meta", parent = root.root, w = 0.044, h = 0.026,
-        text = "档案", style = "slate",
-        onClick = function() PanelMeta.toggle() end,
-    })
-    Bridge.UI.setRelPos(btnMeta.root, Bridge.UI.Anchor.RIGHT, root.root, Bridge.UI.Anchor.RIGHT, -0.005, 0)
-
-    _frames.hud = {
-        root = root.root, infoTxt = infoTxt,
-        btnPortals = btnPortals, btnDash = btnDash, btnSkills = btnSkills,
-        btnAI = btnAI, btnEquip = btnEquip, btnTalents = btnTalents,
+    _frames.topHud = {
+        banner = banner,
+        infoTxt = infoTxt,
+        toggleBtn = toggleBtn,
+        resStrip = resStrip,
+        resTxt = resTxt,
+        portalMode = false,
     }
 end
 
----构建塔底大厅面板（带头像图标的 7 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋）
+---构建底栏上方左侧 6 格悬浮遗物栏（品质边框 + 叠层角标 + 悬停 Tooltip）
+local function buildRelicBar()
+    local rb = UiLayoutCfg.hud.relicBar
+    local box = UiKit.CreateBox({
+        name = "spire_relic_bar",
+        parent = Bridge.UI.getGameUI(),
+        w = rb.w,
+        h = rb.h,
+        borderTex = UiLayoutCfg.tex.borderSlate,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 230,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setAbsPos(box.root, Bridge.UI.Anchor.BOTTOM_LEFT, rb.left, rb.bottom)
+
+    local slots = {}
+    local slotSize = 0.026
+    local gap = 0.004
+    local padX = 0.007
+    for i = 1, 6 do
+        local idx = i
+        local sx = padX + (i - 1) * (slotSize + gap)
+        local sBox = UiKit.CreateBox({
+            name = "spire_relic_slot_" .. i,
+            parent = box.root,
+            w = slotSize,
+            h = slotSize,
+            borderTex = UiLayoutCfg.tex.borderDim,
+            fillTex = UiLayoutCfg.tex.fillInset,
+            inset = 0.0014,
+            ignoreTrack = true,
+        })
+        Bridge.UI.setRelPos(sBox.root, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, sx, 0)
+
+        local ico = Bridge.UI.createBackdrop("spire_relic_ico_" .. i, sBox.root, [[common\icons\BTNCommonScrollTome.blp]], slotSize - 0.004, slotSize - 0.004)
+        Bridge.UI.setRelPos(ico, Bridge.UI.Anchor.CENTER, sBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+        Bridge.UI.setIgnoreTrackEvents(ico, true)
+        Bridge.UI.setVisible(ico, false)
+
+        local stk = Bridge.UI.createText("spire_relic_stk_" .. i, sBox.root, "", 0.0086, Bridge.UI.Align.RIGHT, slotSize - 0.003, 0.011)
+        Bridge.UI.setRelPos(stk, Bridge.UI.Anchor.BOTTOM_RIGHT, sBox.root, Bridge.UI.Anchor.BOTTOM_RIGHT, -0.0015, 0.001)
+        Bridge.UI.setIgnoreTrackEvents(stk, true)
+
+        local more = Bridge.UI.createText("spire_relic_more_" .. i, sBox.root, "", 0.0086, Bridge.UI.Align.LEFT, slotSize - 0.003, 0.011)
+        Bridge.UI.setRelPos(more, Bridge.UI.Anchor.TOP_LEFT, sBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.0015, -0.001)
+        Bridge.UI.setIgnoreTrackEvents(more, true)
+
+        local hit = Bridge.japi.DzCreateFrameByTagName("BUTTON", "spire_relic_hit_" .. i, sBox.root, "", 0)
+        if hit ~= nil and hit ~= 0 then
+            Bridge.japi.DzFrameSetSize(hit, slotSize, slotSize)
+            if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+                Bridge.japi.DzFrameSetAllPoints(hit, sBox.root)
+            else
+                Bridge.UI.setRelPos(hit, Bridge.UI.Anchor.CENTER, sBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+            end
+            Bridge.UI.onEvent(hit, Bridge.UI.Event.ENTER, function()
+                local slot = slots[idx]
+                if not slot or not slot.item then
+                    return
+                end
+                local it = slot.item
+                local tagLabels = {}
+                for t = 1, #(it.tags or {}) do
+                    local tid = it.tags[t]
+                    tagLabels[#tagLabels + 1] = SYNERGY_SHORT_NAMES[tid] or tid
+                end
+                local title = UiKit.RarityColor(it.rarity or 1, it.name .. ((it.stacks or 1) > 1 and (" x" .. it.stacks) or ""))
+                local body = (#tagLabels > 0 and ("|cff38bdf8[" .. table.concat(tagLabels, " · ") .. "]|r\n") or "") .. (it.desc or "")
+                if slot.extraSummary and slot.extraSummary ~= "" then
+                    body = body .. "\n|cffffd166其余遗物：|r" .. slot.extraSummary
+                end
+                UiKit.ShowTooltip(title, body, rb.left, rb.bottom + 0.165, 0.236, 0.092)
+            end)
+            Bridge.UI.onEvent(hit, Bridge.UI.Event.LEAVE, function()
+                UiKit.HideTooltip()
+            end)
+        end
+
+        slots[i] = { box = sBox, ico = ico, stk = stk, more = more, item = nil, extraSummary = nil }
+    end
+
+    box.setVisible(false)
+    _frames.relicBar = { box = box, slots = slots }
+end
+
+---构建底栏上方右侧 5 键快捷功能带（闪步 / 技能 / 装备 / 天赋 / 档案）
+local function buildActionDock()
+    local ad = UiLayoutCfg.hud.actionDock
+    local box = UiKit.CreateBox({
+        name = "spire_action_dock",
+        parent = Bridge.UI.getGameUI(),
+        w = ad.w,
+        h = ad.h,
+        borderTex = UiLayoutCfg.tex.borderSlate,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 230,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setAbsPos(box.root, Bridge.UI.Anchor.BOTTOM_LEFT, ad.left, ad.bottom)
+
+    local defs = {
+        { key = "dash",    name = "spire_act_dash",    text = "闪步", style = "green", onClick = function() UiSync.request("spire_dash", "") end },
+        { key = "skills",  name = "spire_act_skills",  text = "技能", style = "gold",  onClick = function() SpireUI.toggleModal("spire_skills") end },
+        { key = "equip",   name = "spire_act_equip",   text = "装备", style = "slate", onClick = function() SpireUI.toggleModal("spire_equip") end },
+        { key = "talents", name = "spire_act_talents", text = "天赋", style = "gold",  onClick = function() SpireUI.toggleModal("spire_talents") end },
+        { key = "meta",    name = "spire_act_meta",    text = "档案", style = "slate", onClick = function() PanelMeta.toggle() end },
+    }
+    local btns = {}
+    local bw, bh, gap, padX = 0.038, 0.024, 0.003, 0.004
+    for i = 1, #defs do
+        local d = defs[i]
+        local btn = UiKit.CreateButton({
+            name = d.name,
+            parent = box.root,
+            w = bw,
+            h = bh,
+            text = d.text,
+            style = d.style,
+            fontSize = UiLayoutCfg.fonts.badge,
+            onClick = d.onClick,
+        })
+        Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, padX + (i - 1) * (bw + gap), 0)
+        btns[d.key] = btn
+    end
+
+    box.setVisible(false)
+    _frames.actionDock = { box = box, btns = btns }
+end
+
+---构建左侧窄条可折叠流派羁绊列（5 大流派图标 + 2/4/6 阶激活高亮 + 悬停 Tooltip）
+local function buildSynergyDock()
+    local sd = UiLayoutCfg.hud.synergyDock
+    local box = UiKit.CreateBox({
+        name = "spire_synergy_dock",
+        parent = Bridge.UI.getGameUI(),
+        w = sd.w,
+        h = sd.fullH,
+        borderTex = UiLayoutCfg.tex.borderSlate,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 228,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setAbsPos(box.root, Bridge.UI.Anchor.TOP_LEFT, sd.left, sd.top)
+
+    local headBar = Bridge.UI.createBackdrop("spire_syn_headbg", box.root, UiLayoutCfg.tex.fillHeader, sd.w - 0.004, 0.022)
+    Bridge.UI.setRelPos(headBar, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.002)
+    Bridge.UI.setIgnoreTrackEvents(headBar, true)
+
+    local headTxt = Bridge.UI.createText("spire_syn_head", box.root, "|cffffd166流派羁绊|r", UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, sd.w - 0.030, 0.018)
+    Bridge.UI.setRelPos(headTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.005, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(headTxt, true)
+
+    local state = { collapsed = false }
+    local rows = {}
+    for i = 1, #Content.synergyOrder do
+        local sid = Content.synergyOrder[i]
+        local scfg = Content.synergies[sid]
+        local rowBox = UiKit.CreateBox({
+            name = "spire_syn_row_" .. sid,
+            parent = box.root,
+            w = sd.w - 0.008,
+            h = 0.024,
+            borderTex = UiLayoutCfg.tex.borderDim,
+            fillTex = UiLayoutCfg.tex.fillInset,
+            inset = 0.0010,
+            ignoreTrack = true,
+        })
+        Bridge.UI.setRelPos(rowBox.root, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.027 - (i - 1) * 0.0265)
+
+        local ico = Bridge.UI.createBackdrop("spire_syn_ico_" .. sid, rowBox.root, SYNERGY_BTN_ICONS[sid] or [[common\icons\BTNCommonScrollTome.blp]], 0.018, 0.018)
+        Bridge.UI.setRelPos(ico, Bridge.UI.Anchor.LEFT, rowBox.root, Bridge.UI.Anchor.LEFT, 0.003, 0)
+        Bridge.UI.setIgnoreTrackEvents(ico, true)
+
+        local nameTxt = Bridge.UI.createText("spire_syn_name_" .. sid, rowBox.root, SYNERGY_SHORT_NAMES[sid] or sid, UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, 0.036, 0.016)
+        Bridge.UI.setRelPos(nameTxt, Bridge.UI.Anchor.LEFT, rowBox.root, Bridge.UI.Anchor.LEFT, 0.024, 0)
+        Bridge.UI.setIgnoreTrackEvents(nameTxt, true)
+
+        local cntTxt = Bridge.UI.createText("spire_syn_cnt_" .. sid, rowBox.root, "0/2", UiLayoutCfg.fonts.badge, Bridge.UI.Align.RIGHT, 0.028, 0.016)
+        Bridge.UI.setRelPos(cntTxt, Bridge.UI.Anchor.RIGHT, rowBox.root, Bridge.UI.Anchor.RIGHT, -0.004, 0)
+        Bridge.UI.setIgnoreTrackEvents(cntTxt, true)
+
+        local hit = Bridge.japi.DzCreateFrameByTagName("BUTTON", "spire_syn_hit_" .. sid, rowBox.root, "", 0)
+        if hit ~= nil and hit ~= 0 then
+            Bridge.japi.DzFrameSetSize(hit, sd.w - 0.008, 0.024)
+            if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+                Bridge.japi.DzFrameSetAllPoints(hit, rowBox.root)
+            else
+                Bridge.UI.setRelPos(hit, Bridge.UI.Anchor.CENTER, rowBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+            end
+            Bridge.UI.onEvent(hit, Bridge.UI.Event.ENTER, function()
+                local snap = SpireUI.getSnapshot(localPid())
+                local cur = (snap and snap.synergyCounts and snap.synergyCounts[sid]) or 0
+                local tier = (snap and snap.synergyTiers and snap.synergyTiers[sid]) or 0
+                local lines = {}
+                for _, tVal in ipairs({ 2, 4, 6 }) do
+                    local td = scfg and scfg.tiers and scfg.tiers[tVal]
+                    if td then
+                        local col = tier >= tVal and "4ade80" or "94a3b8"
+                        lines[#lines + 1] = Bridge.Util.colorText(col, string.format("[%d件] %s", tVal, td.desc))
+                    end
+                end
+                local title = Bridge.Util.colorText(scfg and scfg.color or "ffd166",
+                    string.format("%s（当前 %d 件）", scfg and scfg.name or sid, cur))
+                UiKit.ShowTooltip(title, table.concat(lines, "\n"), sd.left + sd.w + 0.006, sd.top, 0.256, 0.104)
+            end)
+            Bridge.UI.onEvent(hit, Bridge.UI.Event.LEAVE, function()
+                UiKit.HideTooltip()
+            end)
+        end
+
+        rows[sid] = { box = rowBox, nameTxt = nameTxt, cntTxt = cntTxt, scfg = scfg }
+    end
+
+    local btnToggle = nil
+    btnToggle = UiKit.CreateButton({
+        name = "spire_syn_toggle", parent = box.root, w = 0.020, h = 0.017,
+        text = "收", style = "slate", fontSize = 0.0088,
+        onClick = function()
+            state.collapsed = not state.collapsed
+            box.setSize(sd.w, state.collapsed and sd.miniH or sd.fullH)
+            btnToggle.setText(state.collapsed and "展" or "收")
+            for i = 1, #Content.synergyOrder do
+                local sid = Content.synergyOrder[i]
+                rows[sid].box.setVisible(not state.collapsed)
+            end
+        end,
+    })
+    Bridge.UI.setRelPos(btnToggle.root, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.003, -0.004)
+
+    box.setVisible(false)
+    _frames.synergyDock = { box = box, rows = rows, btnToggle = btnToggle, state = state, cfg = sd }
+end
+
+---构建塔底大厅面板（带头像图标的 7 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋/档案）
 local function buildLobby()
     local panel = UiKit.CreatePanel({
         name = "spire_lobby",
         w = 0.63,
         h = 0.425,
+        pos = { anchor = Bridge.UI.Anchor.CENTER, x = 0.40, y = 0.315 },
         title = "碎渊高塔 · 启程整备（1-4人动作肉鸽爬塔）",
         closable = false,
     })
@@ -491,28 +843,35 @@ local function buildLobby()
 
     local readyBtn = UiKit.CreateButton({
         name = "spire_lobby_ready", parent = panel.root,
-        w = 0.120, h = 0.038, text = "准备就绪", style = "green",
+        w = 0.106, h = 0.038, text = "准备就绪", style = "green",
         onClick = function()
             local snap = SpireUI.getSnapshot(localPid())
             local nextVal = (snap and snap.isReady) and "0" or "1"
             UiSync.request("spire_lobby_cfg", "ready=" .. nextVal)
         end,
     })
-    Bridge.UI.setRelPos(readyBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, -0.185, 0.018)
+    Bridge.UI.setRelPos(readyBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, -0.210, 0.018)
 
     local startBtn = UiKit.CreateButton({
         name = "spire_lobby_start", parent = panel.root,
-        w = 0.185, h = 0.040, text = "踏入碎渊高塔 (1F)", style = "gold",
+        w = 0.172, h = 0.040, text = "踏入碎渊高塔 (1F)", style = "gold",
         onClick = function() UiSync.request("spire_start", "1") end,
     })
-    Bridge.UI.setRelPos(startBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0.005, 0.018)
+    Bridge.UI.setRelPos(startBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, -0.120, 0.018)
 
     local talentBtn = UiKit.CreateButton({
         name = "spire_lobby_talents", parent = panel.root,
-        w = 0.125, h = 0.038, text = "塔魂天赋", style = "slate",
+        w = 0.106, h = 0.038, text = "塔魂天赋", style = "slate",
         onClick = function() SpireUI.toggleModal("spire_talents") end,
     })
-    Bridge.UI.setRelPos(talentBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0.188, 0.018)
+    Bridge.UI.setRelPos(talentBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0.033, 0.018)
+
+    local metaBtn = UiKit.CreateButton({
+        name = "spire_lobby_meta", parent = panel.root,
+        w = 0.106, h = 0.038, text = "局外档案", style = "slate",
+        onClick = function() PanelMeta.toggle() end,
+    })
+    Bridge.UI.setRelPos(metaBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0.153, 0.018)
 
     UiPool.register("spire_lobby", panel.root, { layer = 2, group = "spire_modals", closable = false })
     _frames.lobby = {
@@ -521,7 +880,7 @@ local function buildLobby()
         aiBtns = aiBtns, aiLabels = aiLabels,
         diffBtns = diffBtns, diffLabels = diffLabels,
         starterBtns = starterBtns, starterLabels = starterLabels,
-        readyBtn = readyBtn, startBtn = startBtn, talentBtn = talentBtn,
+        readyBtn = readyBtn, startBtn = startBtn, talentBtn = talentBtn, metaBtn = metaBtn,
         summaryTxt = summaryTxt,
     }
 end
@@ -622,8 +981,8 @@ local function buildEquipPanel()
         Bridge.UI.setRelPos(nameTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.012)
         Bridge.UI.setIgnoreTrackEvents(nameTxt, true)
 
-        local tierTxt = Bridge.UI.createText("spire_eq_tier_" .. sl, box.root, "", UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, 0.144, 0.018)
-        Bridge.UI.setRelPos(tierTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.036)
+        local tierTxt = Bridge.UI.createText("spire_eq_tier_" .. sl, box.root, "", UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, 0.144, 0.020)
+        Bridge.UI.setRelPos(tierTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.035)
         Bridge.UI.setIgnoreTrackEvents(tierTxt, true)
 
         local statTxt = Bridge.UI.createText("spire_eq_stat_" .. sl, box.root, def.hint, UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, 0.190, 0.032)
@@ -652,7 +1011,7 @@ local TALENT_ICONS = {
     talentRerollLv = [[common\icons\BTNCommonScrollTome.blp]],
 }
 
----构建右上角可折叠队友战报监控卡（DPS / 血量 / 倒地救援进度）
+---构建右上角头像表格版可折叠队伍战报卡（玩家头像 / 状态 / 击杀 / 大数总输出）
 local function buildBattleCard()
     local bc = UiLayoutCfg.hud.battleCard
     local box = UiKit.CreateBox({
@@ -660,59 +1019,243 @@ local function buildBattleCard()
         parent = Bridge.UI.getGameUI(),
         w = bc.w,
         h = bc.fullH,
-        borderTex = UiLayoutCfg.tex.borderSlate,
-        fillTex = UiLayoutCfg.tex.fillObsidian,
-        fillAlpha = 228,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 232,
+        ignoreTrack = true,
     })
     Bridge.UI.setAbsPos(box.root, Bridge.UI.Anchor.TOP_RIGHT, bc.right, bc.top)
 
+    local headBar = Bridge.UI.createBackdrop("spire_bc_headbg", box.root, UiLayoutCfg.tex.fillHeader, bc.w - 0.004, 0.022)
+    Bridge.UI.setRelPos(headBar, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.002)
+    Bridge.UI.setIgnoreTrackEvents(headBar, true)
+
     local headTxt = Bridge.UI.createText(
-        "spire_bc_head", box.root, "|cffffd24a队伍战报 · 实时输出|r",
-        UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, bc.w - 0.042, 0.018
+        "spire_bc_head", box.root, "|cffffd166队伍战报|r",
+        UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, 0.088, 0.018
     )
     Bridge.UI.setRelPos(headTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.004)
     Bridge.UI.setIgnoreTrackEvents(headTxt, true)
 
-    local state = { collapsed = false }
+    local diffTxt = Bridge.UI.createText(
+        "spire_bc_diff", box.root, "|cffc5d0e0N1 常规|r",
+        UiLayoutCfg.fonts.badge, Bridge.UI.Align.RIGHT, 0.082, 0.018
+    )
+    Bridge.UI.setRelPos(diffTxt, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.030, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(diffTxt, true)
+
+    -- 4 列精确对齐表头（与下方行内 4 列 X 偏移和对齐方式严格一致）
+    local colDefs = {
+        { id = "name", txt = "|cff94a3b8玩家|r",   align = Bridge.UI.Align.LEFT,   x = 0.030, w = 0.052, right = false },
+        { id = "stat", txt = "|cff94a3b8状态|r",   align = Bridge.UI.Align.CENTER, x = 0.083, w = 0.044, right = false },
+        { id = "kill", txt = "|cff94a3b8击杀|r",   align = Bridge.UI.Align.RIGHT,  x = 0.128, w = 0.024, right = false },
+        { id = "dmg",  txt = "|cff94a3b8总输出|r", align = Bridge.UI.Align.RIGHT,  x = -0.008, w = 0.050, right = true },
+    }
+    local colHeads = {}
+    for i = 1, #colDefs do
+        local cd = colDefs[i]
+        local ch = Bridge.UI.createText("spire_bc_col_" .. cd.id, box.root, cd.txt, 0.0088, cd.align, cd.w, 0.014)
+        if cd.right then
+            Bridge.UI.setRelPos(ch, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, cd.x, -0.025)
+        else
+            Bridge.UI.setRelPos(ch, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, cd.x, -0.025)
+        end
+        Bridge.UI.setIgnoreTrackEvents(ch, true)
+        colHeads[#colHeads + 1] = ch
+    end
+
+    local state = { collapsed = false, currentFullH = bc.fullH }
     local rows = {}
     for i = 1, 4 do
-        local rowTxt = Bridge.UI.createText(
-            "spire_bc_r" .. i, box.root, "",
-            UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, bc.w - 0.012, 0.032
-        )
-        Bridge.UI.setRelPos(rowTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT,
-            0.006, -0.028 - (i - 1) * 0.036)
-        Bridge.UI.setIgnoreTrackEvents(rowTxt, true)
-        rows[i] = rowTxt
+        local rowBox = UiKit.CreateBox({
+            name = "spire_bc_row_" .. i,
+            parent = box.root,
+            w = bc.w - 0.008,
+            h = 0.025,
+            borderTex = UiLayoutCfg.tex.borderDim,
+            fillTex = (i % 2 == 1) and UiLayoutCfg.tex.fillSlate or UiLayoutCfg.tex.fillInset,
+            inset = 0.0008,
+            ignoreTrack = true,
+        })
+        Bridge.UI.setRelPos(rowBox.root, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.041 - (i - 1) * 0.027)
+
+        local ico = Bridge.UI.createBackdrop("spire_bc_ico_" .. i, rowBox.root, [[warlord\icons\BTNWarlordBloodStance.blp]], 0.020, 0.020)
+        Bridge.UI.setRelPos(ico, Bridge.UI.Anchor.LEFT, rowBox.root, Bridge.UI.Anchor.LEFT, 0.003, 0)
+        Bridge.UI.setIgnoreTrackEvents(ico, true)
+
+        local nameTxt = Bridge.UI.createText("spire_bc_name_" .. i, rowBox.root, "", UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, 0.052, 0.018)
+        Bridge.UI.setRelPos(nameTxt, Bridge.UI.Anchor.LEFT, rowBox.root, Bridge.UI.Anchor.LEFT, 0.026, 0)
+        Bridge.UI.setIgnoreTrackEvents(nameTxt, true)
+
+        local statTxt = Bridge.UI.createText("spire_bc_stat_" .. i, rowBox.root, "", UiLayoutCfg.fonts.badge, Bridge.UI.Align.CENTER, 0.044, 0.018)
+        Bridge.UI.setRelPos(statTxt, Bridge.UI.Anchor.LEFT, rowBox.root, Bridge.UI.Anchor.LEFT, 0.079, 0)
+        Bridge.UI.setIgnoreTrackEvents(statTxt, true)
+
+        local killTxt = Bridge.UI.createText("spire_bc_kill_" .. i, rowBox.root, "", UiLayoutCfg.fonts.badge, Bridge.UI.Align.RIGHT, 0.024, 0.018)
+        Bridge.UI.setRelPos(killTxt, Bridge.UI.Anchor.LEFT, rowBox.root, Bridge.UI.Anchor.LEFT, 0.124, 0)
+        Bridge.UI.setIgnoreTrackEvents(killTxt, true)
+
+        local dmgTxt = Bridge.UI.createText("spire_bc_dmg_" .. i, rowBox.root, "", UiLayoutCfg.fonts.badge, Bridge.UI.Align.RIGHT, 0.050, 0.018)
+        Bridge.UI.setRelPos(dmgTxt, Bridge.UI.Anchor.RIGHT, rowBox.root, Bridge.UI.Anchor.RIGHT, -0.004, 0)
+        Bridge.UI.setIgnoreTrackEvents(dmgTxt, true)
+
+        rowBox.setVisible(false)
+        rows[i] = { box = rowBox, ico = ico, nameTxt = nameTxt, statTxt = statTxt, killTxt = killTxt, dmgTxt = dmgTxt, active = false }
     end
 
     local footTxt = Bridge.UI.createText(
         "spire_bc_foot", box.root, "",
-        UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, bc.w - 0.012, 0.030
+        UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, bc.w - 0.012, 0.018
     )
-    Bridge.UI.setRelPos(footTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.174)
+    Bridge.UI.setRelPos(footTxt, Bridge.UI.Anchor.BOTTOM_LEFT, box.root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.006, 0.004)
     Bridge.UI.setIgnoreTrackEvents(footTxt, true)
 
-    local btnToggle = nil
-    btnToggle = UiKit.CreateButton({
-        name = "spire_bc_toggle", parent = box.root, w = 0.026, h = 0.018,
-        text = "收", style = "slate", fontSize = UiLayoutCfg.fonts.badge,
-        onClick = function()
-            state.collapsed = not state.collapsed
-            box.setSize(bc.w, state.collapsed and bc.miniH or bc.fullH)
-            btnToggle.setText(state.collapsed and "展" or "收")
-            for i = 1, 4 do
-                Bridge.UI.setVisible(rows[i], not state.collapsed)
-            end
-            Bridge.UI.setVisible(footTxt, not state.collapsed)
-        end,
+    local btnToggle = UiKit.CreateButton({
+        name = "spire_bc_toggle", parent = box.root, w = 0.022, h = 0.017,
+        text = "收", style = "slate", fontSize = 0.0088,
+        onClick = toggleBattleCardCollapse,
     })
     Bridge.UI.setRelPos(btnToggle.root, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.004, -0.004)
 
     Bridge.UI.setVisible(box.root, false)
     _frames.battleCard = {
-        box = box, headTxt = headTxt, rows = rows, footTxt = footTxt,
-        btnToggle = btnToggle, state = state, cfg = bc,
+        box = box, headTxt = headTxt, diffTxt = diffTxt, colHeads = colHeads,
+        rows = rows, footTxt = footTxt, btnToggle = btnToggle, state = state, cfg = bc,
+    }
+end
+
+---构建右中可折叠「当前目标 / 悬赏任务卡」（房型品质 + 进度条 + 奖励预览 + AI/选门快捷钮）
+local function buildQuestCard()
+    local qc = UiLayoutCfg.hud.questCard
+    local box = UiKit.CreateBox({
+        name = "spire_quest_card",
+        parent = Bridge.UI.getGameUI(),
+        w = qc.w,
+        h = qc.fullH,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillObsidianHud,
+        fillAlpha = 232,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setAbsPos(box.root, Bridge.UI.Anchor.TOP_RIGHT, qc.right, qc.top)
+
+    local headBar = Bridge.UI.createBackdrop("spire_qc_headbg", box.root, UiLayoutCfg.tex.fillHeader, qc.w - 0.004, 0.022)
+    Bridge.UI.setRelPos(headBar, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.002)
+    Bridge.UI.setIgnoreTrackEvents(headBar, true)
+
+    local headTxt = Bridge.UI.createText("spire_qc_head", box.root, "|cffffd166当前目标|r", UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, 0.078, 0.018)
+    Bridge.UI.setRelPos(headTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(headTxt, true)
+
+    local badgeTxt = Bridge.UI.createText("spire_qc_badge", box.root, "", UiLayoutCfg.fonts.badge, Bridge.UI.Align.RIGHT, 0.092, 0.018)
+    Bridge.UI.setRelPos(badgeTxt, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.030, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(badgeTxt, true)
+
+    local objTxt = Bridge.UI.createText("spire_qc_obj", box.root, "清剿全部敌人", UiLayoutCfg.fonts.sub, Bridge.UI.Align.LEFT, 0.132, 0.018)
+    Bridge.UI.setRelPos(objTxt, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.029)
+    Bridge.UI.setIgnoreTrackEvents(objTxt, true)
+
+    local progTxt = Bridge.UI.createText("spire_qc_prog", box.root, "", UiLayoutCfg.fonts.sub, Bridge.UI.Align.RIGHT, 0.068, 0.018)
+    Bridge.UI.setRelPos(progTxt, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.029)
+    Bridge.UI.setIgnoreTrackEvents(progTxt, true)
+
+    local bar = UiKit.CreateProgressBar({
+        name = "spire_qc_bar",
+        parent = box.root,
+        w = qc.w - 0.012,
+        h = 0.009,
+        fillTex = UiLayoutCfg.tex.barGold,
+    })
+    Bridge.UI.setRelPos(bar.root, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.052)
+
+    local rewardBox = UiKit.CreateBox({
+        name = "spire_qc_reward",
+        parent = box.root,
+        w = qc.w - 0.010,
+        h = 0.044,
+        borderTex = UiLayoutCfg.tex.borderDim,
+        fillTex = UiLayoutCfg.tex.fillInset,
+        inset = 0.0010,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(rewardBox.root, Bridge.UI.Anchor.BOTTOM, box.root, Bridge.UI.Anchor.BOTTOM, 0, 0.006)
+
+    local rewIcoBox = UiKit.CreateBox({
+        name = "spire_qc_rew_ico_box",
+        parent = rewardBox.root,
+        w = 0.030,
+        h = 0.030,
+        borderTex = UiLayoutCfg.tex.borderGold,
+        fillTex = UiLayoutCfg.tex.fillObsidian,
+        inset = 0.0014,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(rewIcoBox.root, Bridge.UI.Anchor.LEFT, rewardBox.root, Bridge.UI.Anchor.LEFT, 0.005, 0)
+
+    local rewIco = Bridge.UI.createBackdrop("spire_qc_rew_ico", rewIcoBox.root, [[common\icons\BTNCommonTreasureChest.blp]], 0.026, 0.026)
+    Bridge.UI.setRelPos(rewIco, Bridge.UI.Anchor.CENTER, rewIcoBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(rewIco, true)
+
+    local rewTitle = Bridge.UI.createText("spire_qc_rew_t", rewardBox.root, "|cff94a3b8完成奖励|r", 0.0088, Bridge.UI.Align.LEFT, 0.102, 0.014)
+    Bridge.UI.setRelPos(rewTitle, Bridge.UI.Anchor.TOP_LEFT, rewardBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.040, -0.006)
+    Bridge.UI.setIgnoreTrackEvents(rewTitle, true)
+
+    local rewDesc = Bridge.UI.createText("spire_qc_rew_d", rewardBox.root, "三选一遗物 + 星尘", UiLayoutCfg.fonts.badge, Bridge.UI.Align.LEFT, 0.102, 0.018)
+    Bridge.UI.setRelPos(rewDesc, Bridge.UI.Anchor.BOTTOM_LEFT, rewardBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.040, 0.005)
+    Bridge.UI.setIgnoreTrackEvents(rewDesc, true)
+
+    local state = { collapsed = false, actionMode = "ai" }
+    local actionBtn = UiKit.CreateButton({
+        name = "spire_qc_action",
+        parent = rewardBox.root,
+        w = 0.056,
+        h = 0.024,
+        text = "AI:随行",
+        style = "slate",
+        fontSize = UiLayoutCfg.fonts.badge,
+        onClick = function()
+            if state.actionMode == "portals" then
+                openContextualModal()
+            elseif state.actionMode == "ai" then
+                local snap = SpireUI.getSnapshot(localPid())
+                local cur = snap and snap.aiTactic or "follow"
+                local nextIdx = 1
+                for i = 1, #_tacticOrder do
+                    if _tacticOrder[i] == cur then
+                        nextIdx = (i % #_tacticOrder) + 1
+                        break
+                    end
+                end
+                UiSync.request("spire_ai_tactic", _tacticOrder[nextIdx])
+            else
+                SpireUI.toggleModal("spire_equip")
+            end
+        end,
+    })
+    Bridge.UI.setRelPos(actionBtn.root, Bridge.UI.Anchor.RIGHT, rewardBox.root, Bridge.UI.Anchor.RIGHT, -0.004, 0)
+
+    local btnToggle = nil
+    btnToggle = UiKit.CreateButton({
+        name = "spire_qc_toggle", parent = box.root, w = 0.022, h = 0.017,
+        text = "收", style = "slate", fontSize = 0.0088,
+        onClick = function()
+            state.collapsed = not state.collapsed
+            box.setSize(qc.w, state.collapsed and qc.miniH or qc.fullH)
+            btnToggle.setText(state.collapsed and "展" or "收")
+            Bridge.UI.setVisible(objTxt, not state.collapsed)
+            Bridge.UI.setVisible(progTxt, not state.collapsed)
+            bar.setVisible(not state.collapsed)
+            rewardBox.setVisible(not state.collapsed)
+        end,
+    })
+    Bridge.UI.setRelPos(btnToggle.root, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.004, -0.004)
+
+    box.setVisible(false)
+    _frames.questCard = {
+        box = box, headTxt = headTxt, badgeTxt = badgeTxt,
+        objTxt = objTxt, progTxt = progTxt, bar = bar,
+        rewardBox = rewardBox, rewIco = rewIco, rewDesc = rewDesc,
+        actionBtn = actionBtn, btnToggle = btnToggle, state = state, cfg = qc,
     }
 end
 
@@ -904,80 +1447,210 @@ function SpireUI.toggleModal(name)
     SpireUI.refresh()
 end
 
----刷新所有可见面板与顶部 HUD
+local function hideAllAmbientHud()
+    if _frames.topHud then
+        _frames.topHud.banner.setVisible(false)
+        _frames.topHud.toggleBtn.setVisible(false)
+        _frames.topHud.resStrip.setVisible(false)
+    end
+    if _frames.battleCard then
+        Bridge.UI.setVisible(_frames.battleCard.box.root, false)
+    end
+    if _frames.questCard then
+        _frames.questCard.box.setVisible(false)
+    end
+    if _frames.synergyDock then
+        _frames.synergyDock.box.setVisible(false)
+    end
+    if _frames.relicBar then
+        _frames.relicBar.box.setVisible(false)
+    end
+    if _frames.actionDock then
+        _frames.actionDock.box.setVisible(false)
+    end
+    UiKit.HideTooltip()
+end
+
+---刷新所有可见面板与常驻 HUD
 function SpireUI.refresh()
     local snap = SpireUI.getSnapshot(localPid())
     if not snap or not uiReady() then
         return snap
     end
 
-    if _frames.hud then
-        local floorText = snap.floor <= 0 and "塔底大厅"
-            or (snap.floor <= 15 and ("第 " .. snap.floor .. "/15 层") or ("无尽第 " .. snap.floor .. " 层"))
-        local extraTag = ""
-        if snap.phase == "room_combat" then
-            if snap.roomKind == "elite" then
-                local rem = math.max(0, math.ceil((snap.eliteBountyLimit or 35) - (snap.roomElapsed or 0)))
-                extraTag = " | 悬赏:" .. tostring(rem) .. "s"
-            elseif snap.roomKind == "elemental" then
-                extraTag = string.format(" | 反应:%d/%d", snap.elementalCount or 0, snap.elementalTarget or 6)
-            elseif snap.roomKind == "survival" then
-                extraTag = string.format(" | 生存:%ds 杀:%d/%d",
-                    math.max(0, math.ceil(snap.survivalRemain or 0)),
-                    snap.survivalKills or 0,
-                    snap.survivalKillTarget or 0)
-            elseif snap.roomKind == "gauntlet" then
-                extraTag = string.format(" | 波次:%d/%d", snap.gauntletWave or 1, snap.gauntletTotalWaves or 3)
-            elseif snap.roomKind == "boss" or snap.roomKind == "miniboss" then
-                extraTag = string.format(" | 首领HP:%d%%", snap.bossHpPct or 0)
-            elseif snap.roomKind == "combat" then
-                extraTag = " | 全清"
+    local inRun = (snap.floor or 0) > 0 and snap.phase ~= "hub"
+    local modalOpen = UiPool.topModal() ~= nil
+    local showAmbient = inRun and (not modalOpen) and (not Match.isOver())
+    local eventDone = snap.eventDone == true
+    local showPortals = (snap.phase == "room_reward" or snap.phase == "room_shop" or eventDone)
+        and snap.portals and #snap.portals > 0
+    local needsContextBtn = snap.hasLocalPendingDraft
+        or (snap.phase == "room_event" and not snap.localEventDone)
+        or (snap.phase == "post_victory")
+        or (snap.phase == "room_shop")
+        or showPortals
+
+    if _frames.topHud then
+        local th = _frames.topHud
+        local showTop = inRun and (not Match.isOver())
+        th.banner.setVisible(showTop)
+        th.resStrip.setVisible(showTop)
+        th.toggleBtn.setVisible(showAmbient)
+
+        if showTop then
+            local floorText = snap.floor <= 15
+                and ("第 " .. snap.floor .. "/15 层")
+                or ("无尽第 " .. snap.floor .. " 层")
+            local extraTag = ""
+            if snap.phase == "room_combat" then
+                if snap.roomKind == "elite" then
+                    local rem = math.max(0, math.ceil((snap.eliteBountyLimit or 35) - (snap.roomElapsed or 0)))
+                    extraTag = "  |  |cfffb923c悬赏 " .. tostring(rem) .. "s|r"
+                elseif snap.roomKind == "elemental" then
+                    extraTag = string.format("  |  |cff38bdf8反应 %d/%d|r", snap.elementalCount or 0, snap.elementalTarget or 6)
+                elseif snap.roomKind == "survival" then
+                    extraTag = string.format("  |  |cff4ade80生存 %ds|r", math.max(0, math.ceil(snap.survivalRemain or 0)))
+                elseif snap.roomKind == "gauntlet" then
+                    extraTag = string.format("  |  |cfffb923c波次 %d/%d|r", snap.gauntletWave or 1, snap.gauntletTotalWaves or 3)
+                elseif snap.roomKind == "boss" or snap.roomKind == "miniboss" then
+                    extraTag = string.format("  |  |cfff87171首领 %d%%|r", snap.bossHpPct or 0)
+                else
+                    extraTag = "  |  |cff4ade80剩怪 " .. tostring(snap.aliveEnemies or 0) .. "|r"
+                end
+            else
+                extraTag = "  |  |cffffd166" .. tostring(snap.roomModeLabel or "整备") .. "|r"
+            end
+            Bridge.UI.setText(th.infoTxt, string.format("|cffffd166%s|r · %s%s", floorText, snap.roomLabel, extraTag))
+
+            local tok = snap.reviveTokens or 0
+            local tokCol = tok > 0 and "4ade80" or "f87171"
+            Bridge.UI.setText(th.resTxt, string.format(
+                "|cffffd166星尘 %s|r  |  |cff%s命 %d|r  |  |cff38bdf8Lv.%d|r · %s",
+                UiKit.FormatNumber(snap.stardust or 0), tokCol, tok, snap.heroLevel or 1,
+                string.match(snap.difficultyName or "N1", "^(N%d+)") or "N1"
+            ))
+
+            th.portalMode = needsContextBtn == true
+            if snap.hasLocalPendingDraft then
+                th.toggleBtn.setActive(true)
+                th.toggleBtn.setText("|cffffd166三选一!|r")
+            elseif snap.phase == "room_event" and not snap.localEventDone then
+                th.toggleBtn.setActive(true)
+                th.toggleBtn.setText("|cffffd166奇遇!|r")
+            elseif snap.phase == "post_victory" then
+                th.toggleBtn.setActive(snap.allDraftsDone == true)
+                th.toggleBtn.setText(snap.allDraftsDone and "|cffffd166凯旋!|r" or string.format("|cffffd166待选 (%d)|r", snap.pendingDraftCount or 1))
+            elseif snap.phase == "room_shop" then
+                th.toggleBtn.setActive(true)
+                th.toggleBtn.setText("|cff4ade80黑市/选门|r")
+            elseif showPortals then
+                th.toggleBtn.setActive(true)
+                th.toggleBtn.setText(snap.allDraftsDone
+                    and ("|cff4ade80选门 (" .. tostring(#snap.portals) .. ")|r")
+                    or string.format("|cffffd166待选 (%d)|r", snap.pendingDraftCount or 1))
+            else
+                th.toggleBtn.setActive(false)
+                local bcCollapsed = _frames.battleCard and _frames.battleCard.state.collapsed == true
+                th.toggleBtn.setText(bcCollapsed and "战报 ∨" or "战报 ∧")
             end
         end
-        if snap.draftWait then
-            extraTag = extraTag .. " | " .. snap.draftWait
-        elseif snap.phase == "room_event" and snap.localEventDone and not snap.eventDone then
-            extraTag = extraTag .. " | 等待队友奇遇"
-        end
-        local line = string.format("%s · %s | 剩怪:%d%s | 星尘:%d | Lv.%d(点:%d)\n%s",
-            floorText, snap.roomLabel, snap.aliveEnemies, extraTag, snap.stardust, snap.heroLevel, snap.skillPoints, snap.synergyText)
-        Bridge.UI.setText(_frames.hud.infoTxt, line)
-        if _frames.hud.btnDash then
+    end
+
+    if _frames.actionDock then
+        local ad = _frames.actionDock
+        ad.box.setVisible(showAmbient)
+        if showAmbient then
             local onCd = (snap.dashCd or 0) > 0.05
-            _frames.hud.btnDash.setText(onCd and string.format("闪 %.1fs", snap.dashCd) or "闪步[F]")
-            _frames.hud.btnDash.setActive(not onCd)
+            ad.btns.dash.setText(onCd and string.format("%.1fs", snap.dashCd) or "闪步")
+            ad.btns.dash.setActive(not onCd)
+            local sp = snap.skillPoints or 0
+            ad.btns.skills.setText(sp > 0 and ("技+" .. tostring(sp)) or "技能")
+            ad.btns.skills.setActive(sp > 0)
         end
-        _frames.hud.btnSkills.setText(snap.skillPoints > 0 and ("加点(" .. snap.skillPoints .. ")") or "技能")
-        _frames.hud.btnAI.setVisible(snap.hasActiveAI == true)
-        _frames.hud.btnAI.setText("AI:" .. (_tacticNames[snap.aiTactic] or "随行"))
-        local bp = _frames.hud.btnPortals
-        if snap.hasLocalPendingDraft then
-            bp.setVisible(true)
-            bp.setText("|cffffd24a三选一!|r")
-            bp.setActive(true)
-        elseif snap.phase == "hub" then
-            bp.setVisible(not UiPool.isVisible("spire_lobby"))
-            bp.setText("返回大厅")
-            bp.setActive(true)
-        elseif snap.phase == "room_event" and not snap.localEventDone then
-            bp.setVisible(true)
-            bp.setText("|cffffd24a奇遇!|r")
-            bp.setActive(true)
-        elseif snap.phase == "post_victory" then
-            bp.setVisible(true)
-            bp.setText(snap.allDraftsDone and "|cffffd24a凯旋!|r" or string.format("待选(%d)", snap.pendingDraftCount or 1))
-            bp.setActive(snap.allDraftsDone == true)
-        elseif snap.phase == "room_shop" then
-            bp.setVisible(true)
-            bp.setText(UiPool.isVisible("spire_shop") and "选门" or "|cff4ade80黑市|r")
-            bp.setActive(true)
-        elseif (snap.phase == "room_reward" or (snap.phase == "room_event" and snap.eventDone))
-            and snap.portals and #snap.portals > 0 then
-            bp.setVisible(true)
-            bp.setText(snap.allDraftsDone and "选门" or string.format("待选(%d)", snap.pendingDraftCount or 1))
-            bp.setActive(snap.allDraftsDone == true)
-        else
-            bp.setVisible(false)
+    end
+
+    if _frames.relicBar then
+        local rb = _frames.relicBar
+        rb.box.setVisible(showAmbient)
+        if showAmbient then
+            local list = snap.relics or {}
+            local count = #list
+            for i = 1, 6 do
+                local slot = rb.slots[i]
+                local item = nil
+                local extraSummary = nil
+                local moreLabel = ""
+                if i < 6 then
+                    item = list[i]
+                elseif count == 6 then
+                    item = list[6]
+                elseif count > 6 then
+                    item = list[count]
+                    moreLabel = "|cffffd166+" .. tostring(count - 5) .. "|r"
+                    local names = {}
+                    for k = 6, count - 1 do
+                        names[#names + 1] = list[k].name
+                    end
+                    extraSummary = table.concat(names, "、")
+                end
+                slot.item = item
+                slot.extraSummary = extraSummary
+                if item then
+                    local bTex = UiLayoutCfg.rarityTex[item.rarity or 1] or UiLayoutCfg.tex.borderGold
+                    slot.box.setBorderTex(bTex)
+                    Bridge.UI.setTexture(slot.ico, item.icon)
+                    Bridge.UI.setVisible(slot.ico, true)
+                    Bridge.UI.setText(slot.stk, (item.stacks or 1) > 1 and ("|cffffd166x" .. tostring(item.stacks) .. "|r") or "")
+                    Bridge.UI.setText(slot.more, moreLabel)
+                else
+                    slot.box.setBorderTex(UiLayoutCfg.tex.borderDim)
+                    Bridge.UI.setVisible(slot.ico, false)
+                    Bridge.UI.setText(slot.stk, "")
+                    Bridge.UI.setText(slot.more, "")
+                end
+            end
+        end
+    end
+
+    if _frames.synergyDock then
+        local sd = _frames.synergyDock
+        sd.box.setVisible(showAmbient)
+        if showAmbient and not sd.state.collapsed then
+            local counts = snap.synergyCounts or {}
+            local tiers = snap.synergyTiers or {}
+            for i = 1, #Content.synergyOrder do
+                local sid = Content.synergyOrder[i]
+                local row = sd.rows[sid]
+                if row then
+                    local cur = counts[sid] or 0
+                    local tier = tiers[sid] or 0
+                    local nextTarget = tier >= 6 and 6 or (tier >= 4 and 6 or (tier >= 2 and 4 or 2))
+                    local borderTex = UiLayoutCfg.tex.borderDim
+                    local cntCol = "64748b"
+                    local nameCol = "94a3b8"
+                    if tier >= 6 then
+                        borderTex = UiLayoutCfg.tex.borderGoldBright
+                        cntCol = "ffd166"
+                        nameCol = "ffd166"
+                    elseif tier >= 4 then
+                        borderTex = UiLayoutCfg.tex.accentPurple
+                        cntCol = "c084fc"
+                        nameCol = "f5f2eb"
+                    elseif tier >= 2 then
+                        borderTex = UiLayoutCfg.tex.accentBlue
+                        cntCol = "38bdf8"
+                        nameCol = "f5f2eb"
+                    elseif cur > 0 then
+                        borderTex = UiLayoutCfg.tex.borderSlate
+                        cntCol = "c5d0e0"
+                        nameCol = "c5d0e0"
+                    end
+                    row.box.setBorderTex(borderTex)
+                    Bridge.UI.setText(row.nameTxt, Bridge.Util.colorText(nameCol, SYNERGY_SHORT_NAMES[sid] or sid))
+                    Bridge.UI.setText(row.cntTxt, Bridge.Util.colorText(cntCol, string.format("%d/%d", cur, nextTarget)))
+                    row.box.setVisible(true)
+                end
+            end
         end
     end
 
@@ -1029,12 +1702,25 @@ function SpireUI.refresh()
                 lb.startBtn.setActive(true)
             end
         end
+        if isMulti then
+            Bridge.UI.setRelPos(lb.startBtn.root, Bridge.UI.Anchor.BOTTOM, lb.panel.root, Bridge.UI.Anchor.BOTTOM, -0.059, 0.018)
+            Bridge.UI.setRelPos(lb.talentBtn.root, Bridge.UI.Anchor.BOTTOM, lb.panel.root, Bridge.UI.Anchor.BOTTOM, 0.092, 0.018)
+            if lb.metaBtn then
+                Bridge.UI.setRelPos(lb.metaBtn.root, Bridge.UI.Anchor.BOTTOM, lb.panel.root, Bridge.UI.Anchor.BOTTOM, 0.210, 0.018)
+            end
+        else
+            Bridge.UI.setRelPos(lb.startBtn.root, Bridge.UI.Anchor.BOTTOM, lb.panel.root, Bridge.UI.Anchor.BOTTOM, -0.120, 0.018)
+            Bridge.UI.setRelPos(lb.talentBtn.root, Bridge.UI.Anchor.BOTTOM, lb.panel.root, Bridge.UI.Anchor.BOTTOM, 0.033, 0.018)
+            if lb.metaBtn then
+                Bridge.UI.setRelPos(lb.metaBtn.root, Bridge.UI.Anchor.BOTTOM, lb.panel.root, Bridge.UI.Anchor.BOTTOM, 0.153, 0.018)
+            end
+        end
         local hcfg = Balance.heroes[snap.heroId]
         local aiText = isMulti and "多人联机(无AI)"
             or (snap.aiEnabled and (Balance.heroes[snap.aiHeroId] and Balance.heroes[snap.aiHeroId].name or snap.aiHeroId) or "孤狼模式(无AI)")
         local dName = Balance.difficulties[snap.difficulty] and Balance.difficulties[snap.difficulty].name or "N1"
         local synName = (Content.synergies[snap.starterSynergy] and Content.synergies[snap.starterSynergy].name) or snap.starterSynergy
-        local readyLine = (snap.humanCount or 1) > 1
+        local readyLine = isMulti
             and string.format("\n|cff99ffaa多人联机：%d 人 · 已准备 %d/%d  |  起手流派：%s|r",
                 snap.humanCount, snap.readyCount or 0, snap.readyTotal or snap.humanCount, synName)
             or string.format("\n|cff99ffaa起手流派：%s  |  塔魂点数：%d|r",
@@ -1177,37 +1863,139 @@ function SpireUI.refresh()
 
     if _frames.battleCard then
         local bc = _frames.battleCard
-        local showBc = snap.floor > 0
-        Bridge.UI.setVisible(bc.box.root, showBc)
-        if showBc then
+        Bridge.UI.setVisible(bc.box.root, showAmbient)
+        if showAmbient then
+            Bridge.UI.setText(bc.diffTxt, "|cffc5d0e0" .. tostring(snap.difficultyName or "N1 常规") .. "|r")
             local lb = snap.leaderboard or {}
+            local rowCount = math.max(1, math.min(4, #lb))
+            local desiredFullH = math.min(bc.cfg.fullH, 0.064 + rowCount * 0.027)
+            bc.state.currentFullH = desiredFullH
+            if not bc.state.collapsed then
+                bc.box.setSize(bc.cfg.w, desiredFullH)
+            end
             local downedMap = {}
             for _, d in ipairs(snap.downedList or {}) do
                 downedMap[d.pid] = d
             end
+            for i = 1, #(bc.colHeads or {}) do
+                Bridge.UI.setVisible(bc.colHeads[i], not bc.state.collapsed)
+            end
+            local totalDps = 0
             for i = 1, 4 do
                 local r = lb[i]
-                if r and not bc.state.collapsed then
+                local row = bc.rows[i]
+                if r then
+                    totalDps = totalDps + (r.dps or 0)
+                    row.active = true
+                    local pHeroId = (snap.heroChoices and snap.heroChoices[r.pid]) or Balance.defaultHeroId
+                    local pHcfg = Balance.heroes[pHeroId]
+                    Bridge.UI.setTexture(row.ico, (pHcfg and pHcfg.icon) or [[warlord\icons\BTNWarlordBloodStance.blp]])
+                    local isMe = (r.pid == snap.pid)
+                    Bridge.UI.setText(row.nameTxt, isMe
+                        and string.format("|cffffd166P%d (你)|r", r.pid + 1)
+                        or string.format("|cfff5f2ebP%d|r", r.pid + 1))
                     local stateTag = downedMap[r.pid]
-                        and string.format("|cffff6666倒地%d%%|r", downedMap[r.pid].pct)
-                        or (r.alive and string.format("|cff4ade80HP:%d%%|r", r.hpPct) or "|cff999999阵亡|r")
-                    Bridge.UI.setText(bc.rows[i], string.format(
-                        "|cffffd24a[P%d]|r 伤:%d (%d/s)\n%s  杀:%d  救:%d",
-                        r.pid + 1, r.damage, r.dps, stateTag, r.kills, r.rescues))
-                    Bridge.UI.setVisible(bc.rows[i], true)
+                        and string.format("|cfff87171倒地%d%%|r", downedMap[r.pid].pct)
+                        or (r.alive and string.format("|cff4ade80%d%%|r", r.hpPct) or "|cff94a3b8阵亡|r")
+                    Bridge.UI.setText(row.statTxt, stateTag)
+                    Bridge.UI.setText(row.killTxt, "|cffc5d0e0" .. tostring(r.kills or 0) .. "|r")
+                    Bridge.UI.setText(row.dmgTxt, "|cffffd166" .. UiKit.FormatNumber(r.damage or 0) .. "|r")
+                    row.box.setVisible(not bc.state.collapsed)
                 else
-                    Bridge.UI.setVisible(bc.rows[i], false)
+                    row.active = false
+                    row.box.setVisible(false)
                 end
             end
             if not bc.state.collapsed then
                 local fLine = ""
                 if #(snap.downedList or {}) > 0 then
-                    fLine = "|cffff6666有队友倒地，靠近墓碑 2.5s 拉起！|r"
+                    fLine = "|cfff87171有队友倒地，靠近墓碑 2.5s 拉起！|r"
+                elseif snap.draftWait then
+                    fLine = "|cffffd166" .. tostring(snap.draftWait) .. "|r"
                 else
-                    fLine = snap.draftWait or string.format("|cffaaaaaa本层用时 %.0fs|r", snap.roomElapsed or 0)
+                    fLine = string.format("|cff94a3b8本层 %.0fs  ·  队伤 %s/s|r", snap.roomElapsed or 0, UiKit.FormatNumber(totalDps))
                 end
                 Bridge.UI.setText(bc.footTxt, fLine)
                 Bridge.UI.setVisible(bc.footTxt, true)
+            else
+                Bridge.UI.setVisible(bc.footTxt, false)
+            end
+        end
+    end
+
+    if _frames.questCard then
+        local qc = _frames.questCard
+        qc.box.setVisible(showAmbient)
+        if showAmbient then
+            syncRightColumnLayout()
+            local qm = ROOM_QUEST_META[snap.roomKind] or ROOM_QUEST_META.combat
+            Bridge.UI.setText(qc.badgeTxt, Bridge.Util.colorText(qm.color, qm.badge))
+            Bridge.UI.setTexture(qc.rewIco, qm.rewardIcon)
+            Bridge.UI.setText(qc.rewDesc, "|cfff5f2eb" .. qm.rewardText .. "|r")
+
+            local objStr, progStr, ratio = "清剿当前区域敌人", "剩 " .. tostring(snap.aliveEnemies or 0), 0.5
+            if snap.phase == "room_combat" then
+                if snap.roomKind == "elite" then
+                    local limit = math.max(1, snap.eliteBountyLimit or 35)
+                    local rem = math.max(0, math.ceil(limit - (snap.roomElapsed or 0)))
+                    objStr = string.format("%ds 内击杀精英首领", limit)
+                    progStr = "|cfffb923c" .. tostring(rem) .. "s|r"
+                    ratio = rem / limit
+                elseif snap.roomKind == "elemental" then
+                    local tgt = math.max(1, snap.elementalTarget or 6)
+                    local cur = snap.elementalCount or 0
+                    objStr = "触发元素共鸣反应"
+                    progStr = string.format("|cff38bdf8%d / %d|r", cur, tgt)
+                    ratio = cur / tgt
+                elseif snap.roomKind == "survival" then
+                    local dur = math.max(1, snap.survivalDuration or 45)
+                    local rem = math.max(0, math.ceil(snap.survivalRemain or 0))
+                    objStr = string.format("坚守并击杀 (%d/%d)", snap.survivalKills or 0, snap.survivalKillTarget or 0)
+                    progStr = "|cff4ade80" .. tostring(rem) .. "s|r"
+                    ratio = 1 - (rem / dur)
+                elseif snap.roomKind == "gauntlet" then
+                    local tot = math.max(1, snap.gauntletTotalWaves or 3)
+                    local cur = math.max(1, snap.gauntletWave or 1)
+                    objStr = "抵御连波增援清场"
+                    progStr = string.format("|cfffb923c%d / %d 波|r", cur, tot)
+                    ratio = cur / tot
+                elseif snap.roomKind == "boss" or snap.roomKind == "miniboss" then
+                    local pct = snap.bossHpPct or 0
+                    objStr = "击败区域守关首领"
+                    progStr = string.format("|cfff87171%d%%|r", pct)
+                    ratio = pct / 100
+                else
+                    local alive = snap.aliveEnemies or 0
+                    objStr = "清剿全部区域敌人"
+                    progStr = "|cff4ade80剩 " .. tostring(alive) .. "|r"
+                    ratio = alive == 0 and 1.0 or math.max(0.08, 1.0 - math.min(1.0, alive / 12.0))
+                end
+            elseif showPortals then
+                objStr = "区域已清空 · 前往下一层"
+                progStr = "|cff4ade80完成|r"
+                ratio = 1.0
+            else
+                objStr = snap.roomModeLabel or "整备休整中"
+                progStr = "|cffffd166进行中|r"
+                ratio = 1.0
+            end
+            Bridge.UI.setText(qc.objTxt, "|cfff5f2eb" .. objStr .. "|r")
+            Bridge.UI.setText(qc.progTxt, progStr)
+            qc.bar.setFillTex(qm.barTex)
+            qc.bar.setRatio(ratio)
+
+            if showPortals then
+                qc.state.actionMode = "portals"
+                qc.actionBtn.setText(snap.allDraftsDone and "|cffffd166选门|r" or "待选")
+                qc.actionBtn.setActive(true)
+            elseif snap.hasActiveAI == true then
+                qc.state.actionMode = "ai"
+                qc.actionBtn.setText("AI:" .. (_tacticNames[snap.aiTactic] or "随行"):sub(1, 6))
+                qc.actionBtn.setActive(false)
+            else
+                qc.state.actionMode = "equip"
+                qc.actionBtn.setText("装备")
+                qc.actionBtn.setActive(false)
             end
         end
     end
@@ -1314,6 +2102,12 @@ function SpireUI.init(modeRef)
             if not snap then return "" end
             return string.format("第%d层 · 星尘 %d · %s", snap.floor, snap.stardust, snap.synergyText)
         end,
+        getExtraBadge = function(pid)
+            local snap = SpireUI.getSnapshot(pid)
+            if not snap then return nil end
+            local tok = snap.reviveTokens or 0
+            return Bridge.Util.colorText(tok > 0 and "4ade80" or "f87171", "命数 " .. tostring(tok))
+        end,
     })
     -- 监听 L2 Draft 选卡事件：每人选完关闭各自弹窗；仅当全员都选完时才提示并由队长自动弹出选门 / 15F 凯旋抉择
     EventBus.on("ON_DRAFT_PICKED", function(ev)
@@ -1403,9 +2197,7 @@ function SpireUI.init(modeRef)
         for _, mname in ipairs({ "spire_lobby", "spire_skills", "spire_equip", "spire_shop", "spire_event", "spire_portals", "spire_victory", "spire_talents", "meta" }) do
             UiPool.close(mname)
         end
-        if _frames.battleCard then
-            Bridge.UI.setVisible(_frames.battleCard.box.root, false)
-        end
+        hideAllAmbientHud()
     end)
 
     if not uiReady() then
@@ -1416,14 +2208,21 @@ function SpireUI.init(modeRef)
         "spire_lobby", "spire_skills", "spire_equip",
         "spire_shop", "spire_event", "spire_portals", "spire_victory", "spire_result", "spire_talents", "meta",
     })
+
+    -- 先创建所有常驻 HUD（Z 序低于后续弹窗），再创建模态面板，最后初始化全局 Tooltip 置于最顶层
     PanelHeroStatus.init()
+    buildTopHud()
+    buildBattleCard()
+    buildQuestCard()
+    buildSynergyDock()
+    buildRelicBar()
+    buildActionDock()
+
     PanelMeta.init()
     PanelDraft.init()
-    buildHud()
     buildLobby()
     buildSkillPanel()
     buildEquipPanel()
-    buildBattleCard()
     buildTalentsModal()
 
     _frames.portals = buildCardModal("spire_portals", "选择下一层能量门（点卡片或走入北侧光柱）", 3, nil, function(i)
@@ -1450,20 +2249,25 @@ function SpireUI.init(modeRef)
 
     buildVictoryModal()
     buildResultModal()
-    local _restoringLobby = false
+    UiKit.InitTooltip()
+
+    local _reopeningLobby = false
     UiPool.onModalStateChanged(function(isOpen)
-        if isOpen or _restoringLobby or Match.isOver() then
-            return
+        if isOpen then
+            UiKit.HideTooltip()
+        elseif not _reopeningLobby and not Match.isOver() then
+            local phase = _modeRef and _modeRef.procedure and _modeRef.procedure:current() or nil
+            if phase == "hub" then
+                _reopeningLobby = true
+                UiPool.open("spire_lobby")
+                _reopeningLobby = false
+                SpireUI.refresh()
+                return
+            end
         end
-        local st = _modeRef and _modeRef.getState and _modeRef.getState() or nil
-        local phase = _modeRef and _modeRef.procedure and _modeRef.procedure:current() or nil
-        if st and (st.floor or 0) == 0 and phase == "hub" then
-            _restoringLobby = true
-            UiPool.open("spire_lobby")
-            SpireUI.refresh()
-            _restoringLobby = false
-        end
+        SpireUI.refresh()
     end)
+
     if Bridge.Event and type(Bridge.Event.onKeyDown) == "function" then
         Bridge.Event.onKeyDown(0x46, function() -- VK_F
             if Match.isOver() or PanelDraft.isVisible() or UiPool.topModal() ~= nil then

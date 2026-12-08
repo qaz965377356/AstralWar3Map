@@ -18,10 +18,11 @@ local _providers = {
     getScore = nil,
     getMetaSummary = nil,
     getHero = nil,
+    getExtraBadge = nil,
 }
 
----由模式按需注入自定义英雄查找或局外/战绩摘要提供器
----@param opts { getScore:fun(pid:integer):string|nil, getMetaSummary:fun(pid:integer):string|nil, getHero:fun(player:any):any|nil }
+---由模式按需注入自定义英雄查找、额外徽章或局外/战绩摘要提供器
+---@param opts { getScore:fun(pid:integer):string|nil, getMetaSummary:fun(pid:integer):string|nil, getHero:fun(player:any):any|nil, getExtraBadge:fun(pid:integer):string|nil }
 function Panel.configure(opts)
     opts = opts or {}
     if opts.getScore ~= nil then
@@ -32,6 +33,9 @@ function Panel.configure(opts)
     end
     if opts.getHero ~= nil then
         _providers.getHero = opts.getHero
+    end
+    if opts.getExtraBadge ~= nil then
+        _providers.getExtraBadge = opts.getExtraBadge
     end
 end
 
@@ -82,6 +86,8 @@ local _levelBox = nil
 local _levelText = nil
 local _classBox = nil
 local _classText = nil
+local _extraBadgeBox = nil
+local _extraBadgeText = nil
 local _nameText = nil
 local _tagText = nil
 local _hpBar = nil
@@ -93,6 +99,7 @@ local _specBar = nil
 local _prismPips = {}
 local _coreBox = nil
 local _statText = nil
+local _statRow2Text = nil
 local _extText = nil
 
 ---@type table[] 独立浮动 Buff 槽 { box, icon, cdText, stackText, btn, buff }
@@ -141,14 +148,19 @@ local function utf8Head(str, maxChars)
     return string.sub(str, 1, (maxChars or 2) * 3)
 end
 
----提取短职业徽章文本（优先取选人 tag，如 "力量 · 统帅"）
+---提取短职业徽章文本（优先取选人 tag，如 "力量 · 统帅"；使用字面量查找避免 Lua [^·] 误截含 0xB7 字节的中文如 "深"）
 local function classLabelFor(d)
     if not d.own then
         return d.friendly and "友军 · 英雄" or "敌方 · 领主"
     end
     if d.tag ~= nil and d.tag ~= "" then
-        local a, b = string.match(d.tag, "^([^·]+)·%s*([^·]+)")
-        if a ~= nil and b ~= nil then
+        local sepStart, sepEnd = string.find(d.tag, "·", 1, true)
+        if sepStart ~= nil then
+            local a = string.sub(d.tag, 1, sepStart - 1)
+            local rest = string.gsub(string.sub(d.tag, sepEnd + 1), "^%s+", "")
+            local nextSep = string.find(rest, "·", 1, true)
+            local b = nextSep ~= nil and string.sub(rest, 1, nextSep - 1) or rest
+            b = string.gsub(b, "%s+$", "")
             local bShort = utf8Head(b, 2)
             return string.gsub(a, "%s+", "") .. "·" .. bShort
         end
@@ -245,21 +257,21 @@ local function layout()
     local rx = colX + pW + 0.007
     local rw = math.max(0.120, w - rx - 0.006)
 
-    -- 右侧 4 行
-    Bridge.UI.setSize(_nameText, rw * 0.58, 0.020)
-    Bridge.UI.setRelPos(_nameText, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.006)
-    Bridge.UI.setSize(_tagText, rw * 0.42, 0.020)
-    Bridge.UI.setRelPos(_tagText, Bridge.UI.Anchor.TOP_RIGHT, _root, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.007)
+    -- 右侧 5 行紧凑分层（名称 / 血蓝 / 专属机制 / 2行结构化核心属性 / 扩展属性）
+    Bridge.UI.setSize(_nameText, rw * 0.58, 0.018)
+    Bridge.UI.setRelPos(_nameText, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.005)
+    Bridge.UI.setSize(_tagText, rw * 0.42, 0.018)
+    Bridge.UI.setRelPos(_tagText, Bridge.UI.Anchor.TOP_RIGHT, _root, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.006)
 
-    _hpBar.resize(rw, 0.019)
-    Bridge.UI.setRelPos(_hpBar.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.027)
-    _mpBar.resize(rw, 0.016)
-    Bridge.UI.setRelPos(_mpBar.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.048)
+    _hpBar.resize(rw, 0.018)
+    Bridge.UI.setRelPos(_hpBar.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.024)
+    _mpBar.resize(rw, 0.013)
+    Bridge.UI.setRelPos(_mpBar.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.044)
 
-    _specBox.setSize(rw, 0.024)
-    Bridge.UI.setRelPos(_specBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.067)
+    _specBox.setSize(rw, 0.022)
+    Bridge.UI.setRelPos(_specBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.059)
     local barW = math.min(0.056, rw * 0.25)
-    Bridge.UI.setSize(_specText, math.max(0.05, rw - 0.026 - barW - 0.006), 0.018)
+    Bridge.UI.setSize(_specText, math.max(0.05, rw - 0.026 - barW - 0.006), 0.016)
     _specBar.resize(barW, 0.008)
     Bridge.UI.setRelPos(_specBar.root, Bridge.UI.Anchor.RIGHT, _specBox.root, Bridge.UI.Anchor.RIGHT, -0.005, 0)
     for i = 1, 2 do
@@ -267,13 +279,15 @@ local function layout()
             -0.006 - (2 - i) * 0.012, 0)
     end
 
-    _coreBox.setSize(rw, 0.022)
-    Bridge.UI.setRelPos(_coreBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.094)
-    Bridge.UI.setSize(_statText, rw - 0.008, 0.018)
-    Bridge.UI.setRelPos(_statText, Bridge.UI.Anchor.CENTER, _coreBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    _coreBox.setSize(rw, 0.034)
+    Bridge.UI.setRelPos(_coreBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.083)
+    Bridge.UI.setSize(_statText, rw - 0.008, 0.015)
+    Bridge.UI.setRelPos(_statText, Bridge.UI.Anchor.TOP_LEFT, _coreBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.004, -0.002)
+    Bridge.UI.setSize(_statRow2Text, rw - 0.008, 0.015)
+    Bridge.UI.setRelPos(_statRow2Text, Bridge.UI.Anchor.BOTTOM_LEFT, _coreBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.004, 0.002)
 
-    Bridge.UI.setSize(_extText, rw, 0.020)
-    Bridge.UI.setRelPos(_extText, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.119)
+    Bridge.UI.setSize(_extText, rw, 0.018)
+    Bridge.UI.setRelPos(_extText, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, rx, -0.120)
 end
 
 local _portraitHidden = false
@@ -479,8 +493,8 @@ local function renderSpec(d)
                 and ct("ffd166", "[D 化龙就绪]")
                 or ct("94a3b8", string.format("[蓄蓝 %d%%/50%%]", math.floor(manaPct + 0.5))))
             Bridge.UI.setText(_specText,
-                ct(ready and "ffd166" or "c5d0e0", ready and "按 D 化为红龙远程轰炸" or "剑士普攻/技能快速回蓝")
-                .. (stacks > 0 and ("  " .. ct("fb923c", string.format("熔炉 %d/5", stacks))) or "")
+                ct(ready and "ffd166" or "c5d0e0", ready and "按 D 化龙轰炸" or "普攻/技能回蓝")
+                .. (stacks > 0 and (" " .. ct("fb923c", string.format("熔炉%d/5", stacks))) or "")
                 .. shPart)
         end
     elseif widgetType == "ranger" then
@@ -526,13 +540,13 @@ local function renderSpec(d)
         Bridge.UI.setText(_tagText, giantReady
             and ct("ffd166", "[太虚巨剑就绪]")
             or ct("67e8f9", string.format("[剑雨 %d/%d]", rainStacks, rainThreshold)))
-        local elemPart = nextElem == "thunder" and ct("93c5fd", "下剑:天雷") or ct("fb923c", "下剑:离火")
-        local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("护盾 %d", math.floor(shieldRemain + 0.5)))) or ""
+        local elemPart = nextElem == "thunder" and ct("93c5fd", "天雷") or ct("fb923c", "离火")
+        local shieldPart = shieldRemain > 0 and (" " .. ct("4ade80", string.format("盾%d", math.floor(shieldRemain + 0.5)))) or ""
         Bridge.UI.setText(_specText,
             elemPart
-            .. "  " .. ct("ffd166", string.format("攻速+%d%% 移速+%d 技攻+%d%%",
-                math.floor(aspdPct + 0.5), math.floor(spdBonus + 0.5), math.floor(bonusPct + 0.5)))
-            .. "  " .. ct("86efac", string.format("剑意 %d/%d", math.floor(qiStacks + 0.5), math.floor(maxQi + 0.5)))
+            .. " " .. ct("ffd166", string.format("速+%d%% 技+%d%%",
+                math.floor(aspdPct + 0.5), math.floor(bonusPct + 0.5)))
+            .. " " .. ct("86efac", string.format("意%d/%d", math.floor(qiStacks + 0.5), math.floor(maxQi + 0.5)))
             .. shieldPart)
     elseif widgetType == "astral" then
         local st = Entity.getHeroSpec(d.pid, "astral") or {}
@@ -559,7 +573,7 @@ local function renderSpec(d)
         local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("星盾 %d", math.floor(shieldRemain + 0.5)))) or ""
         Bridge.UI.setText(_specText,
             ct("7ceeff", string.format("法强+%d%% 移速+%d%%", stacks * 6, stacks * 4))
-            .. (ready and ("  " .. ct("ffd166", "下次Q/W引爆光爆+回蓝")) or "")
+            .. (ready and (" " .. ct("ffd166", "Q/W光爆")) or "")
             .. shieldPart)
     elseif widgetType == "dafeiyu" then
         local st = Entity.getHeroSpec(d.pid, "dafeiyu") or {}
@@ -586,7 +600,7 @@ local function renderSpec(d)
         local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("泡盾 %d", math.floor(shieldRemain + 0.5)))) or ""
         Bridge.UI.setText(_specText,
             ct("56d4ff", string.format("技伤+%d%% CDR+%d%%", tokens * 5, tokens * 3))
-            .. (ready and ("  " .. ct("ffd166", "下次Q/W触发思维链回响+回蓝")) or "")
+            .. (ready and (" " .. ct("ffd166", "Q/W回响")) or "")
             .. shieldPart)
     else
         _specBar.setFillTex(UiLayoutCfg.tex.barGold)
@@ -679,14 +693,16 @@ local function renderBuffsAndExt(d)
                 .. ct(hex, isPct and (val .. "%") or tostring(val))
         end
     end
-    addChip("反伤", t.thorn, "c084fc", false)
     addChip("物暴", t.crit, "fb923c", true)
     addChip("暴伤", t.critDmg, "fb923c", true)
     addChip("法爆", t.spellCrit, "38bdf8", true)
-    addChip("法暴伤", t.spellCritDmg, "38bdf8", true)
     addChip("技伤", t.spellAmp, "38bdf8", true)
     addChip("吸血", t.leech, "4ade80", true)
     addChip("减CD", t.cdr, "38bdf8", true)
+    if (t.armorPct or 0) > 0 and (t.dmgReduce or 0) > 0 then
+        addChip("减伤", t.dmgReduce, "38bdf8", true)
+    end
+    addChip("反伤", t.thorn, "c084fc", false)
     addChip("回复", t.regen, "4ade80", false)
     addChip("顺劈", t.cleave, "ffd166", true)
     addChip("分裂", t.split, "ffd166", false)
@@ -701,6 +717,8 @@ end
 ---渲染主体
 local function render(d)
     local ct = Bridge.Util.colorText
+    local fmt = UiKit.FormatNumber
+    local t = d.own and d.total or nil
     local hpRatio = d.maxHp > 0 and d.hp / d.maxHp or 0
     local mpRatio = d.maxMp > 0 and d.mp / d.maxMp or 0
 
@@ -708,14 +726,37 @@ local function render(d)
     Bridge.UI.setText(_levelText, ct("ffd166", "Lv." .. d.level))
     Bridge.UI.setText(_classText, ct("ffd166", classLabelFor(d)))
 
+    local extraBadge = nil
+    if d.own and type(_providers.getExtraBadge) == "function" then
+        local okB, txt = pcall(_providers.getExtraBadge, d.pid)
+        if okB and type(txt) == "string" and txt ~= "" then
+            extraBadge = txt
+        end
+    end
+    if _extraBadgeBox ~= nil then
+        if extraBadge ~= nil then
+            Bridge.UI.setText(_extraBadgeText, extraBadge)
+            _extraBadgeBox.setVisible(true)
+            Bridge.UI.setRelPos(_classBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, _root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.006, 0.029)
+        else
+            _extraBadgeBox.setVisible(false)
+            Bridge.UI.setRelPos(_classBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, _root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.006, 0.010)
+        end
+    end
+
     local hpTex = hpRatio > 0.5 and UiLayoutCfg.tex.barHp
         or (hpRatio > 0.25 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.accentRed)
     _hpBar.setFillTex(hpTex)
     _hpBar.setRatio(hpRatio)
-    _hpBar.setText(ct("ffffff", math.floor(d.hp) .. " / " .. math.floor(d.maxHp)))
+    local regenVal = t and math.floor((t.regen or 0) + 0.5) or 0
+    local hpStr = ct("ffffff", fmt(d.hp) .. " / " .. fmt(d.maxHp))
+    if regenVal > 0 then
+        hpStr = hpStr .. "  " .. ct("4ade80", "+" .. regenVal .. "/s")
+    end
+    _hpBar.setText(hpStr)
 
     _mpBar.setRatio(mpRatio)
-    _mpBar.setText(ct("ffffff", math.floor(d.mp) .. " / " .. math.floor(d.maxMp)))
+    _mpBar.setText(ct("ffffff", fmt(d.mp) .. " / " .. fmt(d.maxMp)))
 
     if d.own then
         Bridge.UI.setText(_nameText, ct("f5f2eb", d.name))
@@ -725,16 +766,31 @@ local function render(d)
         Bridge.UI.setText(_nameText, ct("f87171", d.name))
     end
 
-    local coreLine = table.concat({
-        ct("c5d0e0", "攻") .. ct("ffd166", tostring(d.dmg)),
-        ct("c5d0e0", "甲") .. ct("38bdf8", tostring(d.armor)),
-        ct("c5d0e0", "速") .. ct("4ade80", tostring(d.spd)),
-        ct("64748b", "/"),
-        ct("c5d0e0", "力") .. ct("f5f2eb", tostring(d.str)),
-        ct("c5d0e0", "敏") .. ct("f5f2eb", tostring(d.agi)),
-        ct("c5d0e0", "智") .. ct("f5f2eb", tostring(d.int)),
-    }, _dockW >= 0.275 and "  " or " ")
-    Bridge.UI.setText(_statText, coreLine)
+    -- 2 行 3 列结构化属性：第 1 行攻/甲/速（含绿字加成% / 冰青减伤%），第 2 行力/敏/智
+    local dmgPct = t and math.floor((t.dmgPct or 0) + 0.5) or 0
+    local armorPct = t and math.floor((t.armorPct or 0) + 0.5) or 0
+    local dmgReduce = t and math.floor((t.dmgReduce or 0) + 0.5) or 0
+
+    local dmgChip = ct("c5d0e0", "攻 ") .. ct("ffd166", fmt(d.dmg))
+    if dmgPct > 0 then
+        dmgChip = dmgChip .. ct("4ade80", "(+" .. dmgPct .. "%)")
+    end
+    local armorChip = ct("c5d0e0", "甲 ") .. ct("38bdf8", tostring(d.armor))
+    if armorPct > 0 then
+        armorChip = armorChip .. ct("4ade80", "(+" .. armorPct .. "%)")
+    elseif dmgReduce > 0 then
+        armorChip = armorChip .. ct("38bdf8", "(减" .. dmgReduce .. "%)")
+    end
+    local spdChip = ct("c5d0e0", "速 ") .. ct("4ade80", tostring(d.spd))
+
+    local row1 = table.concat({ dmgChip, armorChip, spdChip }, _dockW >= 0.275 and "   " or " ")
+    local row2 = table.concat({
+        ct("c5d0e0", "力 ") .. ct("f5f2eb", fmt(d.str)),
+        ct("c5d0e0", "敏 ") .. ct("f5f2eb", fmt(d.agi)),
+        ct("c5d0e0", "智 ") .. ct("f5f2eb", fmt(d.int)),
+    }, _dockW >= 0.275 and "     " or "   ")
+    Bridge.UI.setText(_statText, row1)
+    Bridge.UI.setText(_statRow2Text, row2)
 
     renderSpec(d)
     renderBuffsAndExt(d)
@@ -845,15 +901,15 @@ local function build()
         name = "hero_status_portrait",
         parent = _root,
         w = 0.064,
-        h = 0.084,
+        h = 0.080,
         borderTex = UiLayoutCfg.tex.borderGold,
         fillTex = UiLayoutCfg.tex.fillInset,
         inset = 0.0016,
         ignoreTrack = true,
     })
-    Bridge.UI.setRelPos(_portraitBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.008)
+    Bridge.UI.setRelPos(_portraitBox.root, Bridge.UI.Anchor.TOP_LEFT, _root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.006)
 
-    _iconTex = Bridge.UI.createBackdrop("hero_status_icon", _portraitBox.root, ICON_DEFAULT, 0.059, 0.079)
+    _iconTex = Bridge.UI.createBackdrop("hero_status_icon", _portraitBox.root, ICON_DEFAULT, 0.059, 0.075)
     Bridge.UI.setRelPos(_iconTex, Bridge.UI.Anchor.CENTER, _portraitBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
     Bridge.UI.setIgnoreTrackEvents(_iconTex, true)
 
@@ -878,7 +934,7 @@ local function build()
         name = "hero_status_class_box",
         parent = _root,
         w = 0.064,
-        h = 0.024,
+        h = 0.021,
         borderTex = UiLayoutCfg.tex.borderGold,
         fillTex = UiLayoutCfg.tex.fillTabActive,
         inset = 0.0012,
@@ -886,47 +942,64 @@ local function build()
     })
     Bridge.UI.setRelPos(_classBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, _root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.006, 0.010)
 
-    _classText = Bridge.UI.createText("hero_status_class_txt", _classBox.root, "", 0.0096,
-        Bridge.UI.Align.CENTER, 0.060, 0.020)
+    _classText = Bridge.UI.createText("hero_status_class_txt", _classBox.root, "", 0.0094,
+        Bridge.UI.Align.CENTER, 0.060, 0.018)
     Bridge.UI.setRelPos(_classText, Bridge.UI.Anchor.CENTER, _classBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
     Bridge.UI.setIgnoreTrackEvents(_classText, true)
 
-    -- 右侧 4 行信息区
+    _extraBadgeBox = UiKit.CreateBox({
+        name = "hero_status_extra_badge",
+        parent = _root,
+        w = 0.064,
+        h = 0.020,
+        borderTex = UiLayoutCfg.tex.borderSlate,
+        fillTex = UiLayoutCfg.tex.fillInset,
+        inset = 0.0010,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(_extraBadgeBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, _root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.006, 0.006)
+    _extraBadgeText = Bridge.UI.createText("hero_status_extra_txt", _extraBadgeBox.root, "", 0.0092,
+        Bridge.UI.Align.CENTER, 0.060, 0.017)
+    Bridge.UI.setRelPos(_extraBadgeText, Bridge.UI.Anchor.CENTER, _extraBadgeBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(_extraBadgeText, true)
+    _extraBadgeBox.setVisible(false)
+
+    -- 右侧 5 行信息区
     local rx = 0.077
     local rw = d.w - rx - 0.006
 
-    _nameText = Bridge.UI.createText("hero_status_name", _root, "", 0.0128, Bridge.UI.Align.LEFT, rw * 0.58, 0.020)
+    _nameText = Bridge.UI.createText("hero_status_name", _root, "", 0.0124, Bridge.UI.Align.LEFT, rw * 0.58, 0.018)
     Bridge.UI.setIgnoreTrackEvents(_nameText, true)
 
-    _tagText = Bridge.UI.createText("hero_status_tag", _root, "", 0.0106, Bridge.UI.Align.RIGHT, rw * 0.42, 0.020)
+    _tagText = Bridge.UI.createText("hero_status_tag", _root, "", 0.0102, Bridge.UI.Align.RIGHT, rw * 0.42, 0.018)
     Bridge.UI.setIgnoreTrackEvents(_tagText, true)
 
     _hpBar = UiKit.CreateProgressBar({
-        name = "hero_status_hp", parent = _root, w = rw, h = 0.019,
-        fillTex = UiLayoutCfg.tex.barHp, text = "", fontSize = 0.0110,
+        name = "hero_status_hp", parent = _root, w = rw, h = 0.018,
+        fillTex = UiLayoutCfg.tex.barHp, text = "", fontSize = 0.0104,
     })
     _mpBar = UiKit.CreateProgressBar({
-        name = "hero_status_mp", parent = _root, w = rw, h = 0.016,
-        fillTex = UiLayoutCfg.tex.barMp, text = "", fontSize = 0.0100,
+        name = "hero_status_mp", parent = _root, w = rw, h = 0.013,
+        fillTex = UiLayoutCfg.tex.barMp, text = "", fontSize = 0.0092,
     })
 
     _specBox = UiKit.CreateBox({
         name = "hero_status_spec_box",
         parent = _root,
         w = rw,
-        h = 0.024,
+        h = 0.022,
         borderTex = UiLayoutCfg.tex.borderDim,
         fillTex = UiLayoutCfg.tex.fillInset,
         inset = 0.0010,
         ignoreTrack = true,
     })
-    _specIcon = Bridge.UI.createBackdrop("hero_status_spec_icon", _specBox.root, ICON_DEFAULT, 0.018, 0.018)
+    _specIcon = Bridge.UI.createBackdrop("hero_status_spec_icon", _specBox.root, ICON_DEFAULT, 0.016, 0.016)
     Bridge.UI.setRelPos(_specIcon, Bridge.UI.Anchor.LEFT, _specBox.root, Bridge.UI.Anchor.LEFT, 0.003, 0)
     Bridge.UI.setIgnoreTrackEvents(_specIcon, true)
 
-    _specText = Bridge.UI.createText("hero_status_spec_txt", _specBox.root, "", 0.0102,
-        Bridge.UI.Align.LEFT, rw - 0.088, 0.018)
-    Bridge.UI.setRelPos(_specText, Bridge.UI.Anchor.LEFT, _specBox.root, Bridge.UI.Anchor.LEFT, 0.024, 0)
+    _specText = Bridge.UI.createText("hero_status_spec_txt", _specBox.root, "", 0.0098,
+        Bridge.UI.Align.LEFT, rw - 0.088, 0.016)
+    Bridge.UI.setRelPos(_specText, Bridge.UI.Anchor.LEFT, _specBox.root, Bridge.UI.Anchor.LEFT, 0.023, 0)
     Bridge.UI.setIgnoreTrackEvents(_specText, true)
 
     _specBar = UiKit.CreateProgressBar({
@@ -944,18 +1017,21 @@ local function build()
         name = "hero_status_core_box",
         parent = _root,
         w = rw,
-        h = 0.022,
+        h = 0.034,
         borderTex = UiLayoutCfg.tex.borderDim,
         fillTex = UiLayoutCfg.tex.fillInset,
         inset = 0.0010,
         ignoreTrack = true,
     })
-    _statText = Bridge.UI.createText("hero_status_stats", _coreBox.root, "", 0.0110,
-        Bridge.UI.Align.LEFT, rw - 0.008, 0.018)
+    _statText = Bridge.UI.createText("hero_status_stats", _coreBox.root, "", 0.0098,
+        Bridge.UI.Align.LEFT, rw - 0.008, 0.015)
     Bridge.UI.setIgnoreTrackEvents(_statText, true)
+    _statRow2Text = Bridge.UI.createText("hero_status_stats_r2", _coreBox.root, "", 0.0098,
+        Bridge.UI.Align.LEFT, rw - 0.008, 0.015)
+    Bridge.UI.setIgnoreTrackEvents(_statRow2Text, true)
 
-    _extText = Bridge.UI.createText("hero_status_ext", _root, "", 0.0104,
-        Bridge.UI.Align.LEFT, rw, 0.020)
+    _extText = Bridge.UI.createText("hero_status_ext", _root, "", 0.0096,
+        Bridge.UI.Align.LEFT, rw, 0.018)
     Bridge.UI.setIgnoreTrackEvents(_extText, true)
 
     -- ===== 独立 16 槽浮动 Buff/Debuff 图标带（位于快捷功能横条正上方）=====

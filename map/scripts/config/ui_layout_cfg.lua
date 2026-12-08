@@ -108,9 +108,23 @@ UiLayoutCfg.hud = {
     talentBadge = { anchor = "TOP", x = 0.40, y = 0.480, w = 0.148, h = 0.030 },
     -- 左侧精简战术指令栏
     tacticsDock = { left = 0.006, top = 0.515, w = 0.162, fullH = 0.352, miniH = 0.026 },
-    -- 右上角自绘战局情报卡（替代原生多面板；top=0.520 避让顶部 HUD 底缘 0.524 与右上原版波次框）
-    battleCard = { right = 0.794, top = 0.520, w = 0.186, fullH = 0.214, miniH = 0.026 },
-    -- 底部英雄状态栏上方 6 键系统功能横条
+    -- 《碎渊高塔》顶部居中状态胶囊条（替代宽顶栏，避让原生顶条 y=0.576）
+    spireTopBanner = { anchor = "TOP", x = 0.400, y = 0.572, w = 0.284, h = 0.030 },
+    -- 《碎渊高塔》顶中下方折叠战报 / 选门提示挂件钮
+    spireTopToggle = { anchor = "TOP", x = 0.400, y = 0.539, w = 0.092, h = 0.020 },
+    -- 《碎渊高塔》顶部右侧精简资源条（星尘 / 命数 / 等级与难度）
+    spireResStrip = { right = 0.794, top = 0.572, w = 0.214, h = 0.026 },
+    -- 右上角自绘战局情报卡（头像+分列对齐；弹窗开启时自动避让隐藏）
+    battleCard = { right = 0.794, top = 0.540, w = 0.214, fullH = 0.172, miniH = 0.024 },
+    -- 右中可折叠房间目标 / 悬赏任务卡（紧贴战报卡下方，战报折叠时自动上移）
+    questCard = { right = 0.794, top = 0.362, w = 0.214, fullH = 0.116, miniH = 0.024 },
+    -- 左侧窄条可折叠流派羁绊徽章列（悬停显示 2/4/6 阶共鸣）
+    synergyDock = { left = 0.006, top = 0.486, w = 0.096, fullH = 0.162, miniH = 0.024 },
+    -- 底栏上方左侧 6 格悬浮遗物栏（品质边框 + 层数 + 悬停 Tooltip）
+    relicBar = { left = 0.196, bottom = 0.149, w = 0.190, h = 0.032 },
+    -- 底栏上方右侧 5 键快捷功能带（避让原生 6 格背包顶 0.146 与 12 格技能栏左 0.604）
+    actionDock = { left = 0.390, bottom = 0.149, w = 0.210, h = 0.032 },
+    -- 底部英雄状态栏上方 6 键系统功能横条（兼容旧模式）
     sysRibbon = { left = 0.194, bottom = 0.148, w = 0.320, h = 0.026 },
     -- 自绘英雄状态栏（100% 铺满原版底部信息槽 x: 0.196~0.510, y: 0.000~0.145）
     heroStatus = {
@@ -118,12 +132,12 @@ UiLayoutCfg.hud = {
         dockGap = 0.003,
         dockMinW = 0.220,
         hidePortrait = true,
-        -- 独立浮动活跃 Buff/Debuff 带（位于系统快捷横条正上方，最多 16 槽：10 列 × 2 行）
+        -- 独立浮动活跃 Buff/Debuff 带（位于悬浮遗物栏正上方，最多 16 槽：10 列 × 2 行）
         buffMax = 16,
         buffCols = 10,
-        buffSize = 0.025,
-        buffGap = 0.005,
-        buffBottom = 0.178,
+        buffSize = 0.024,
+        buffGap = 0.004,
+        buffBottom = 0.186,
         -- 显示自绘栏时按名称隐藏的原生 SimpleFrame（退出/隐藏时全部恢复）
         hideNames = {
             "SimpleNameValue", "SimpleClassValue",
