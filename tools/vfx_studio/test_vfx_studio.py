@@ -1,6 +1,7 @@
 """Automated unit & integration test suite for tools/vfx_studio/."""
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 import struct
@@ -22,7 +23,7 @@ if str(STUDIO_DIR) not in sys.path:
 
 from blp_cache import BlpCache  # noqa: E402
 from mdx_parser import parse_mdx_bytes, parse_mdx_file, serialize_for_web  # noqa: E402
-from render_preview import blend_dx9_pixels, render_asset_sheet, render_skill_storyboard  # noqa: E402
+from render_preview import blend_dx9_pixels, render_asset_sheet, render_skill_storyboard, render_vfx_sheet  # noqa: E402
 from server import create_server  # noqa: E402
 from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
 from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
@@ -149,13 +150,13 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
         cache = BlpCache(RESOURCE_DIR)
         with tempfile.TemporaryDirectory() as td:
             out_dir = Path(td)
-            for rel, ab in (
-                ("astral/models/AstralBeamRay.mdx", False),
-                ("astral/models/AstralMaiden.mdx", False),
-                ("astral/models/AstralMaiden_Portrait.mdx", False),
-                ("loot/models/LootBeamR5.mdx", True),
+            for rel in (
+                "astral/models/AstralBeamRay.mdx",
+                "astral/models/AstralMaiden.mdx",
+                "astral/models/AstralMaiden_Portrait.mdx",
+                "loot/models/LootBeamR5.mdx",
             ):
-                img, rep = render_asset_sheet(RESOURCE_DIR / rel, RESOURCE_DIR, cache, ab_addalpha=ab, cell=128)
+                img, rep = render_asset_sheet(RESOURCE_DIR / rel, RESOURCE_DIR, cache, ab_addalpha=False, cell=128)
                 self.assertEqual(rep["errors"], 0)
                 self.assertGreater(img.width, 200)
                 self.assertGreater(img.height, 150)
@@ -165,15 +166,22 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
                 img.save(out_p)
                 self.assertTrue(out_p.is_file() and out_p.stat().st_size > 2000)
 
-                if ab:
-                    # On LootBeamR5 (3 FM3 layers), real DX9 FM3 row and simulated AddAlpha row must differ measurably
-                    cell_h = 128
-                    top_row = arr[52 : 52 + cell_h, :, :]
-                    bot_row = arr[52 + cell_h + 30 : 52 + cell_h * 2 + 30, :, :]
-                    diff = float(np.abs(top_row - bot_row).mean())
-                    max_diff = float(np.abs(top_row - bot_row).max())
-                    self.assertGreater(diff, 0.05, f"FM3 vs AddAlpha A/B rows look identical (diff={diff})")
-                    self.assertGreater(max_diff, 15.0, f"FM3 vs AddAlpha peak pixel delta too small ({max_diff})")
+            # Synthetic FM3 degradation of LootBeamR5 verifies DX9 FM3 vs simulated AddAlpha A/B contrast
+            parsed_fm3 = copy.deepcopy(parse_mdx_file(RESOURCE_DIR / "loot/models/LootBeamR5.mdx", RESOURCE_DIR))
+            for mat in parsed_fm3["materials"]:
+                for layer in mat["layers"]:
+                    if int(layer["filterMode"]) == 4:
+                        layer["filterMode"] = 3
+            rep_fm3 = audit_parsed_model(parsed_fm3, cache, resource_root=RESOURCE_DIR)
+            ab_img = render_vfx_sheet(parsed_fm3, cache, rep_fm3, cell=128, ab_addalpha=True)
+            arr_ab = np.asarray(ab_img, dtype=np.float32)
+            cell_h = 128
+            top_row = arr_ab[52 : 52 + cell_h, :, :]
+            bot_row = arr_ab[52 + cell_h + 30 : 52 + cell_h * 2 + 30, :, :]
+            diff = float(np.abs(top_row - bot_row).mean())
+            max_diff = float(np.abs(top_row - bot_row).max())
+            self.assertGreater(diff, 0.05, f"FM3 vs AddAlpha A/B rows look identical (diff={diff})")
+            self.assertGreater(max_diff, 15.0, f"FM3 vs AddAlpha peak pixel delta too small ({max_diff})")
 
     def test_http_server_endpoints_and_security(self) -> None:
         httpd, _backend = create_server("127.0.0.1", 0, RESOURCE_DIR)

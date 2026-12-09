@@ -164,36 +164,70 @@ def _draw_native_hud(
     canvas: Image.Image,
     native_frames: List[Dict[str, Any]],
     ui_box: Tuple[int, int, int, int],
+    resolver: Optional[BlpResolver] = None,
+    *,
+    native_hidden: bool = False,
 ) -> None:
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
     font = load_font(12)
+    small = load_font(10)
 
     labels = {
         "top_bar": "原生顶部资源条 (0.00~0.80, y=0.576)",
-        "minimap": "原生小地图",
+        "minimap": "小地图",
         "unit_detail": "原生信息槽",
         "portrait": "原生3D头像",
         "inventory": "原生6格背包",
         "command_bar": "原生12格技能栏",
     }
 
-    # Subtle bottom console bar silhouette
-    ux, uy, uw, uh = ui_box
-    console_y = uy + int(round((1.0 - 0.158 / WAR3_H) * uh))
-    draw.rectangle([ux, console_y, ux + uw, uy + uh], fill=(14, 16, 20, 145))
-    draw.line([(ux, console_y), (ux + uw, console_y)], fill=(120, 102, 66, 120), width=1)
+    # Subtle bottom console bar silhouette (omitted when DzFrameHideInterface is active)
+    if not native_hidden:
+        ux, uy, uw, uh = ui_box
+        console_y = uy + int(round((1.0 - 0.158 / WAR3_H) * uh))
+        draw.rectangle([ux, console_y, ux + uw, uy + uh], fill=(14, 16, 20, 145))
+        draw.line([(ux, console_y), (ux + uw, console_y)], fill=(120, 102, 66, 120), width=1)
 
     for nf in native_frames:
         if not nf.get("visible"):
             continue
         nid = nf.get("id", "")
+        kind = nf.get("kind", nid)
         px, py, pw, ph = _war3_to_px(nf["rect"], ui_box)
+
+        if kind in ("inventory_slot", "command_slot"):
+            icon_path = nf.get("icon")
+            if icon_path and resolver is not None and pw > 4 and ph > 4:
+                tex_img, _, _ = resolver.resolve(icon_path)
+                resized = tex_img.resize((pw, ph), Image.LANCZOS)
+                overlay.alpha_composite(resized, dest=(px, py))
+                draw.rectangle([px, py, px + pw, py + ph], outline=(165, 138, 78, 220), width=1)
+            else:
+                draw.rectangle([px, py, px + pw, py + ph], fill=(32, 38, 50, 175), outline=(92, 104, 126, 180), width=1)
+            hk = nf.get("hotkey") or ""
+            if hk:
+                draw.rectangle([px + 1, py + 1, min(px + pw - 1, px + 15), min(py + ph - 1, py + 14)], fill=(10, 14, 20, 200))
+                draw.text((px + 3, py + 1), hk, fill=(255, 209, 102, 240), font=small)
+            continue
+
+        if nid == "minimap" and native_hidden:
+            # Render dark radar terrain guide inside repositioned minimap
+            draw.rectangle([px, py, px + pw, py + ph], fill=(18, 28, 38, 225), outline=(92, 120, 150, 180), width=1)
+            cx, cy = px + pw // 2, py + ph // 2
+            draw.ellipse([cx - pw // 4, cy - ph // 4, cx + pw // 4, cy + ph // 4], outline=(56, 189, 248, 120), width=1)
+            draw.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=(74, 222, 128, 230))
+            continue
+
+        if kind == "tooltip_zone":
+            draw.rectangle([px, py, px + pw, py + ph], fill=(16, 26, 38, 70), outline=(56, 189, 248, 120), width=1)
+            draw.text((px + 6, py + 4), "技能悬浮提示安全区 (Tooltip)", fill=(125, 211, 252, 175), font=small)
+            continue
+
         fill = (24, 30, 40, 155)
         outline = (145, 126, 84, 185)
         draw.rectangle([px, py, px + pw, py + ph], fill=fill, outline=outline, width=1)
 
-        # Sub-grids for inventory (2x3) and command bar (4x3)
         if nid == "inventory":
             for r in range(3):
                 for c in range(2):
@@ -204,7 +238,6 @@ def _draw_native_hud(
                     draw.rectangle([sx, sy, sx + sw, sy + sh], fill=(32, 38, 50, 170), outline=(92, 104, 126, 170), width=1)
         elif nid == "command_bar":
             hotkeys = ["Q", "W", "E", "R", "A", "S", "D", "F", "Z", "X", "C", "V"]
-            small = load_font(10)
             for r in range(3):
                 for c in range(4):
                     sx = px + int(c * pw / 4) + 4
@@ -220,39 +253,15 @@ def _draw_native_hud(
     canvas.alpha_composite(overlay)
 
 
-def render_snapshot_to_image(
-    snapshot: Dict[str, Any],
+def _render_frame_list(
+    canvas: Image.Image,
+    frames: List[Dict[str, Any]],
+    ui_box: Tuple[int, int, int, int],
     resolver: BlpResolver,
-    *,
-    aspect: str = "4:3",
-    native_hud: bool = True,
-    bg_path: Optional[Path] = None,
-    debug_audit: bool = False,
-    issues: Optional[List[Dict[str, Any]]] = None,
-) -> Image.Image:
-    cw, ch, ui_box = _viewport_geometry(aspect)
-    ux, uy, uw, uh = ui_box
-
-    if bg_path and Path(bg_path).is_file():
-        bg_img = Image.open(bg_path).convert("RGBA").resize((cw, ch), Image.LANCZOS)
-        canvas = bg_img
-    else:
-        canvas = _make_arena_backdrop(cw, ch, ui_box)
-
-    if native_hud:
-        _draw_native_hud(canvas, snapshot.get("nativeFrames") or [], ui_box)
-
-    frames = snapshot.get("frames") or []
-    font_cache: Dict[int, ImageFont.ImageFont] = {}
-
-    def get_font(war3_font_size: float) -> ImageFont.ImageFont:
-        px = max(9, int(round((war3_font_size / WAR3_H) * uh * 0.86)))
-        fnt = font_cache.get(px)
-        if fnt is None:
-            fnt = load_font(px)
-            font_cache[px] = fnt
-        return fnt
-
+    cw: int,
+    ch: int,
+    get_font: Any,
+) -> None:
     for f in frames:
         if not f.get("effectiveVisible"):
             continue
@@ -275,7 +284,6 @@ def render_snapshot_to_image(
                 a_band = resized.getchannel("A").point(lambda p: int(p * alpha / 255))
                 resized = resized.copy()
                 resized.putalpha(a_band)
-            # Clip cleanly to canvas bounds
             if px + pw <= 0 or py + ph <= 0 or px >= cw or py >= ch:
                 continue
             canvas.alpha_composite(resized, dest=(px, py))
@@ -294,7 +302,6 @@ def render_snapshot_to_image(
             line_h = max(10, int(round((ascent + descent) * 1.16)))
             total_h = len(lines) * line_h
 
-            # Render into a clipped per-frame RGBA patch so overflowing text doesn't bleed outside
             patch = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
             draw = ImageDraw.Draw(patch)
 
@@ -324,6 +331,62 @@ def render_snapshot_to_image(
 
             if px + pw > 0 and py + ph > 0 and px < cw and py < ch:
                 canvas.alpha_composite(patch, dest=(px, py))
+
+
+def render_snapshot_to_image(
+    snapshot: Dict[str, Any],
+    resolver: BlpResolver,
+    *,
+    aspect: str = "4:3",
+    native_hud: bool = True,
+    bg_path: Optional[Path] = None,
+    debug_audit: bool = False,
+    issues: Optional[List[Dict[str, Any]]] = None,
+) -> Image.Image:
+    cw, ch, ui_box = _viewport_geometry(aspect)
+    ux, uy, uw, uh = ui_box
+
+    if bg_path and Path(bg_path).is_file():
+        bg_img = Image.open(bg_path).convert("RGBA").resize((cw, ch), Image.LANCZOS)
+        canvas = bg_img
+    else:
+        canvas = _make_arena_backdrop(cw, ch, ui_box)
+
+    frames = snapshot.get("frames") or []
+    font_cache: Dict[int, ImageFont.ImageFont] = {}
+
+    def get_font(war3_font_size: float) -> ImageFont.ImageFont:
+        px = max(9, int(round((war3_font_size / WAR3_H) * uh * 0.86)))
+        fnt = font_cache.get(px)
+        if fnt is None:
+            fnt = load_font(px)
+            font_cache[px] = fnt
+        return fnt
+
+    # Authentic 3-layer War3 compositing: LowerLevelFrame -> Native ConsoleUI -> GameUI
+    lower_frames = [f for f in frames if f.get("layer") == "lower"]
+    game_frames = [f for f in frames if f.get("layer") != "lower"]
+
+    _render_frame_list(canvas, lower_frames, ui_box, resolver, cw, ch, get_font)
+
+    if native_hud:
+        native_hidden = bool((snapshot.get("meta") or {}).get("nativeInterfaceHidden"))
+        _draw_native_hud(canvas, snapshot.get("nativeFrames") or [], ui_box, resolver=resolver, native_hidden=native_hidden)
+
+    # Draw subtle glowing hero markers beneath bound overhead HP bars for realistic preview
+    bound_bars = [f for f in frames if f.get("effectiveVisible") and f.get("boundToUnit")]
+    if bound_bars:
+        hero_overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        hdraw = ImageDraw.Draw(hero_overlay)
+        for bf in bound_bars:
+            bx, by, bw, bh = _war3_to_px(bf["rect"], ui_box)
+            cx = bx + bw // 2
+            cy = by + bh + 18
+            hdraw.ellipse([cx - 20, cy - 9, cx + 20, cy + 9], outline=(74, 222, 128, 210), width=2)
+            hdraw.ellipse([cx - 9, cy - 16, cx + 9, cy + 2], fill=(56, 189, 248, 175), outline=(255, 209, 102, 220), width=2)
+        canvas.alpha_composite(hero_overlay)
+
+    _render_frame_list(canvas, game_frames, ui_box, resolver, cw, ch, get_font)
 
     if debug_audit:
         issue_list = issues if issues is not None else audit_snapshot(snapshot)

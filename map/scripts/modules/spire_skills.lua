@@ -454,6 +454,8 @@ function SpireSkills.syncHeroBaseStats(unit)
     local totalHp = math.floor((b.hp + p.hp * lvGain) * hpScale * aiGearMult)
     local totalDmg = math.floor((b.dmg + p.dmg * lvGain) * dmgScale * (1.0 + (st.isAI and lvGain * 0.08 or 0)))
     local totalArmor = math.floor((b.armor + p.armor * lvGain) * armorScale + (st.isAI and lvGain * 0.45 or 0) + 0.5)
+    local totalPhysRes = math.floor(((b.physRes or 8) + (p.physRes or 3.5) * lvGain) * armorScale + (st.isAI and lvGain * 2.0 or 0) + 0.5)
+    local totalMagRes = math.floor((b.magRes or 10) + (p.magRes or 1.0) * lvGain + 0.5)
     local totalStr = math.floor((b.str + p.str * lvGain) * (st.isAI and 0.80 or 1.0))
     local totalAgi = math.floor((b.agi + p.agi * lvGain) * (st.isAI and 0.80 or 1.0))
     local totalInt = math.floor((b.int + p.int * lvGain) * (st.isAI and 0.80 or 1.0))
@@ -463,6 +465,8 @@ function SpireSkills.syncHeroBaseStats(unit)
         hp = totalHp,
         dmg = totalDmg,
         armor = totalArmor,
+        physRes = totalPhysRes,
+        magRes = totalMagRes,
         str = totalStr,
         agi = totalAgi,
         int = totalInt,
@@ -474,17 +478,48 @@ function SpireSkills.syncHeroBaseStats(unit)
     local prevMax = Bridge.Unit.getMaxHp(unit) or maxHp
     local curHp = Bridge.Unit.getHp(unit) or maxHp
     local hpRatio = prevMax > 0 and math.max(0.05, math.min(1.0, curHp / prevMax)) or 1.0
-    Bridge.Unit.setMaxHp(unit, maxHp, false)
-    if Bridge.Unit.isAlive(unit) then
-        Bridge.Unit.setHp(unit, math.max(1, math.floor(maxHp * hpRatio)))
+    if maxHp ~= prevMax then
+        Bridge.Unit.setMaxHp(unit, maxHp, false)
+        if Bridge.Unit.isAlive(unit) then
+            Bridge.Unit.setHp(unit, math.max(1, math.floor(maxHp * hpRatio)))
+        end
+    elseif Bridge.Unit.isAlive(unit) and curHp > maxHp then
+        Bridge.Unit.setHp(unit, maxHp)
     end
     Bridge.Unit.setBaseDamage(unit, math.max(1, math.floor(totals.dmg or totalDmg)))
     if Bridge.Unit.setArmor then
-        Bridge.Unit.setArmor(unit, math.floor((totals.armor or totalArmor) + 0.5))
+        if Balance.combat.useCustomResist then
+            -- 启用自定义物抗直减后将引擎原生护甲归零，杜绝双套物理减免叠加
+            Bridge.Unit.setArmor(unit, 0)
+        else
+            Bridge.Unit.setArmor(unit, math.floor((totals.armor or totalArmor) + 0.5))
+        end
     end
     if Bridge.Unit.setMoveSpeed then
         Bridge.Unit.setMoveSpeed(unit, math.min(522, math.floor(totals.spd or b.spd)))
     end
+    local minIv = Balance.combat.minAtkInterval or 0.25
+    local maxIv = Balance.combat.maxAtkInterval or 3.00
+    local ivReduce = math.min(Balance.attrCaps.atkIntervalReduce or 1.00, totals.atkIntervalReduce or 0)
+    local baseIv = st.engineAtkInterval or st.baseAtkInterval or b.atkInterval or 1.50
+    local effBaseIv = math.max(minIv, math.min(maxIv, baseIv - ivReduce))
+    if type(Bridge.Unit.setAttackInterval) == "function" and (ivReduce ~= 0 or st.engineAtkInterval ~= nil) then
+        Bridge.Unit.setAttackInterval(unit, effBaseIv)
+    end
+    local aspdPct = math.min(Balance.attrCaps.aspd or 400, math.max(-60, totals.aspd or 0))
+    if type(Bridge.Unit.setAttackSpeed) == "function" and st.baseAtkSpeed ~= nil and (aspdPct ~= 0 or st._aspdTouched) then
+        local targetAs = st.baseAtkSpeed + aspdPct / 100.0
+        if st.baseAtkSpeed >= 0.5 then
+            targetAs = math.max(0.25, targetAs)
+        else
+            targetAs = math.max(-0.60, targetAs)
+        end
+        Bridge.Unit.setAttackSpeed(unit, targetAs)
+        st._aspdTouched = true
+    end
+    st.baseIntervalAfterReduce = effBaseIv
+    st.aspdCache = aspdPct
+    st.effectiveAtkInterval = effBaseIv / math.max(0.20, 1.0 + aspdPct / 100.0)
     if Bridge.Hero and type(Bridge.Hero.setStr) == "function" then
         Bridge.Hero.setStr(unit, math.max(1, math.floor(totals.str or totalStr)), true)
         Bridge.Hero.setAgi(unit, math.max(1, math.floor(totals.agi or totalAgi)), true)
@@ -502,12 +537,33 @@ function SpireSkills.syncHeroBaseStats(unit)
     return totals
 end
 
+---读取单位实时战斗面板属性（攻间/攻速/双抗/护盾，供底部状态栏与头顶血条显示）
+function SpireSkills.getCombatReadout(unit)
+    local st = _states[unit]
+    if not st then
+        return nil
+    end
+    local totals = AttrManager.getTotal(st.attrKey) or {}
+    local maxHp = st.maxHpCache or (Bridge.Unit.getMaxHp and Bridge.Unit.getMaxHp(unit)) or 600
+    return {
+        physRes = math.floor((totals.physRes or 0) + 0.5),
+        magRes = math.floor((totals.magRes or 0) + 0.5),
+        atkInterval = st.baseIntervalAfterReduce or st.baseAtkInterval or 1.50,
+        finalInterval = st.effectiveAtkInterval or st.baseIntervalAfterReduce or 1.50,
+        aspd = math.floor((st.aspdCache or totals.aspd or 0) + 0.5),
+        shield = math.max(0, st.shield or 0),
+        maxShield = math.max(maxHp * 0.5, st.shield or 1),
+    }
+end
+
 ---注册单位进入渐进技能系统（Lv.1 仅开放 Q=1）
 ---@param unit any
 ---@param opts table { heroId: string, pid: integer, isAI?: boolean, attrKey?: any }
 function SpireSkills.registerUnit(unit, opts)
     local heroId = opts.heroId or Balance.defaultHeroId
     local hcfg = assert(Balance.heroes[heroId], "unknown spire heroId: " .. tostring(heroId))
+    local engIv = type(Bridge.Unit.getAttackInterval) == "function" and Bridge.Unit.getAttackInterval(unit) or nil
+    local engAs = type(Bridge.Unit.getAttackSpeed) == "function" and Bridge.Unit.getAttackSpeed(unit) or nil
     local st = {
         unit = unit,
         heroId = heroId,
@@ -537,6 +593,13 @@ function SpireSkills.registerUnit(unit, opts)
         shieldRemain = 0,
         teamDmgAmpRemain = 0,
         castCounter = 0,
+        engineAtkInterval = engIv,
+        baseAtkInterval = engIv or hcfg.base.atkInterval or 1.50,
+        baseAtkSpeed = engAs,
+        baseIntervalAfterReduce = engIv or hcfg.base.atkInterval or 1.50,
+        effectiveAtkInterval = engIv or hcfg.base.atkInterval or 1.50,
+        aspdCache = 0,
+        _aspdTouched = false,
     }
     _states[unit] = st
     -- 原生技能槽仅保留 Q；卸载物编里预设的未解锁 W/E/R/D，随等级逐步解锁装回命令卡
@@ -1495,11 +1558,15 @@ function SpireSkills.cast(unit, slot, opts)
             _astralBeams[unit] = ch
 
             if Bridge.Timer and type(Bridge.Timer.every) == "function" then
-                local dt = 0.05
+                local dt = 0.03
                 local elapsed = 0
-                local stepIdx = 0
                 local lockIdx = 1
                 local lockElapsed = 0
+                local wakeAccum = 0
+                local dmgAccum = 0
+                local animAccum = 0
+                local animFirstDone = false
+                local distLerp = 1.0 - (0.70 ^ (dt / 0.05))
 
                 ch.timer = Bridge.Timer.every(dt, function()
                     if _astralBeams[unit] ~= ch then
@@ -1510,13 +1577,26 @@ function SpireSkills.cast(unit, slot, opts)
                         return false
                     end
                     elapsed = elapsed + dt
-                    stepIdx = stepIdx + 1
                     lockElapsed = lockElapsed + dt
+                    wakeAccum = wakeAccum + dt
+                    dmgAccum = dmgAccum + dt
                     st.beamRemain = math.max(0, sweepDur - elapsed)
 
-                    -- A058 原生 ANcl 跟随时间 0.15s 结束后引擎会切回 Stand，于 0.20s 及每 1.90s 保活展翼吟唱动画！
-                    if (stepIdx == 4 or (stepIdx > 4 and (stepIdx - 4) % 38 == 0)) and Bridge.Unit.setAnimation then
-                        pcall(Bridge.Unit.setAnimation, unit, "spell channel")
+                    -- A058 原生 ANcl 跟随时间 0.15s 结束后引擎会切回 Stand，于 0.21s 及每 1.90s 保活展翼吟唱动画！
+                    if not animFirstDone and elapsed >= 0.19 then
+                        animFirstDone = true
+                        animAccum = 0
+                        if Bridge.Unit.setAnimation then
+                            pcall(Bridge.Unit.setAnimation, unit, "spell channel")
+                        end
+                    elseif animFirstDone then
+                        animAccum = animAccum + dt
+                        if animAccum >= 1.90 then
+                            animAccum = animAccum - 1.90
+                            if Bridge.Unit.setAnimation then
+                                pcall(Bridge.Unit.setAnimation, unit, "spell channel")
+                            end
+                        end
                     end
 
                     local cx, cy = Bridge.Unit.getXY(unit)
@@ -1552,7 +1632,7 @@ function SpireSkills.cast(unit, slot, opts)
                         curYaw = desiredYaw
                     end
                     -- 平滑插值地面落点距离，切目标时激光像液态星光顺滑滑行而非瞬间跳距
-                    curHitDist = curHitDist + (targetDist - curHitDist) * 0.30
+                    curHitDist = curHitDist + (targetDist - curHitDist) * distLerp
 
                     local rad = math.rad(curYaw)
                     local srcX = cx + math.cos(rad) * HEAD_FWD_OFFSET
@@ -1585,16 +1665,20 @@ function SpireSkills.cast(unit, slot, opts)
                         Bridge.Effect.move(auraFx, cx, cy, terSrcZ + 14)
                     end
                     -- 每 0.15s 在地面扫射轨迹留下一道高能等离子波动与扩张冲击波（同时最多 4~5 个句柄，参考图级地面波动！）
-                    if stepIdx % 3 == 0 and Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                        Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.72, {
-                            scale = slv >= 2 and 1.20 or 1.05,
-                            yawDeg = curYaw,
-                            z = hitWorldZ,
-                        }, { core = true })
+                    if wakeAccum >= 0.15 - 1e-4 then
+                        wakeAccum = wakeAccum - 0.15
+                        if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                            Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.72, {
+                                scale = slv >= 2 and 1.20 or 1.05,
+                                yawDeg = curYaw,
+                                z = hitWorldZ,
+                            }, { core = true })
+                        end
                     end
 
                     -- 每 0.20s 确定性伤害与星辉刷新
-                    if stepIdx % 4 == 0 then
+                    if dmgAccum >= 0.20 - 1e-4 then
+                        dmgAccum = dmgAccum - 0.20
                         doBeamDamageTick(cx, cy, hitX, hitY)
                         SpireSkills.syncHeroSpec(unit)
                     end

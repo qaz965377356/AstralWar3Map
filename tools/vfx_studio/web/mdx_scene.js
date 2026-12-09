@@ -241,6 +241,7 @@ export class SceneInstance {
     }));
     this.ribbonStates = (runtime.data.ribbons || []).map(() => ({
       samples: [],
+      lastCenter: null,
     }));
     this.lastSeqIndex = -1;
     this.lastTimeMs = -1;
@@ -262,6 +263,7 @@ export class SceneInstance {
     }
     for (const rs of this.ribbonStates) {
       rs.samples.length = 0;
+      rs.lastCenter = null;
     }
   }
 
@@ -286,7 +288,9 @@ export class SceneInstance {
         }
       }
     }
-    if (wrapped || this.lastSeqIndex !== this.seqIndex || this.timeMs < this.lastTimeMs - 40) {
+    if (wrapped) {
+      for (const es of this.emitterStates) es.squirtDone = false;
+    } else if (this.lastSeqIndex === this.seqIndex && this.timeMs < this.lastTimeMs - 40) {
       this.resetDynamicEffects();
     }
     this.lastSeqIndex = this.seqIndex;
@@ -523,14 +527,21 @@ export class SceneInstance {
         const hb = sampleScalar(tracks.KRHB, tMs, rb.heightBelow || 10, gseqs, s0, s1);
         const col = sampleVec3(tracks.KRCO, tMs, rb.color || [1, 1, 1], gseqs, s0, s1);
         const alp = sampleScalar(tracks.KRAL, tMs, rb.alpha ?? 1.0, gseqs, s0, s1);
+        let breakBefore = false;
+        if (st.lastCenter) {
+          const jumpDist = Math.hypot(cx - st.lastCenter[0], cy - st.lastCenter[1], cz - st.lastCenter[2]);
+          if (jumpDist > 120) breakBefore = true;
+        }
+        st.lastCenter = [cx, cy, cz];
         st.samples.push({
           top: [cx + ux * ha, cy + uy * ha, cz + uz * ha],
           bot: [cx - ux * hb, cy - uy * hb, cz - uz * hb],
           color: col,
           alpha: alp,
           age: 0,
+          breakBefore,
         });
-        if (st.samples.length > 64) st.samples.shift();
+        if (st.samples.length > 96) st.samples.shift();
       }
     }
   }

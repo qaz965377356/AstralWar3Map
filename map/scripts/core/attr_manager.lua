@@ -31,16 +31,18 @@ local _preRecalcHooks = {}
 local DEFAULT_KEYS = {
     "str", "agi", "int",
     "hp", "dmg", "armor", "spd",
+    "physRes", "magRes", "aspd", "atkIntervalReduce",
     "crit", "critDmg", "spellCrit", "spellCritDmg", "spellAmp",
     "leech", "thorn", "regen", "cdr",
     "cleave", "split",
-    "hpPct", "dmgPct", "armorPct", "spdPct",
+    "hpPct", "dmgPct", "armorPct", "physResPct", "spdPct",
 }
 
 local PCT_BASE_MAP = {
     { pctKey = "hpPct", baseKey = "hp" },
     { pctKey = "dmgPct", baseKey = "dmg" },
     { pctKey = "armorPct", baseKey = "armor" },
+    { pctKey = "physResPct", baseKey = "physRes" },
     { pctKey = "spdPct", baseKey = "spd" },
 }
 
@@ -49,6 +51,9 @@ local _caps = {
     { key = "cdr", cap = 40 },
     { key = "crit", cap = 100 },
     { key = "spellCrit", cap = 100 },
+    { key = "magRes", cap = 75 },
+    { key = "aspd", cap = 400 },
+    { key = "atkIntervalReduce", cap = 1.00 },
 }
 
 ---配置属性上限截断表（兼容数组形式 { {key=, cap=}, ... } 与映射表 { crit = 80, cdr = 50 }）

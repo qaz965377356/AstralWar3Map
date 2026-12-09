@@ -72,18 +72,40 @@
     inH: $("inH"),
     inAlpha: $("inAlpha"),
     inFont: $("inFont"),
+    inVisible: $("inVisible"),
     btnCenterX: $("btnCenterX"),
     btnCenterY: $("btnCenterY"),
     btnSelectParent: $("btnSelectParent"),
     inspTexSection: $("inspTexSection"),
     inspTexImg: $("inspTexImg"),
     inspTexPath: $("inspTexPath"),
+    inTexSelect: $("inTexSelect"),
     inspTextSection: $("inspTextSection"),
-    inspTextRaw: $("inspTextRaw"),
+    inTextEdit: $("inTextEdit"),
+    inAlignSelect: $("inAlignSelect"),
     btnSaveCfg: $("btnSaveCfg"),
+    btnSaveAllLayouts: $("btnSaveAllLayouts"),
     btnCopyLua: $("btnCopyLua"),
+    btnExportPreset: $("btnExportPreset"),
+    presetFileInput: $("presetFileInput"),
     btnRevertFrame: $("btnRevertFrame"),
     btnClearAllOverrides: $("btnClearAllOverrides"),
+    cfgFullCustomHud: $("cfgFullCustomHud"),
+    ohEnabled: $("ohEnabled"),
+    ohShowName: $("ohShowName"),
+    ohShowMp: $("ohShowMp"),
+    ohShowShield: $("ohShowShield"),
+    ohShowResist: $("ohShowResist"),
+    ohHideNative: $("ohHideNative"),
+    ohW: $("ohW"),
+    ohH: $("ohH"),
+    ohHpH: $("ohHpH"),
+    ohMpH: $("ohMpH"),
+    ohZOffset: $("ohZOffset"),
+    ohScreenOy: $("ohScreenOy"),
+    themeColorsGrid: $("themeColorsGrid"),
+    themeFontsGrid: $("themeFontsGrid"),
+    btnSaveTheme: $("btnSaveTheme"),
     toast: $("toast"),
   };
 
@@ -203,9 +225,12 @@
     el.nativeLayer.style.display = state.showNative ? "block" : "none";
     if (!state.showNative || !state.snapshot) return;
 
-    const consoleBar = document.createElement("div");
-    consoleBar.className = "native-console-bar";
-    el.nativeLayer.appendChild(consoleBar);
+    const nativeHidden = Boolean(state.snapshot.meta && state.snapshot.meta.nativeInterfaceHidden);
+    if (!nativeHidden) {
+      const consoleBar = document.createElement("div");
+      consoleBar.className = "native-console-bar";
+      el.nativeLayer.appendChild(consoleBar);
+    }
 
     const labels = {
       top_bar: "原生资源条 (y=0.576)",
@@ -218,7 +243,36 @@
 
     for (const nf of state.snapshot.nativeFrames || []) {
       if (!nf.visible) continue;
+      const kind = nf.kind || nf.id;
       const box = document.createElement("div");
+
+      if (kind === "inventory_slot" || kind === "command_slot") {
+        box.className = "native-slot";
+        applyRectStyle(box, nf.rect);
+        if (nf.icon) {
+          const img = document.createElement("img");
+          img.className = "w3-backdrop";
+          img.draggable = false;
+          img.src = `/api/tex?path=${encodeURIComponent(nf.icon)}`;
+          box.appendChild(img);
+        }
+        if (nf.hotkey) {
+          const hk = document.createElement("span");
+          hk.className = "native-hotkey";
+          hk.textContent = nf.hotkey;
+          box.appendChild(hk);
+        }
+        el.nativeLayer.appendChild(box);
+        continue;
+      }
+
+      if (nf.id === "minimap" && nativeHidden) {
+        box.className = "native-minimap-live";
+        applyRectStyle(box, nf.rect);
+        el.nativeLayer.appendChild(box);
+        continue;
+      }
+
       box.className = "native-box";
       applyRectStyle(box, nf.rect);
       box.textContent = labels[nf.id] || nf.name;
@@ -243,6 +297,17 @@
       }
       el.nativeLayer.appendChild(box);
     }
+
+    // Draw subtle hero markers beneath bound overhead HP bars
+    for (const f of state.snapshot.frames || []) {
+      if (!f.effectiveVisible || !f.boundToUnit) continue;
+      const marker = document.createElement("div");
+      marker.className = "bound-hero-marker";
+      const cx = f.rect.x + f.rect.w * 0.5;
+      const cy = f.rect.y - 0.022;
+      applyRectStyle(marker, { x: cx - 0.024, y: cy - 0.012, w: 0.048, h: 0.024 });
+      el.nativeLayer.appendChild(marker);
+    }
   }
 
   function renderFrames() {
@@ -262,6 +327,7 @@
       node.dataset.fid = String(f.id);
       applyRectStyle(node, f.rect);
       node.style.opacity = String(f.effectiveAlpha / 255);
+      node.style.zIndex = f.layer === "lower" ? "1" : "5";
 
       if (f.tag === "BACKDROP" && f.texture) {
         const img = document.createElement("img");
@@ -667,18 +733,28 @@
     el.inAlpha.value = String(f.alpha ?? 255);
     el.inFont.value = f.fontSize != null ? Number(f.fontSize).toFixed(4) : "";
     el.inFont.disabled = f.tag !== "TEXT";
+    el.inVisible.checked = f.visible !== false;
 
-    if (f.texture) {
+    if (f.tag === "BACKDROP") {
       el.inspTexSection.style.display = "block";
-      el.inspTexImg.src = `/api/tex?path=${encodeURIComponent(f.texture)}`;
-      el.inspTexPath.textContent = f.texture;
+      if (f.texture) {
+        el.inspTexImg.src = `/api/tex?path=${encodeURIComponent(f.texture)}`;
+        el.inspTexPath.textContent = f.texture;
+      } else {
+        el.inspTexImg.src = "";
+        el.inspTexPath.textContent = "(无贴图)";
+      }
+      if (el.inTexSelect) {
+        el.inTexSelect.value = f.texture || "";
+      }
     } else {
       el.inspTexSection.style.display = "none";
     }
 
-    if (f.text != null && f.text !== "") {
+    if (f.tag === "TEXT") {
       el.inspTextSection.style.display = "block";
-      el.inspTextRaw.textContent = f.text;
+      el.inTextEdit.value = f.text || "";
+      el.inAlignSelect.value = String(f.align ?? 2);
     } else {
       el.inspTextSection.style.display = "none";
     }
@@ -942,6 +1018,172 @@
     if (state.snapshot) renderFrames();
   });
 
+  el.inVisible.addEventListener("change", () => {
+    const f = frameById(state.selectedId);
+    if (f) pushOverride(f.name, { visible: el.inVisible.checked });
+  });
+  el.inTexSelect.addEventListener("change", () => {
+    const f = frameById(state.selectedId);
+    if (f && el.inTexSelect.value) pushOverride(f.name, { texture: el.inTexSelect.value });
+  });
+  el.inTextEdit.addEventListener("change", () => {
+    const f = frameById(state.selectedId);
+    if (f && f.tag === "TEXT") pushOverride(f.name, { text: el.inTextEdit.value });
+  });
+  el.inAlignSelect.addEventListener("change", () => {
+    const f = frameById(state.selectedId);
+    if (f && f.tag === "TEXT") pushOverride(f.name, { align: parseInt(el.inAlignSelect.value, 10) });
+  });
+
+  el.btnSaveAllLayouts.addEventListener("click", async () => {
+    if (!state.snapshot) return;
+    const ov = state.snapshot.overrides || {};
+    const items = [];
+    for (const fname of Object.keys(ov)) {
+      if (!bindingFor(fname)) continue;
+      const f = state.snapshot.frames.find((x) => x.name === fname);
+      if (f) items.push({ frameName: fname, rect: f.rect });
+    }
+    if (items.length === 0) {
+      showToast("没有待保存的已绑定控件修改");
+      return;
+    }
+    try {
+      const res = await api("/api/save_all_layouts", { items });
+      applySnapshot(res.snapshot);
+      showToast(`已批量写入 ${res.count} 项配置`);
+    } catch (e) { showToast(e.message, true); }
+  });
+
+  el.btnExportPreset.addEventListener("click", () => {
+    const data = {
+      overrides: (state.snapshot && state.snapshot.overrides) || {},
+      theme: collectThemeForm(),
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "astral_ui_preset.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  el.presetFileInput.addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.overrides && typeof parsed.overrides === "object") {
+        for (const [name, patch] of Object.entries(parsed.overrides)) {
+          await api("/api/override", { name, ...patch });
+        }
+      }
+      if (parsed.theme) {
+        const res = await api("/api/save_theme", parsed.theme);
+        if (res.customCfg) populateThemeForm(res.customCfg);
+        applySnapshot(res.snapshot);
+      } else {
+        applySnapshot(await api("/api/state"));
+      }
+      showToast("已导入自定义预设");
+    } catch (e) { showToast("预设导入失败: " + e.message, true); }
+    ev.target.value = "";
+  });
+
+  const COLOR_LABELS = {
+    panelBg: "面板底色",
+    cardBg: "卡片底色",
+    borderGold: "主描边金",
+    textMain: "主文字色",
+    textSub: "次文字色",
+    gold: "增益金",
+    ok: "正向绿",
+    cyan: "冰青色",
+    danger: "警示红",
+  };
+  const FONT_LABELS = {
+    title: "标题",
+    heading: "小标题",
+    body: "正文",
+    sub: "次要文",
+    badge: "徽章",
+  };
+
+  function populateThemeForm(cfg) {
+    if (!cfg) return;
+    el.cfgFullCustomHud.checked = cfg.fullCustomHud !== false;
+    const oh = cfg.overheadBar || {};
+    el.ohEnabled.checked = oh.enabled !== false;
+    el.ohShowName.checked = oh.showName !== false;
+    el.ohShowMp.checked = oh.showMp !== false;
+    el.ohShowShield.checked = oh.showShield !== false;
+    el.ohShowResist.checked = oh.showResist !== false;
+    el.ohHideNative.checked = oh.hideNativeBar !== false;
+    el.ohW.value = Number(oh.w ?? 0.084).toFixed(3);
+    el.ohH.value = Number(oh.h ?? 0.036).toFixed(3);
+    el.ohHpH.value = Number(oh.hpH ?? 0.011).toFixed(3);
+    el.ohMpH.value = Number(oh.mpH ?? 0.005).toFixed(3);
+    el.ohZOffset.value = String(oh.zOffset ?? 185);
+    el.ohScreenOy.value = Number(oh.screenOy ?? 0.016).toFixed(3);
+
+    el.themeColorsGrid.innerHTML = "";
+    const colors = cfg.colors || {};
+    for (const [k, lbl] of Object.entries(COLOR_LABELS)) {
+      if (!colors[k]) continue;
+      const wrap = document.createElement("label");
+      wrap.innerHTML = `<span>${lbl}</span><input type="color" data-ckey="${k}" value="#${colors[k]}" />`;
+      el.themeColorsGrid.appendChild(wrap);
+    }
+
+    el.themeFontsGrid.innerHTML = "";
+    const fonts = cfg.fonts || {};
+    for (const [k, lbl] of Object.entries(FONT_LABELS)) {
+      if (fonts[k] == null) continue;
+      const wrap = document.createElement("label");
+      wrap.innerHTML = `<span>${lbl}</span><input type="number" step="0.0004" data-fkey="${k}" value="${Number(fonts[k]).toFixed(4)}" />`;
+      el.themeFontsGrid.appendChild(wrap);
+    }
+  }
+
+  function collectThemeForm() {
+    const colors = {};
+    for (const inp of el.themeColorsGrid.querySelectorAll("input[data-ckey]")) {
+      colors[inp.dataset.ckey] = inp.value.replace("#", "").toUpperCase();
+    }
+    const fonts = {};
+    for (const inp of el.themeFontsGrid.querySelectorAll("input[data-fkey]")) {
+      fonts[inp.dataset.fkey] = parseFloat(inp.value);
+    }
+    return {
+      fullCustomHud: el.cfgFullCustomHud.checked,
+      overheadBar: {
+        enabled: el.ohEnabled.checked,
+        showName: el.ohShowName.checked,
+        showMp: el.ohShowMp.checked,
+        showShield: el.ohShowShield.checked,
+        showResist: el.ohShowResist.checked,
+        hideNativeBar: el.ohHideNative.checked,
+        w: parseFloat(el.ohW.value),
+        h: parseFloat(el.ohH.value),
+        hpH: parseFloat(el.ohHpH.value),
+        mpH: parseFloat(el.ohMpH.value),
+        zOffset: parseInt(el.ohZOffset.value, 10),
+        screenOy: parseFloat(el.ohScreenOy.value),
+      },
+      colors,
+      fonts,
+    };
+  }
+
+  el.btnSaveTheme.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/save_theme", collectThemeForm());
+      if (res.customCfg) populateThemeForm(res.customCfg);
+      applySnapshot(res.snapshot);
+      showToast("主题配色、字号与头顶血条配置已写回 ui_layout_cfg.lua");
+    } catch (e) { showToast(e.message, true); }
+  });
+
   // Poll stale Lua files gently
   setInterval(async () => {
     try {
@@ -953,7 +1195,24 @@
   // Boot
   (async () => {
     try {
-      const snap = await api("/api/state");
+      const [snap, texData, customCfg] = await Promise.all([
+        api("/api/state"),
+        api("/api/textures"),
+        api("/api/custom_cfg"),
+      ]);
+      if (el.inTexSelect && texData && Array.isArray(texData.textures)) {
+        const emptyOpt = document.createElement("option");
+        emptyOpt.value = "";
+        emptyOpt.textContent = "— 选择替换贴图 —";
+        el.inTexSelect.appendChild(emptyOpt);
+        for (const t of texData.textures) {
+          const opt = document.createElement("option");
+          opt.value = t;
+          opt.textContent = t;
+          el.inTexSelect.appendChild(opt);
+        }
+      }
+      if (customCfg) populateThemeForm(customCfg);
       applySnapshot(snap);
     } catch (e) {
       showToast("无法连接本地 UI Studio 服务: " + e.message, true);

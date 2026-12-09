@@ -181,6 +181,31 @@ export class WebGLVfxRenderer {
     this.groundProg = compileProgram(gl, GROUND_VS, GROUND_FS);
     this.lineProg = compileProgram(gl, LINE_VS, LINE_FS);
 
+    this.uGround = {
+      vp: gl.getUniformLocation(this.groundProg, "uVP"),
+      mode: gl.getUniformLocation(this.groundProg, "uGroundMode"),
+      grid: gl.getUniformLocation(this.groundProg, "uShowGrid"),
+    };
+    this.uMesh = {
+      vp: gl.getUniformLocation(this.meshProg, "uVP"),
+      uvOffset: gl.getUniformLocation(this.meshProg, "uUvOffset"),
+      tex: gl.getUniformLocation(this.meshProg, "uTex"),
+      tint: gl.getUniformLocation(this.meshProg, "uTint"),
+      alpha: gl.getUniformLocation(this.meshProg, "uAlpha"),
+      unshaded: gl.getUniformLocation(this.meshProg, "uUnshaded"),
+      filterMode: gl.getUniformLocation(this.meshProg, "uFilterMode"),
+      backfaceDebug: gl.getUniformLocation(this.meshProg, "uBackfaceDebug"),
+      wireOverlay: gl.getUniformLocation(this.meshProg, "uWireOverlay"),
+    };
+    this.uPart = {
+      vp: gl.getUniformLocation(this.partProg, "uVP"),
+      tex: gl.getUniformLocation(this.partProg, "uTex"),
+      alphaKey: gl.getUniformLocation(this.partProg, "uAlphaKey"),
+    };
+    this.uLine = {
+      vp: gl.getUniformLocation(this.lineProg, "uVP"),
+    };
+
     this.textures = new Map();
     this.whiteTex = this._createSolidTex([255, 255, 255, 255]);
 
@@ -329,9 +354,9 @@ export class WebGLVfxRenderer {
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.disable(gl.CULL_FACE);
-      gl.uniformMatrix4fv(gl.getUniformLocation(this.groundProg, "uVP"), false, camera.vp);
-      gl.uniform1i(gl.getUniformLocation(this.groundProg, "uGroundMode"), gMode);
-      gl.uniform1i(gl.getUniformLocation(this.groundProg, "uShowGrid"), opts.showGrid ? 1 : 0);
+      gl.uniformMatrix4fv(this.uGround.vp, false, camera.vp);
+      gl.uniform1i(this.uGround.mode, gMode);
+      gl.uniform1i(this.uGround.grid, opts.showGrid ? 1 : 0);
       gl.bindVertexArray(this.groundVao);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
@@ -396,15 +421,10 @@ export class WebGLVfxRenderer {
     meshDraws.sort((a, b) => (a.pass - b.pass) || (a.prio - b.prio));
 
     gl.useProgram(this.meshProg);
-    const uVP = gl.getUniformLocation(this.meshProg, "uVP");
-    const uUvOffset = gl.getUniformLocation(this.meshProg, "uUvOffset");
-    const uTex = gl.getUniformLocation(this.meshProg, "uTex");
-    const uTint = gl.getUniformLocation(this.meshProg, "uTint");
-    const uAlpha = gl.getUniformLocation(this.meshProg, "uAlpha");
-    const uUnshaded = gl.getUniformLocation(this.meshProg, "uUnshaded");
-    const uFilterMode = gl.getUniformLocation(this.meshProg, "uFilterMode");
-    const uBackfaceDebug = gl.getUniformLocation(this.meshProg, "uBackfaceDebug");
-    const uWireOverlay = gl.getUniformLocation(this.meshProg, "uWireOverlay");
+    const {
+      vp: uVP, uvOffset: uUvOffset, tex: uTex, tint: uTint, alpha: uAlpha,
+      unshaded: uUnshaded, filterMode: uFilterMode, backfaceDebug: uBackfaceDebug, wireOverlay: uWireOverlay,
+    } = this.uMesh;
     gl.uniformMatrix4fv(uVP, false, camera.vp);
     gl.uniform1i(uTex, 0);
 
@@ -465,9 +485,9 @@ export class WebGLVfxRenderer {
   _renderRibbonsAndParticles(instances, camera, opts) {
     const gl = this.gl;
     gl.useProgram(this.partProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.partProg, "uVP"), false, camera.vp);
-    gl.uniform1i(gl.getUniformLocation(this.partProg, "uTex"), 0);
-    const uAlphaKey = gl.getUniformLocation(this.partProg, "uAlphaKey");
+    gl.uniformMatrix4fv(this.uPart.vp, false, camera.vp);
+    gl.uniform1i(this.uPart.tex, 0);
+    const uAlphaKey = this.uPart.alphaKey;
     gl.bindVertexArray(this.partVao);
     gl.disable(gl.CULL_FACE);
 
@@ -497,6 +517,7 @@ export class WebGLVfxRenderer {
         const n = st.samples.length;
         for (let i = 0; i < n - 1; i++) {
           const sA = st.samples[i], sB = st.samples[i + 1];
+          if (sB.breakBefore) continue;
           const uA = 1.0 - i / (n - 1), uB = 1.0 - (i + 1) / (n - 1);
           const fA = Math.max(0, 1.0 - sA.age / Math.max(0.05, rb.lifespan || 0.25));
           const fB = Math.max(0, 1.0 - sB.age / Math.max(0.05, rb.lifespan || 0.25));
@@ -638,39 +659,9 @@ export class WebGLVfxRenderer {
         }
       }
     }
-    if (opts.replayFrame) {
-      const fr = opts.replayFrame;
-      // Draw caster selection ring + aerial tether, dummy crimson beacons, and 3D beam alignment lines
-      for (const u of fr.units || []) {
-        const tz = u.terrainZ || 0;
-        const isCaster = u.role === "caster";
-        if (isCaster) {
-          circle(u.x, u.y, tz + 2, 36, "z", 0.28, 0.95, 0.52, 0.92);
-          if ((u.flyHeight || 0) > 6) {
-            seg([u.x, u.y, tz], [u.x, u.y, u.z], 0.45, 0.88, 1.0, 0.72);
-            circle(u.x, u.y, u.z, 26, "z", 0.45, 0.88, 1.0, 0.55);
-          }
-        } else if (u.role === "dummy") {
-          circle(u.x, u.y, tz + 2, 32, "z", 0.98, 0.34, 0.34, 0.95);
-          seg([u.x, u.y, tz], [u.x, u.y, tz + 82], 0.98, 0.42, 0.42, 0.92);
-          circle(u.x, u.y, tz + 82, 12, "z", 1.0, 0.52, 0.52, 0.92);
-          circle(u.x, u.y, tz + 44, 18, "z", 0.98, 0.34, 0.34, 0.55);
-        }
-      }
-      for (const al of fr.aimLines || []) {
-        seg(al.origin, al.tip, 0.22, 0.92, 1.0, 0.92);
-        circle(al.tip[0], al.tip[1], al.tip[2], 14, "z", 0.22, 0.92, 1.0, 0.95);
-      }
-      if (opts.replayTarget) {
-        const t = opts.replayTarget;
-        seg([t.x - 16, t.y, (t.z || 0) + 3], [t.x + 16, t.y, (t.z || 0) + 3], 1.0, 0.84, 0.36, 0.9);
-        seg([t.x, t.y - 16, (t.z || 0) + 3], [t.x, t.y + 16, (t.z || 0) + 3], 1.0, 0.84, 0.36, 0.9);
-      }
-    }
-
     if (!lines.length) return;
     gl.useProgram(this.lineProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.lineProg, "uVP"), false, camera.vp);
+    gl.uniformMatrix4fv(this.uLine.vp, false, camera.vp);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
@@ -837,7 +828,7 @@ export class WebGLVfxRenderer {
 
     if (!lines.length) return;
     gl.useProgram(this.lineProg);
-    gl.uniformMatrix4fv(gl.getUniformLocation(this.lineProg, "uVP"), false, camera.vp);
+    gl.uniformMatrix4fv(this.uLine.vp, false, camera.vp);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.disable(gl.DEPTH_TEST);

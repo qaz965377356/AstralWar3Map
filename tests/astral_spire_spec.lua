@@ -98,6 +98,19 @@ local function makeWorld(activeUsers)
             getState = function(u) return u.dmg end,
             baseDamageState = function() return 0 end,
             setBaseDamage = function(u, d) u.dmg = d end,
+            getAttackInterval = function(u) return u.atkInterval or 1.50 end,
+            setAttackInterval = function(u, iv) u.atkInterval = iv end,
+            getAttackSpeed = function(u) return u.atkSpeed or 0 end,
+            setAttackSpeed = function(u, sp) u.atkSpeed = sp end,
+            unlockAttackSpeedLimit = noop,
+            damageTrue = function(src, tgt, amt)
+                if tgt and tgt.hp > 0 then
+                    tgt.hp = math.max(0, tgt.hp - amt)
+                    if tgt.hp == 0 then
+                        for i = 1, #w.deaths do w.deaths[i](tgt, src) end
+                    end
+                end
+            end,
             getMoveSpeed = function(u) return u.spd end,
             setMoveSpeed = function(u, s) u.spd = s end,
             addAbility = function(u, abil) u.abilities[abil] = true end,
@@ -578,12 +591,12 @@ do
     assert(beamFx.pitch > 15 and beamFx.pitch < 60, "frame-0 beam pitches downward toward first enemy")
     assert(math.abs(beamFx.scaleY - 1.0) < 0.01 and math.abs(beamFx.scaleZ - 1.0) < 0.01, "beam keeps constant cross-section thickness")
 
-    -- 找到新注册的 0.05s 扫射定时器并模拟推进 82 帧（4.10s > 4.0s），每帧验算三维光束尖端与地面爆点重合度
+    -- 找到新注册的 0.03s 高刷扫射定时器并模拟推进 138 帧（4.14s > 4.0s），每帧验算三维光束尖端与地面爆点重合度
     local beamTimer = w.timers[#w.timers]
-    assert(#w.timers > timersBefore and beamTimer.dt == 0.05, "H009 R registers single 0.05s beam sweep timer")
+    assert(#w.timers > timersBefore and math.abs(beamTimer.dt - 0.03) < 1e-6, "H009 R registers single 0.03s beam sweep timer")
     local hpBeforeSweep = { eEast.hp, eNorth.hp, eWest.hp }
     local maxBeamZ, maxTipErr = 0, 0
-    for _ = 1, 82 do
+    for _ = 1, 138 do
         if not beamTimer.cancelled then
             beamTimer.fn()
             if beamFx.alive then
@@ -600,14 +613,14 @@ do
         end
     end
     assert(math.abs(maxBeamZ - 346) < 1.0, "beam origin ascends smoothly to 220 + 126 = 346")
-    assert(maxTipErr < 2.0, "3D beam tip lands accurately inside ground impactFx across all 80 frames, err=" .. tostring(maxTipErr))
+    assert(maxTipErr < 2.0, "3D beam tip lands accurately inside ground impactFx across all 133 frames, err=" .. tostring(maxTipErr))
     local channelAnims = 0
     for _, a in ipairs(hero.animLog) do
         if a == "spell channel" then channelAnims = channelAnims + 1 end
     end
     assert(channelAnims >= 3, "spell channel animation re-asserted after ANcl follow-through to keep wings unfurled")
     eq(w.B.Effect._created, 3, "zero extra effect handles spawned across entire 4.0s sweep")
-    assert(w.B.Effect._transforms >= 70, "beam updated 3D yaw/pitch smoothly every 0.05s")
+    assert(w.B.Effect._transforms >= 120, "beam updated 3D yaw/pitch smoothly every 0.03s")
     assert(eEast.hp < hpBeforeSweep[1] and eNorth.hp < hpBeforeSweep[2] and eWest.hp < hpBeforeSweep[3],
         "head beam swept around and damaged all 3 surrounding enemies (E/N/W)")
     local wakeCount = 0
@@ -1404,7 +1417,7 @@ do
     -- 12D) 末日灾厄：扇形 3 厄弹命中 + 3.0s 18% 易伤验证
     doom.x, doom.y = hero0.x + 320, hero0.y
     local preBaseHp = hero0.hp
-    Damage.fire({ source = doom, target = hero0, amount = 500, type = Damage.TYPE_MAGIC, isSecondary = true })
+    Damage.fire({ source = doom, target = hero0, amount = 500, type = Damage.TYPE_MAGIC, isSecondary = true, ignoreResist = true })
     local baseTaken = preBaseHp - hero0.hp
     eq(baseTaken, 500, "baseline 500 magic damage without curse")
 
@@ -1413,7 +1426,7 @@ do
     stepTime(1.2) -- 0.85s 蓄力 + 飞行命中
     assert(BuffManager.get(hero0, "elite_demon_curse") ~= nil, "doomcaller volley applies 3s vulnerability curse")
     local preCurseHp = hero0.hp
-    Damage.fire({ source = doom, target = hero0, amount = 500, type = Damage.TYPE_MAGIC, isSecondary = true })
+    Damage.fire({ source = doom, target = hero0, amount = 500, type = Damage.TYPE_MAGIC, isSecondary = true, ignoreResist = true })
     local cursedTaken = preCurseHp - hero0.hp
     eq(cursedTaken, 590, "cursed hero suffers +18% amplified damage (500 -> 590)")
     doomRec.timer = -99
@@ -1557,4 +1570,60 @@ do
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  astral_spire full gameplay & edge-case spec (13 suites)")
+-- ============================================================================
+-- 用例 14：物抗加减法、魔抗百分比与实时攻击间隔/攻速联调验证
+-- ============================================================================
+do
+    local w = makeWorld({ 0 })
+    local damagedHooks = {}
+    w.B.onUnitDamaged = function(u, fn)
+        damagedHooks[u] = fn
+        return function() damagedHooks[u] = nil end
+    end
+    local healedAmt = 0
+    w.B.Unit.heal = function(u, amt)
+        healedAmt = healedAmt + (amt or 0)
+        u.hp = math.min(u.maxHp, u.hp + (amt or 0))
+    end
+    w.load("modules.main").start()
+    local Mode = w.load("modes.astral_spire")
+    local Entity = w.load("core.entity")
+    local AttrManager = w.load("core.attr_manager")
+    local Damage = w.load("core.damage_pipeline")
+    local SpireSkills = w.load("modules.spire_skills")
+
+    Mode.configureLobby({ pid = 0, heroId = "H008", aiEnabled = false, difficulty = 1 })
+    assert(Mode.beginClimb())
+    local hero = Entity.getHero(0)
+    local mob = Mode.getState().roomEnemies[1]
+
+    -- 1) H008 Lv.1 基础物抗=14、魔抗=12；额外叠加 +86 物抗 (总100) 与 -2 魔抗 (总10%)，验证敌方普攻 120 经 CombatNative 回补 100 仅扣 20；敌方法术 200 -> 180
+    AttrManager.setSource(0, "test_resist", { hp = 4500, physRes = 86, magRes = -2 })
+    SpireSkills.syncHeroBaseStats(hero)
+    hero.hp = 4000; hero.maxHp = 5000
+    healedAmt = 0
+    assert(damagedHooks[hero] ~= nil, "hero has watchPartyDefense damage hook")
+    -- 模拟 War3 EVENT_UNIT_DAMAGED 先触发、随后扣血 120：watchPartyDefense 调 CombatNative 回补 100
+    damagedHooks[hero](120, mob, hero)
+    eq(healedAmt, 100, "enemy 120 physical auto-attack vs 100 physRes heals back 100 (net 20 dmg)")
+
+    local hpBeforeMagic = hero.hp
+    Damage.fire({ source = mob, target = hero, amount = 200, type = Damage.TYPE_MAGIC, silent = true })
+    eq(hpBeforeMagic - hero.hp, 180, "enemy 200 magic dmg vs 10% magRes reduced to 180 (90%)")
+
+    -- 2) 实时修改攻速与攻击间隔（考虑开局自带静电护腕 +12%攻速 / -0.04s攻间），验证同步写入引擎状态与 getCombatReadout 面板读数
+    local beforeIv = SpireSkills.getCombatReadout(hero).atkInterval
+    local beforeAspd = SpireSkills.getCombatReadout(hero).aspd
+    AttrManager.setSource(0, "test_speed", { atkIntervalReduce = 0.25, aspd = 85 })
+    SpireSkills.syncHeroBaseStats(hero)
+    local readout = SpireSkills.getCombatReadout(hero)
+    assert(readout ~= nil and math.abs(readout.atkInterval - (beforeIv - 0.25)) < 1e-4, "atkInterval reduced in real time by 0.25s")
+    eq(readout.aspd, beforeAspd + 85, "real-time aspd readout increases by +85%")
+    assert(math.abs((hero.atkInterval or 0) - readout.atkInterval) < 1e-4, "bridge Unit.setAttackInterval synced")
+    assert(math.abs((hero.atkSpeed or 0) - (readout.aspd / 100.0)) < 1e-4, "bridge Unit.setAttackSpeed synced")
+
+    Mode.finishMatch("defeat")
+    eq(#w.errors, 0, w.errors[1])
+end
+
+print("PASS  astral_spire full gameplay & edge-case spec (14 suites)")

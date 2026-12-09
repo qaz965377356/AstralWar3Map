@@ -49,11 +49,16 @@ local _skillScaling = {
     lvPivot = 6,
     lvPer = 0.08,
 }
+local _resistCfg = {
+    enabled = false,
+    minPhysicalDamage = 1,
+    maxMagicResist = 75,
+}
 
 ---伤害类型
-Damage.TYPE_PHYSICAL = "physical" -- 物理英雄攻击（引擎护甲减免）
-Damage.TYPE_MAGIC = "magic"       -- 法术伤害（引擎护甲减免）
-Damage.TYPE_TRUE = "true"         -- 真实伤害（DAMAGE_TYPE_UNIVERSAL，无视护甲）
+Damage.TYPE_PHYSICAL = "physical" -- 物理伤害（启用自定义抗性时按物抗做加减法，否则走引擎护甲）
+Damage.TYPE_MAGIC = "magic"       -- 法术伤害（启用自定义抗性时按魔抗百分比减免）
+Damage.TYPE_TRUE = "true"         -- 真实伤害（DAMAGE_TYPE_UNIVERSAL，无视护甲与双抗）
 
 ---递归深度上限：主伤害(1) + 派生伤害(2)，第 3 层直接丢弃
 local MAX_PIPELINE_DEPTH = 2
@@ -65,8 +70,8 @@ local _getHeroPid = nil
 ---@type fun(hero:unit):number 攻击力估算
 local _getAttackPower = nil
 
----配置伤害管线通用参数（如基础暴击伤害百分比、后期技能成长乘区、飘字缩放参数）
----@param opts { baseCritDamage:number|nil, skillScaling:table|nil, floatText:table|nil }
+---配置伤害管线通用参数（如基础暴击伤害百分比、后期技能成长乘区、飘字缩放参数、双抗规则）
+---@param opts { baseCritDamage:number|nil, skillScaling:table|nil, floatText:table|nil, resist:table|nil }
 function Damage.configure(opts)
     if type(opts) ~= "table" then
         return
@@ -86,6 +91,52 @@ function Damage.configure(opts)
             end
         end
     end
+    if type(opts.resist) == "table" then
+        if opts.resist.enabled ~= nil then
+            _resistCfg.enabled = opts.resist.enabled == true
+        end
+        if type(opts.resist.minPhysicalDamage) == "number" then
+            _resistCfg.minPhysicalDamage = opts.resist.minPhysicalDamage
+        end
+        if type(opts.resist.maxMagicResist) == "number" then
+            _resistCfg.maxMagicResist = opts.resist.maxMagicResist
+        end
+    end
+end
+
+---物理抗性直减计算（加减法直接减免，默认保底 1 点伤害）
+---@param rawAmount number 原始物理伤害
+---@param physRes number|nil 目标物理抗性（支持负抗增伤）
+---@param minFloor number|nil 最低保底伤害（默认读取 _resistCfg.minPhysicalDamage 或 1）
+---@return number
+function Damage.applyPhysicalResist(rawAmount, physRes, minFloor)
+    local raw = tonumber(rawAmount) or 0
+    if raw <= 0 then
+        return 0
+    end
+    local floorVal = (minFloor ~= nil) and minFloor or (_resistCfg.minPhysicalDamage or 1)
+    local res = tonumber(physRes) or 0
+    local after = raw - res
+    if after < floorVal then
+        return floorVal
+    end
+    return after
+end
+
+---魔法抗性百分比减免计算（如 magRes=10 则受到 90% 魔法伤害，封顶 maxMagicResist%）
+---@param rawAmount number 原始魔法伤害
+---@param magRes number|nil 目标魔法抗性（百分比数值，如 10 表示减伤 10%）
+---@param maxCap number|nil 魔抗上限（默认读取 _resistCfg.maxMagicResist 或 75）
+---@return number
+function Damage.applyMagicResist(rawAmount, magRes, maxCap)
+    local raw = tonumber(rawAmount) or 0
+    if raw <= 0 then
+        return 0
+    end
+    local cap = (maxCap ~= nil) and maxCap or (_resistCfg.maxMagicResist or 75)
+    local mr = math.min(cap, tonumber(magRes) or 0)
+    local mult = math.max(1.0 - cap / 100.0, 1.0 - mr / 100.0)
+    return raw * mult
 end
 
 ---注入或移除可选元素系统适配器（不注入时无元素反应，倍率恒为 1）
@@ -157,6 +208,16 @@ local function resolveUnitStats(unit)
         return AttrManager.getTotal(pid)
     end
     return nil
+end
+
+---只读查询任意单位（英雄或怪物）在伤害管线内的汇总属性
+---@param unit unit|nil
+---@return table|nil
+function Damage.getTargetStats(unit)
+    if unit == nil or unit == 0 then
+        return nil
+    end
+    return resolveUnitStats(unit)
 end
 
 local function isCombatBlocked()
@@ -408,12 +469,27 @@ local function runPipeline(ctx)
         end
     end
     ctx.physCrit = physCrit
+    ctx.rawBeforeResist = amount
+
+    -- 3.5) 自定义双抗结算（开启 resist.enabled 后：物理做直减、魔法做百分比减免、真实伤害无视双抗）
+    if _resistCfg.enabled == true and not ctx.ignoreResist then
+        local tgtStats = resolveUnitStats(ctx.target)
+        if tgtStats ~= nil then
+            if ctx.damageType == Damage.TYPE_PHYSICAL then
+                amount = Damage.applyPhysicalResist(amount, tgtStats.physRes)
+                ctx.physResApplied = tgtStats.physRes or 0
+            elseif ctx.damageType == Damage.TYPE_MAGIC then
+                amount = Damage.applyMagicResist(amount, tgtStats.magRes)
+                ctx.magResApplied = tgtStats.magRes or 0
+            end
+        end
+    end
     ctx.finalAmount = amount
 
-    -- 4) 引擎结算（护甲按攻击/伤害类型由引擎减免；守卫期内不触发普攻落地判定）
+    -- 4) 引擎结算（启用自定义双抗时走 damageTrue 绕过原版护甲避免二次减免；否则由引擎按攻击/伤害类型减免）
     -- 元素反应回调也可能结束对局；此时尚未扣血，不派发伤后钩子。
     if isCombatBlocked() then return nil end
-    if ctx.damageType == Damage.TYPE_TRUE then
+    if ctx.damageType == Damage.TYPE_TRUE or (_resistCfg.enabled == true and type(Bridge.Unit.damageTrue) == "function") then
         guardedHit(Bridge.Unit.damageTrue, ctx.source, ctx.target, amount)
     else
         guardedHit(Bridge.Unit.damage, ctx.source, ctx.target, amount, ctx.damageType ~= Damage.TYPE_PHYSICAL)
@@ -470,6 +546,7 @@ function Damage.fire(opts)
         isSkill = opts.isSkill == true,
         skipPipelineSpellAmp = opts.skipPipelineSpellAmp == true,
         fromNativeAttack = opts.fromNativeAttack == true,
+        ignoreResist = opts.ignoreResist == true,
         cancel = false,
     }
 

@@ -132,16 +132,17 @@ def make_common_frost_shard(size: int = 256) -> Image.Image:
 def make_common_shock_ring(size: int = 256) -> Image.Image:
     x, y, r, ang = grid_xy(size)
     fbm = tileable_fbm(size, seed=404, octaves=4, base_sigma=9.0)
-    # 外主冲击环 + 内回声环 + 径向能量放射刺
-    main_ring = np.exp(-(((r - 0.72) / 0.075) ** 2.0))
-    inner_ring = np.exp(-(((r - 0.46) / 0.045) ** 2.0)) * 0.62
-    soft_halo = np.exp(-(((r - 0.66) / 0.19) ** 2.0)) * 0.42
-    rays = (0.5 + 0.5 * np.sin(ang * 16.0 + fbm * 4.5)) ** 2.5
-    ticks = (0.5 + 0.5 * np.cos(ang * 24.0)) ** 6.0 * np.exp(-(((r - 0.72) / 0.05) ** 2.0))
-    edge = 1.0 - smoothstep(0.86, 0.99, r)
-    intensity = (main_ring * (0.78 + 0.35 * fbm) + inner_ring * (0.7 + 0.3 * rays) + soft_halo * (0.55 + 0.45 * rays) + ticks * 0.5) * edge
+    fbm2 = tileable_fbm(size, seed=414, octaves=3, base_sigma=4.5)
+    # 细腻外主冲击波 + 柔光辉晕 + 流纹能量放射
+    main_ring = np.exp(-(((r - 0.72) / 0.055) ** 2.0))
+    inner_ring = np.exp(-(((r - 0.48) / 0.036) ** 2.0)) * 0.56
+    soft_halo = np.exp(-(((r - 0.64) / 0.22) ** 2.0)) * 0.52
+    rays = (0.5 + 0.5 * np.sin(ang * 14.0 + fbm * 4.8)) ** 2.2
+    streaks = (0.55 + 0.45 * fbm2) * np.exp(-(((r - 0.66) / 0.16) ** 2.0))
+    edge = 1.0 - smoothstep(0.84, 0.99, r)
+    intensity = (main_ring * (0.76 + 0.34 * fbm) + inner_ring * (0.68 + 0.32 * rays) + soft_halo * (0.50 + 0.50 * rays) + streaks * 0.38) * edge
     alpha = np.clip(intensity, 0.0, 1.0)
-    hi = np.clip(main_ring * 0.55 + ticks * 0.45 + 0.55, 0.0, 1.0)
+    hi = np.clip(main_ring * 0.52 + streaks * 0.25 + 0.56, 0.0, 1.0)
     return rgba_from_arrays(hi, np.clip(hi * 1.02, 0, 1), np.clip(hi * 1.05, 0, 1), alpha)
 
 
@@ -151,14 +152,15 @@ def make_common_slash_arc(size: int = 256) -> Image.Image:
     v = np.linspace(0.0, 1.0, size, dtype=np.float32)
     U, V = np.meshgrid(u, v)
     fbm = tileable_fbm(size, seed=505, octaves=4, base_sigma=10.0)
-    # 锐利刀锋前缘 + 速度线拖尾 + 两端收尖
-    along = smoothstep(0.02, 0.22, U) * (1.0 - smoothstep(0.74, 0.98, U))
-    blade_spine = np.exp(-(((V - 0.26) / 0.085) ** 2.0))
-    plasma_wake = np.exp(-(((V - 0.48) / 0.26) ** 2.0)) * (0.45 + 0.55 * fbm)
-    speed_lines = (0.5 + 0.5 * np.sin(V * 36.0 + fbm * 5.0)) ** 3.0 * np.exp(-(((V - 0.42) / 0.22) ** 2.0))
-    v_edge = smoothstep(0.03, 0.14, V) * (1.0 - smoothstep(0.80, 0.97, V))
-    alpha = np.clip(along * v_edge * (blade_spine * 1.05 + plasma_wake * 0.72 + speed_lines * 0.45), 0.0, 1.0)
-    hot = np.clip(0.75 + 0.25 * blade_spine, 0.0, 1.0)
+    fbm2 = tileable_fbm(size, seed=515, octaves=3, base_sigma=5.0)
+    # 锐利刀锋前缘 + 多倍频气旋尾流 + 丝滑双端收尖
+    along = smoothstep(0.02, 0.24, U) * (1.0 - smoothstep(0.72, 0.98, U))
+    blade_spine = np.exp(-(((V - 0.25) / 0.072) ** 2.0))
+    plasma_wake = np.exp(-(((V - 0.48) / 0.28) ** 2.0)) * (0.42 + 0.58 * (fbm * 0.65 + fbm2 * 0.35))
+    speed_lines = (0.5 + 0.5 * np.sin(V * 32.0 + fbm * 5.2)) ** 2.6 * np.exp(-(((V - 0.42) / 0.24) ** 2.0))
+    v_edge = smoothstep(0.03, 0.16, V) * (1.0 - smoothstep(0.76, 0.98, V))
+    alpha = np.clip(along * v_edge * (blade_spine * 1.05 + plasma_wake * 0.78 + speed_lines * 0.42), 0.0, 1.0)
+    hot = np.clip(0.74 + 0.26 * blade_spine, 0.0, 1.0)
     return rgba_from_arrays(hot, hot, np.clip(hot * 1.03, 0, 1), alpha)
 
 
@@ -196,15 +198,16 @@ def make_common_spell_rune(size: int = 256) -> Image.Image:
     return rgba_from_arrays(lum, lum, np.clip(lum * 1.04, 0, 1), alpha)
 
 
-def make_spark(size: int = 128, tint: Tuple[float, float, float] = (1.0, 1.0, 1.0)) -> Image.Image:
+def make_spark(size: int = 256, tint: Tuple[float, float, float] = (1.0, 1.0, 1.0)) -> Image.Image:
     x, y, r, ang = grid_xy(size)
-    core = np.exp(-((r / 0.19) ** 2.2))
-    halo = np.exp(-((r / 0.46) ** 2.0)) * 0.58
-    cross = (np.exp(-((np.abs(x) / 0.045) ** 2.0)) * np.exp(-((np.abs(y) / 0.72) ** 2.0))
-             + np.exp(-((np.abs(y) / 0.045) ** 2.0)) * np.exp(-((np.abs(x) / 0.72) ** 2.0))) * 0.85
-    edge = 1.0 - smoothstep(0.75, 0.98, r)
-    alpha = np.clip((core + halo + cross) * edge, 0.0, 1.0)
-    hot = np.clip(core * 0.75 + 0.25, 0.0, 1.0)
+    core = np.exp(-((r / 0.18) ** 2.2))
+    soft_orb = np.exp(-((r / 0.36) ** 1.8)) * 0.55
+    halo = np.exp(-((r / 0.54) ** 1.8)) * 0.36
+    cross = (np.exp(-((np.abs(x) / 0.038) ** 2.0)) * np.exp(-((np.abs(y) / 0.70) ** 2.0))
+             + np.exp(-((np.abs(y) / 0.038) ** 2.0)) * np.exp(-((np.abs(x) / 0.70) ** 2.0))) * 0.85
+    edge = 1.0 - smoothstep(0.72, 0.98, r)
+    alpha = np.clip((core + soft_orb + halo + cross) * edge, 0.0, 1.0)
+    hot = np.clip(core * 0.78 + soft_orb * 0.35 + 0.20, 0.0, 1.0)
     rr = np.clip(tint[0] * (1.0 - 0.5 * hot) + hot, 0.0, 1.0)
     gg = np.clip(tint[1] * (1.0 - 0.5 * hot) + hot, 0.0, 1.0)
     bb = np.clip(tint[2] * (1.0 - 0.5 * hot) + hot, 0.0, 1.0)
@@ -254,19 +257,21 @@ def make_scorch_decal(size: int = 256) -> Image.Image:
 
 
 def make_ribbon_trail(size: int = 256, tint: Tuple[float, float, float] = (1.0, 1.0, 1.0)) -> Image.Image:
-    """丝滑世界空间 RIBB 条带贴图：U=生命周期(0尾->1头), V=横向宽度(中心炽白双边柔和渐隐)。"""
+    """丝滑世界空间 RIBB 条带贴图：U=生命周期(0尾->1头), V=横向宽度(中心炽白双边柔和羽化)。"""
     u = np.linspace(0.0, 1.0, size, dtype=np.float32)
     v = np.linspace(0.0, 1.0, size, dtype=np.float32)
     U, V = np.meshgrid(u, v)
-    fbm = tileable_fbm(size, seed=909, octaves=3, base_sigma=11.0)
-    # 横向柔和流光脊线 + 纵向首尾自然衰减
+    fbm1 = tileable_fbm(size, seed=909, octaves=4, base_sigma=12.0)
+    fbm2 = tileable_fbm(size, seed=919, octaves=3, base_sigma=5.5)
+    silk = fbm1 * 0.65 + fbm2 * 0.35
     dv = np.abs(V - 0.5) * 2.0
-    spine = np.exp(-((dv / 0.22) ** 2.0))
-    body = np.exp(-((dv / 0.58) ** 2.0)) * (0.62 + 0.38 * fbm)
-    u_fade = smoothstep(0.0, 0.22, U) * (1.0 - smoothstep(0.86, 1.0, U))
-    v_fade = 1.0 - smoothstep(0.74, 0.98, dv)
-    alpha = np.clip((spine * 0.95 + body * 0.72) * u_fade * v_fade, 0.0, 1.0)
-    hot = np.clip(spine * 0.65 + 0.35, 0.0, 1.0)
+    spine = np.exp(-((dv / 0.20) ** 2.0))
+    body = np.exp(-((dv / 0.56) ** 2.0)) * (0.58 + 0.42 * silk)
+    aura = np.exp(-((dv / 0.82) ** 1.8)) * 0.32 * (0.65 + 0.35 * silk)
+    u_fade = smoothstep(0.0, 0.24, U) * (1.0 - smoothstep(0.84, 1.0, U))
+    v_fade = 1.0 - smoothstep(0.70, 0.98, dv)
+    alpha = np.clip((spine * 0.96 + body * 0.72 + aura) * u_fade * v_fade, 0.0, 1.0)
+    hot = np.clip(spine * 0.68 + 0.32, 0.0, 1.0)
     rr = np.clip(tint[0] * (1.0 - 0.45 * hot) + hot * 0.45, 0.0, 1.0)
     gg = np.clip(tint[1] * (1.0 - 0.45 * hot) + hot * 0.45, 0.0, 1.0)
     bb = np.clip(tint[2] * (1.0 - 0.45 * hot) + hot * 0.45, 0.0, 1.0)
@@ -274,20 +279,20 @@ def make_ribbon_trail(size: int = 256, tint: Tuple[float, float, float] = (1.0, 
 
 
 # ---------------------------------------------------------------------------
-# 2. 五大元素高清贴图（256x256，强辨识度图腾 + 高对比色域）
+# 2. 五大元素 512px 高清柔光贴图（细腻流纹 + 柔和径向辉光，告别生硬粗圆圈）
 # ---------------------------------------------------------------------------
-def make_elem_fire(size: int = 256) -> Image.Image:
+def make_elem_fire(size: int = 512) -> Image.Image:
     x, y, r, ang = grid_xy(size)
-    fbm = tileable_fbm(size, seed=1101, octaves=4, base_sigma=10.0)
-    # 炽焰图腾：三瓣螺旋火舌 + 太阳炽核
-    petals = 0.5 + 0.5 * np.sin(ang * 3.0 - r * 7.0 + fbm * 4.0)
-    flame = (1.0 - smoothstep(0.18, 0.90, r - 0.14 * petals)) * (0.55 + 0.45 * fbm)
-    core = np.exp(-((r / 0.30) ** 2.2))
-    ring = np.exp(-(((r - 0.64) / 0.08) ** 2.0)) * (0.5 + 0.5 * petals)
-    edge = 1.0 - smoothstep(0.80, 0.98, r)
-    alpha = np.clip((core + flame * 0.85 + ring * 0.75) * edge, 0.0, 1.0)
-    rr = np.clip(0.95 + 0.05 * core, 0.0, 1.0)
-    gg = np.clip(0.32 + 0.65 * core + 0.25 * flame, 0.0, 1.0)
+    fbm = tileable_fbm(size, seed=1101, octaves=4, base_sigma=max(6.0, size / 24.0))
+    petals = 0.5 + 0.5 * np.sin(ang * 3.0 - r * 7.5 + fbm * 4.4)
+    flame = (1.0 - smoothstep(0.14, 0.88, r - 0.14 * petals)) * (0.48 + 0.52 * fbm)
+    core = np.exp(-((r / 0.26) ** 2.2))
+    soft_bloom = np.exp(-((r / 0.58) ** 1.8)) * 0.42
+    ring = np.exp(-(((r - 0.68) / 0.026) ** 2.0)) * (0.45 + 0.55 * petals)
+    edge = 1.0 - smoothstep(0.78, 0.98, r)
+    alpha = np.clip((core + soft_bloom + flame * 0.78 + ring * 0.72) * edge, 0.0, 1.0)
+    rr = np.clip(0.96 + 0.04 * core, 0.0, 1.0)
+    gg = np.clip(0.30 + 0.66 * core + 0.26 * flame, 0.0, 1.0)
     bb = np.clip(0.06 + 0.78 * (core ** 1.6), 0.0, 1.0)
     return rgba_from_arrays(rr, gg, bb, alpha)
 
@@ -350,67 +355,71 @@ def make_beam_shaft(
     return rgba_from_arrays(rr, gg, bb, alpha)
 
 
-def make_elem_frost(size: int = 256) -> Image.Image:
+def make_elem_frost(size: int = 512) -> Image.Image:
     x, y, r, ang = grid_xy(size)
-    fbm = tileable_fbm(size, seed=1102, octaves=3, base_sigma=8.0)
-    # 锐利六芒冰晶雪花（冰白偏冷，与海洋深蓝 Water 明确区分）
-    spoke = (np.abs(np.cos(ang * 3.0)) ** 14.0) * (1.0 - smoothstep(0.08, 0.92, r))
-    branch = (np.abs(np.cos(ang * 6.0)) ** 10.0) * np.exp(-(((r - 0.52) / 0.16) ** 2.0))
-    hex_ring = np.exp(-(((r - (0.58 + 0.06 * np.cos(ang * 6.0))) / 0.045) ** 2.0))
-    core = np.exp(-((r / 0.22) ** 2.2))
-    edge = 1.0 - smoothstep(0.84, 0.98, r)
-    alpha = np.clip((core + spoke * 1.0 + branch * 0.85 + hex_ring * 0.82 + 0.18 * fbm * (1.0 - r)) * edge, 0.0, 1.0)
+    fbm = tileable_fbm(size, seed=1102, octaves=3, base_sigma=max(5.0, size / 30.0))
+    spoke = (np.abs(np.cos(ang * 3.0)) ** 18.0) * (1.0 - smoothstep(0.06, 0.90, r))
+    branch = (np.abs(np.cos(ang * 6.0)) ** 14.0) * np.exp(-(((r - 0.54) / 0.14) ** 2.0))
+    hex_ring = np.exp(-(((r - (0.64 + 0.05 * np.cos(ang * 6.0))) / 0.022) ** 2.0))
+    soft_bloom = np.exp(-((r / 0.52) ** 1.8)) * 0.36
+    core = np.exp(-((r / 0.20) ** 2.4))
+    edge = 1.0 - smoothstep(0.80, 0.98, r)
+    alpha = np.clip((core + soft_bloom + spoke * 0.95 + branch * 0.75 + hex_ring * 0.80 + 0.14 * fbm * (1.0 - r)) * edge, 0.0, 1.0)
     rr = np.clip(0.76 + 0.24 * core + 0.16 * spoke, 0.0, 1.0)
     gg = np.clip(0.93 + 0.07 * core, 0.0, 1.0)
     bb = np.ones_like(r)
     return rgba_from_arrays(rr, gg, bb, alpha)
 
 
-def make_elem_water(size: int = 256) -> Image.Image:
+def make_elem_water(size: int = 512) -> Image.Image:
     x, y, r, ang = grid_xy(size)
-    fbm = tileable_fbm(size, seed=1103, octaves=4, base_sigma=11.0)
-    # 深海蓝碧波漩涡（深海钴蓝+碧青水纹，与冷白冰晶明确区分）
-    spiral = (0.5 + 0.5 * np.sin(ang * 2.0 - r * 11.5 + fbm * 3.0)) ** 2.0
-    ripple = np.exp(-(((r - 0.72) / 0.065) ** 2.0)) + np.exp(-(((r - 0.44) / 0.06) ** 2.0)) * 0.82
-    core = np.exp(-((r / 0.26) ** 2.0))
-    edge = 1.0 - smoothstep(0.80, 0.98, r)
-    alpha = np.clip((core * 0.88 + spiral * (1.0 - smoothstep(0.18, 0.90, r)) * 0.90 + ripple * 0.72) * edge, 0.0, 1.0)
-    rr = np.clip(0.04 + 0.24 * core + 0.08 * ripple, 0.0, 1.0)
-    gg = np.clip(0.56 + 0.34 * core + 0.24 * spiral, 0.0, 1.0)
+    fbm = tileable_fbm(size, seed=1103, octaves=4, base_sigma=max(6.0, size / 22.0))
+    spiral = (0.5 + 0.5 * np.sin(ang * 2.0 - r * 11.5 + fbm * 3.2)) ** 2.0
+    ripple = np.exp(-(((r - 0.74) / 0.028) ** 2.0)) + np.exp(-(((r - 0.48) / 0.024) ** 2.0)) * 0.76
+    soft_bloom = np.exp(-((r / 0.56) ** 1.8)) * 0.40
+    core = np.exp(-((r / 0.22) ** 2.0))
+    edge = 1.0 - smoothstep(0.78, 0.98, r)
+    alpha = np.clip((core * 0.88 + soft_bloom + spiral * (1.0 - smoothstep(0.16, 0.88, r)) * 0.82 + ripple * 0.70) * edge, 0.0, 1.0)
+    rr = np.clip(0.06 + 0.24 * core + 0.08 * ripple, 0.0, 1.0)
+    gg = np.clip(0.58 + 0.34 * core + 0.22 * spiral, 0.0, 1.0)
     bb = np.clip(0.92 + 0.08 * core, 0.0, 1.0)
     return rgba_from_arrays(rr, gg, bb, alpha)
 
 
-def make_elem_thunder(size: int = 256) -> Image.Image:
+def make_elem_thunder(size: int = 512) -> Image.Image:
     x, y, r, ang = grid_xy(size)
-    fbm = tileable_fbm(size, seed=1104, octaves=4, base_sigma=5.5)
-    # 高亮锐利锯齿闪电弧（亮青白电核 + 电蓝紫辉光，绝不发暗发紫）
-    zig1 = (np.abs(np.sin(ang * 3.0 + (fbm - 0.5) * 9.0)) < 0.16).astype(np.float32)
-    zig2 = (np.abs(np.sin(ang * 5.0 - (fbm - 0.5) * 8.0)) < 0.11).astype(np.float32)
-    arcs = gaussian_filter(zig1 + zig2 * 0.85, sigma=1.2) * (1.0 - smoothstep(0.12, 0.92, r)) * 1.75
-    ring = np.exp(-(((r - 0.68) / 0.055) ** 2.0)) * (0.65 + 0.35 * fbm)
-    core = np.exp(-((r / 0.28) ** 2.0))
-    edge = 1.0 - smoothstep(0.84, 0.98, r)
-    alpha = np.clip((core * 1.15 + arcs + ring * 0.92) * edge, 0.0, 1.0)
+    fbm = tileable_fbm(size, seed=1104, octaves=4, base_sigma=max(4.0, size / 44.0))
+    zig1 = (np.abs(np.sin(ang * 3.0 + (fbm - 0.5) * 9.0)) < 0.14).astype(np.float32)
+    zig2 = (np.abs(np.sin(ang * 5.0 - (fbm - 0.5) * 8.0)) < 0.10).astype(np.float32)
+    arcs = gaussian_filter(zig1 + zig2 * 0.85, sigma=max(1.2, size / 200.0)) * (1.0 - smoothstep(0.12, 0.90, r)) * 1.65
+    ring = np.exp(-(((r - 0.72) / 0.024) ** 2.0)) * (0.55 + 0.45 * fbm)
+    soft_bloom = np.exp(-((r / 0.54) ** 1.8)) * 0.40
+    core = np.exp(-((r / 0.22) ** 2.0))
+    edge = 1.0 - smoothstep(0.80, 0.98, r)
+    alpha = np.clip((core + soft_bloom + arcs + ring * 0.86) * edge, 0.0, 1.0)
     hot = np.clip(core + arcs * 0.55, 0.0, 1.0)
-    rr = np.clip(0.46 + 0.54 * hot, 0.0, 1.0)
-    gg = np.clip(0.68 + 0.32 * hot, 0.0, 1.0)
+    rr = np.clip(0.48 + 0.52 * hot, 0.0, 1.0)
+    gg = np.clip(0.70 + 0.30 * hot, 0.0, 1.0)
     bb = np.ones_like(r)
     return rgba_from_arrays(rr, gg, bb, alpha)
 
 
-def make_elem_light(size: int = 256) -> Image.Image:
+def make_elem_light(size: int = 512) -> Image.Image:
     x, y, r, ang = grid_xy(size)
-    # 圣耀八芒星轮 + 金白光环
-    ray4 = (np.abs(np.cos(ang * 2.0)) ** 12.0) * (1.0 - smoothstep(0.05, 0.94, r))
-    ray8 = (np.abs(np.cos(ang * 4.0 + math.pi / 4.0)) ** 10.0) * (1.0 - smoothstep(0.10, 0.74, r))
-    halo = np.exp(-(((r - 0.56) / 0.06) ** 2.0))
-    core = np.exp(-((r / 0.28) ** 2.0))
-    edge = 1.0 - smoothstep(0.84, 0.99, r)
-    alpha = np.clip((core + ray4 * 0.95 + ray8 * 0.70 + halo * 0.85) * edge, 0.0, 1.0)
+    fbm = tileable_fbm(size, seed=1105, octaves=3, base_sigma=max(5.0, size / 28.0))
+    # 圣耀纤细星芒 + 柔和光晕 + 纤细金色星轨双环（彻底消除粗糙厚圆盘）
+    ray4 = (np.abs(np.cos(ang * 2.0)) ** 24.0) * (1.0 - smoothstep(0.05, 0.92, r))
+    ray8 = (np.abs(np.cos(ang * 4.0 + math.pi / 4.0)) ** 20.0) * (1.0 - smoothstep(0.08, 0.70, r)) * 0.80
+    halo_outer = np.exp(-(((r - 0.76) / 0.018) ** 2.0)) * (0.72 + 0.28 * fbm)
+    halo_inner = np.exp(-(((r - 0.52) / 0.014) ** 2.0)) * 0.78
+    soft_bloom = np.exp(-((r / 0.54) ** 1.8)) * 0.44
+    core = np.exp(-((r / 0.20) ** 2.2))
+    edge = 1.0 - smoothstep(0.80, 0.99, r)
+    alpha = np.clip((core + soft_bloom + ray4 * 0.95 + ray8 + halo_outer + halo_inner) * edge, 0.0, 1.0)
+    hot = np.clip(core + ray4 * 0.45, 0.0, 1.0)
     rr = np.ones_like(r)
-    gg = np.clip(0.84 + 0.16 * core, 0.0, 1.0)
-    bb = np.clip(0.38 + 0.62 * (core ** 1.4), 0.0, 1.0)
+    gg = np.clip(0.82 + 0.18 * hot, 0.0, 1.0)
+    bb = np.clip(0.36 + 0.64 * (hot ** 1.4), 0.0, 1.0)
     return rgba_from_arrays(rr, gg, bb, alpha)
 
 
@@ -457,7 +466,7 @@ def main() -> int:
     built.append(save_blp(make_common_shock_ring(256), "common/textures/CommonShockRing.blp", additive=True))
     built.append(save_blp(make_common_slash_arc(256), "common/textures/CommonSlashArc.blp", additive=True))
     built.append(save_blp(make_common_spell_rune(256), "common/textures/CommonSpellRune.blp", additive=True))
-    built.append(save_blp(make_spark(128, (1.0, 1.0, 1.0)), "common/textures/CommonSpark.blp", additive=True))
+    built.append(save_blp(make_spark(256, (1.0, 1.0, 1.0)), "common/textures/CommonSpark.blp", additive=True))
     built.append(save_blp(make_cloud_4x4(256, dark_smoke=False, seed_base=700), "common/textures/CommonCloud4x4.blp", additive=True))
     built.append(save_blp(make_cloud_4x4(256, dark_smoke=True, seed_base=750), "common/textures/CommonSmoke4x4.blp", additive=False))
     built.append(save_blp(make_scorch_decal(256), "common/textures/CommonScorch.blp", additive=False))
@@ -466,28 +475,31 @@ def main() -> int:
     built.append(save_blp(make_common_fire_burst(256), "common/textures/CommonFireBurst.blp", additive=True))
     built.append(save_blp(make_beam_shaft(256, (1.0, 0.78, 0.22), (1.0, 0.96, 0.76), seed=920), "common/textures/CommonBeamShaft.blp", additive=True))
 
-    # Loot beam saturated rarity 256px upgrades (smooth top fade, zero white washout)
+    # Loot beam saturated rarity upgrades (R1..R6 smooth top fade, zero white washout)
     built.append(save_blp(make_beam_shaft(256, (0.76, 0.84, 0.96), (0.96, 0.98, 1.0), seed=931), "loot/textures/LootBeamR1.blp", additive=True))
     built.append(save_blp(make_beam_shaft(256, (0.08, 0.88, 0.34), (0.58, 1.0, 0.72), seed=932), "loot/textures/LootBeamR2.blp", additive=True))
     built.append(save_blp(make_beam_shaft(256, (0.12, 0.52, 1.0), (0.54, 0.88, 1.0), seed=933), "loot/textures/LootBeamR3.blp", additive=True))
+    built.append(save_blp(make_beam_shaft(256, (0.70, 0.26, 1.0), (0.94, 0.68, 1.0), seed=934), "loot/textures/LootBeamR4.blp", additive=True))
+    built.append(save_blp(make_beam_shaft(256, (1.0, 0.66, 0.12), (1.0, 0.94, 0.62), seed=935), "loot/textures/LootBeamR5.blp", additive=True))
+    built.append(save_blp(make_beam_shaft(256, (1.0, 0.20, 0.24), (1.0, 0.76, 0.68), seed=936), "loot/textures/LootBeamR6.blp", additive=True))
 
-    # Element textures
-    built.append(save_blp(make_elem_fire(256), "elements/textures/ElemFire.blp", additive=True))
-    built.append(save_blp(make_elem_frost(256), "elements/textures/ElemFrost.blp", additive=True))
-    built.append(save_blp(make_elem_water(256), "elements/textures/ElemWater.blp", additive=True))
-    built.append(save_blp(make_elem_thunder(256), "elements/textures/ElemThunder.blp", additive=True))
-    built.append(save_blp(make_elem_light(256), "elements/textures/ElemLight.blp", additive=True))
-    built.append(save_blp(make_elem_react_ring(256), "elements/textures/ElemReactRing.blp", additive=True))
-    built.append(save_blp(make_spark(128, (1.0, 1.0, 1.0)), "elements/textures/ElemSpark.blp", additive=True))
+    # Element 512px textures (soft bloom + delicate sigils)
+    built.append(save_blp(make_elem_fire(512), "elements/textures/ElemFire.blp", additive=True))
+    built.append(save_blp(make_elem_frost(512), "elements/textures/ElemFrost.blp", additive=True))
+    built.append(save_blp(make_elem_water(512), "elements/textures/ElemWater.blp", additive=True))
+    built.append(save_blp(make_elem_thunder(512), "elements/textures/ElemThunder.blp", additive=True))
+    built.append(save_blp(make_elem_light(512), "elements/textures/ElemLight.blp", additive=True))
+    built.append(save_blp(make_elem_react_ring(512), "elements/textures/ElemReactRing.blp", additive=True))
+    built.append(save_blp(make_spark(256, (1.0, 1.0, 1.0)), "elements/textures/ElemSpark.blp", additive=True))
     built.append(save_blp(make_cloud_4x4(256, dark_smoke=False, seed_base=1200), "elements/textures/ElemCloud4x4.blp", additive=True))
     built.append(save_blp(make_ribbon_trail(256, (1.0, 1.0, 1.0)), "elements/textures/ElemRibbon.blp", additive=True))
 
-    # SwordImmortal HD 256px upgrades (preserving neutral/jade tint semantics)
+    # SwordImmortal HD upgrades
     built.append(save_blp(make_cloud_4x4(256, dark_smoke=False, seed_base=1500), "swordimmortal/textures/SwordImmortalCloud4x4.blp", additive=True))
     built.append(save_blp(make_si_halo(256), "swordimmortal/textures/SwordImmortalHalo.blp", additive=True))
     built.append(save_blp(make_common_shock_ring(256), "swordimmortal/textures/SwordImmortalShockRing.blp", additive=True))
     built.append(save_blp(make_ribbon_trail(256, (0.78, 0.98, 0.95)), "swordimmortal/textures/SwordImmortalTrail.blp", additive=True))
-    built.append(save_blp(make_spark(128, (0.90, 0.98, 1.0)), "swordimmortal/textures/SwordImmortalSpark.blp", additive=True))
+    built.append(save_blp(make_spark(256, (0.90, 0.98, 1.0)), "swordimmortal/textures/SwordImmortalSpark.blp", additive=True))
 
     print(f"[OK] vfx_tex_forge: built & roundtrip-verified {len(built)} high-definition BLP1 textures.")
     return 0

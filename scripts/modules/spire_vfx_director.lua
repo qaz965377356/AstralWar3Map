@@ -297,14 +297,14 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
             and Bridge.Effect.create(model, hx, hy, { scale = boomScale, yawDeg = startDeg }) or nil
         if fx and type(Bridge.Effect.move) == "function" and Bridge.Timer and type(Bridge.Timer.every) == "function" then
             _handles[fx] = nextSeq()
-            local dt = 0.04
+            local dt = 0.03
             local curX, curY = hx, hy
             local phase = "out"
-            local hoverElapsed, hoverStage, totalElapsed, stepCount = 0, 0, 0, 0
+            local hoverElapsed, hoverStage, totalElapsed, wakeAccum = 0, 0, 0, 0
             local th = nil
             th = Bridge.Timer.every(dt, function()
                 totalElapsed = totalElapsed + dt
-                stepCount = stepCount + 1
+                wakeAccum = wakeAccum + dt
                 if Match.isOver() or totalElapsed > 2.60 then
                     if th then _timers[th] = nil end
                     safeDestroy(fx)
@@ -329,7 +329,10 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
                         if type(Bridge.Effect.setYaw) == "function" then
                             Bridge.Effect.setYaw(fx, flyDeg, boomScale)
                         end
-                        if stepCount % 2 == 0 then spawnWake(curX, curY, flyDeg) end
+                        if wakeAccum >= 0.08 - 1e-4 then
+                            wakeAccum = wakeAccum - 0.08
+                            spawnWake(curX, curY, flyDeg)
+                        end
                     end
                 elseif phase == "hover" then
                     hoverElapsed = hoverElapsed + dt
@@ -366,7 +369,10 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
                         if type(Bridge.Effect.setYaw) == "function" then
                             Bridge.Effect.setYaw(fx, backDeg, boomScale)
                         end
-                        if stepCount % 2 == 0 then spawnWake(curX, curY, backDeg) end
+                        if wakeAccum >= 0.08 - 1e-4 then
+                            wakeAccum = wakeAccum - 0.08
+                            spawnWake(curX, curY, backDeg)
+                        end
                     end
                 end
             end)
@@ -380,24 +386,36 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
         onUnit(VFX.innerFire, caster, "overhead", 4.5)
         floatText("|cff78fadc青莲剑心|r", tx, ty, "78fadc")
     elseif slot == "r" then
+        -- 4 阶段真万剑归宗：凌空 12 飞剑双层剑阵 -> 4 波百剑流光穿刺插地 -> 镇渊巨剑天降劈地 + 八方剑气！
+        sfx(SFX.holy, tx, ty, 0.05)
         sfx(SFX.cataclysm, tx, ty, 0.05)
         floatText("|cffffd24a万剑归宗！|r", tx, ty, "ffd24a")
-        timed(VFX.telegraph, tx, ty, 1.15, 2.0)
-        timed(VFX.siUlt, tx, ty, 1.35, { scale = 1.45, yawDeg = 0 })
+        timed(VFX.siUlt, tx, ty, 1.80, { scale = 1.32, yawDeg = 0 }, true)
+
+        local waveDelays = { 0.14, 0.36, 0.58, 0.80 }
         for wi = 1, 4 do
-            after((wi - 1) * 0.24, function()
-                for k = 1, 3 do
-                    local ox, oy = polar(tx, ty, 110 + (k % 2) * 80, wi * 40 + k * 120)
-                    timed(VFX.siRain, ox, oy, 0.58, { scale = 1.12, yawDeg = k * 120 })
-                end
-                timed(VFX.thunderClap, tx, ty, 0.75, 1.15)
-                if wi == 4 then
-                    sfx(SFX.slam, tx, ty, 0.05)
-                    timed(VFX.siGiant, tx, ty, 0.92, { scale = 1.65, yawDeg = 0 })
-                    timed(VFX.shockRing, tx, ty, 0.95, 2.0)
+            after(waveDelays[wi], function()
+                sfx(SFX.slice, tx, ty, 0.04)
+                local baseYaw = (wi - 1) * 38
+                timed(VFX.siRain, tx, ty, 0.72, { scale = 1.15, yawDeg = baseYaw }, true)
+                local ringR = (wi % 2 == 1) and 135 or 205
+                for k = 1, 4 do
+                    local ang = baseYaw + k * 90 + (wi * 18)
+                    local ox, oy = polar(tx, ty, ringR, ang)
+                    timed(VFX.siRain, ox, oy, 0.72, { scale = 1.12, yawDeg = ang }, true)
                 end
             end)
         end
+
+        after(1.02, function()
+            sfx(SFX.slam, tx, ty, 0.05)
+            sfx(SFX.slice, tx, ty, 0.05)
+            if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+                pcall(Bridge.Player.shakeAll, 10, 14, 0.30)
+            end
+            timed(VFX.siGiant, tx, ty, 1.48, { scale = 1.38, yawDeg = 0 }, true)
+            timed(VFX.slashCross, tx, ty, 0.72, { scale = 1.85, yawDeg = 25 }, true)
+        end)
     end
 end
 

@@ -21,8 +21,8 @@ Content.synergies = {
         vfx = [[common\models\VfxSlashCross.mdx]],
         tiers = {
             [2] = { desc = "攻速 +18%，每 4 次命中降下天雷", attrs = { aspd = 18 }, boltEvery = 4, boltMult = 0.45 },
-            [4] = { desc = "攻速 +32%，暴击 +12%，天雷额外连锁并减全技能 CD 0.3s", attrs = { aspd = 32, crit = 12 }, boltEvery = 3, boltMult = 0.72, cdrRefund = 0.3 },
-            [6] = { desc = "攻速 +50%，暴击 +22%，天雷必定暴击且减 CD 0.5s", attrs = { aspd = 50, crit = 22, critDmg = 30 }, boltEvery = 2, boltMult = 1.05, cdrRefund = 0.5 },
+            [4] = { desc = "攻速 +32%，暴击 +12%，攻击间隔 -0.08s，天雷额外连锁并减全技能 CD 0.3s", attrs = { aspd = 32, crit = 12, atkIntervalReduce = 0.08 }, boltEvery = 3, boltMult = 0.72, cdrRefund = 0.3 },
+            [6] = { desc = "攻速 +50%，暴击 +22%，攻击间隔 -0.16s，天雷必定暴击且减 CD 0.5s", attrs = { aspd = 50, crit = 22, critDmg = 30, atkIntervalReduce = 0.16 }, boltEvery = 2, boltMult = 1.05, cdrRefund = 0.5 },
         },
     },
     frost = {
@@ -31,9 +31,9 @@ Content.synergies = {
         color = "74c0fc",
         vfx = [[common\models\VfxSpellFrostNova.mdx]],
         tiers = {
-            [2] = { desc = "护甲 +4，攻击附带减速并提升对冰冻/减速目标 12% 伤害", attrs = { armor = 4, dmgPct = 12 }, novaEvery = 0 },
-            [4] = { desc = "护甲 +8，暴伤 +28%，每 4 次施法释放寒霜新星", attrs = { armor = 8, critDmg = 28, spellCritDmg = 28, dmgPct = 20 }, novaEvery = 4, novaMult = 0.65 },
-            [6] = { desc = "护甲 +14，减伤 +16%，寒霜新星范围扩大并冻结目标", attrs = { armor = 14, dmgReduce = 16, critDmg = 45, spellCritDmg = 45, dmgPct = 32 }, novaEvery = 3, novaMult = 1.05 },
+            [2] = { desc = "物抗 +12，魔抗 +6%，攻击附带减速并提升对冰冻/减速目标 12% 伤害", attrs = { armor = 4, physRes = 12, magRes = 6, dmgPct = 12 }, novaEvery = 0 },
+            [4] = { desc = "物抗 +26，魔抗 +12%，暴伤 +28%，每 4 次施法释放寒霜新星", attrs = { armor = 8, physRes = 26, magRes = 12, critDmg = 28, spellCritDmg = 28, dmgPct = 20 }, novaEvery = 4, novaMult = 0.65 },
+            [6] = { desc = "物抗 +45，魔抗 +18%，减伤 +16%，寒霜新星范围扩大并冻结目标", attrs = { armor = 14, physRes = 45, magRes = 18, dmgReduce = 16, critDmg = 45, spellCritDmg = 45, dmgPct = 32 }, novaEvery = 3, novaMult = 1.05 },
         },
     },
     blood = {
@@ -72,19 +72,19 @@ Content.relics = {
     { id = "r_flame_5", name = "烈日圣杯", tags = { "flame" }, rarity = 3, attrs = { dmgPct = 14, spellAmp = 22 }, desc = "攻击 +14%，技能增伤 +22%" },
     { id = "r_flame_6", name = "焚天龙鳞", tags = { "flame" }, rarity = 4, attrs = { dmgPct = 22, spellAmp = 30, armor = 5 }, desc = "攻击 +22%，技能增伤 +30%，护甲 +5" },
     -- 疾雷 (6)
-    { id = "r_thunder_1", name = "静电护腕", tags = { "thunder" }, rarity = 1, attrs = { aspd = 12, agi = 8 }, desc = "攻速 +12%，敏捷 +8" },
+    { id = "r_thunder_1", name = "静电护腕", tags = { "thunder" }, rarity = 1, attrs = { aspd = 12, agi = 8, atkIntervalReduce = 0.04 }, desc = "攻速 +12%，敏捷 +8，攻间 -0.04s" },
     { id = "r_thunder_2", name = "雷鸟羽箭", tags = { "thunder" }, rarity = 1, attrs = { crit = 7, dmg = 12 }, desc = "暴击 +7%，攻击 +12" },
-    { id = "r_thunder_3", name = "风暴线圈", tags = { "thunder" }, rarity = 2, attrs = { aspd = 20, crit = 9 }, desc = "攻速 +20%，暴击 +9%" },
+    { id = "r_thunder_3", name = "风暴线圈", tags = { "thunder" }, rarity = 2, attrs = { aspd = 20, crit = 9, atkIntervalReduce = 0.07 }, desc = "攻速 +20%，暴击 +9%，攻间 -0.07s" },
     { id = "r_thunder_4", name = "雷霆战鼓", tags = { "thunder" }, rarity = 2, attrs = { spd = 28, dmg = 24, aspd = 14 }, desc = "移速 +28，攻击 +24，攻速 +14%" },
-    { id = "r_thunder_5", name = "苍穹雷印", tags = { "thunder" }, rarity = 3, attrs = { crit = 14, critDmg = 28, aspd = 18 }, desc = "暴击 +14%，暴伤 +28%，攻速 +18%" },
+    { id = "r_thunder_5", name = "苍穹雷印", tags = { "thunder" }, rarity = 3, attrs = { crit = 14, critDmg = 28, aspd = 18, atkIntervalReduce = 0.10 }, desc = "暴击 +14%，暴伤 +28%，攻速 +18%，攻间 -0.10s" },
     { id = "r_thunder_6", name = "灭世雷核", tags = { "thunder" }, rarity = 4, attrs = { crit = 18, critDmg = 40, dmgPct = 18 }, desc = "暴击 +18%，暴伤 +40%，攻击 +18%" },
     -- 极寒 (6)
-    { id = "r_frost_1", name = "霜纹徽章", tags = { "frost" }, rarity = 1, attrs = { armor = 3, hp = 140 }, desc = "护甲 +3，生命 +140" },
+    { id = "r_frost_1", name = "霜纹徽章", tags = { "frost" }, rarity = 1, attrs = { armor = 3, physRes = 8, magRes = 4, hp = 140 }, desc = "物抗 +8，魔抗 +4%，生命 +140" },
     { id = "r_frost_2", name = "冰晶棱镜", tags = { "frost" }, rarity = 1, attrs = { int = 10, spellCrit = 6 }, desc = "智力 +10，法术暴击 +6%" },
-    { id = "r_frost_3", name = "永冻胸针", tags = { "frost" }, rarity = 2, attrs = { armor = 5, hp = 260, dmgReduce = 6 }, desc = "护甲 +5，生命 +260，减伤 +6%" },
-    { id = "r_frost_4", name = "凛冬号角", tags = { "frost" }, rarity = 2, attrs = { critDmg = 24, spellCritDmg = 24, armor = 4 }, desc = "双暴伤 +24%，护甲 +4" },
-    { id = "r_frost_5", name = "冰霜之心", tags = { "frost" }, rarity = 3, attrs = { hp = 420, armor = 7, spellAmp = 18 }, desc = "生命 +420，护甲 +7，技能增伤 +18%" },
-    { id = "r_frost_6", name = "极北王冠", tags = { "frost" }, rarity = 4, attrs = { hp = 560, armor = 10, dmgReduce = 12, spellAmp = 24 }, desc = "生命 +560，护甲 +10，减伤 +12%，技伤 +24%" },
+    { id = "r_frost_3", name = "永冻胸针", tags = { "frost" }, rarity = 2, attrs = { armor = 5, physRes = 15, magRes = 6, hp = 260, dmgReduce = 6 }, desc = "物抗 +15，魔抗 +6%，生命 +260，减伤 +6%" },
+    { id = "r_frost_4", name = "凛冬号角", tags = { "frost" }, rarity = 2, attrs = { critDmg = 24, spellCritDmg = 24, armor = 4, physRes = 12 }, desc = "双暴伤 +24%，物抗 +12" },
+    { id = "r_frost_5", name = "冰霜之心", tags = { "frost" }, rarity = 3, attrs = { hp = 420, armor = 7, physRes = 24, magRes = 10, spellAmp = 18 }, desc = "生命 +420，物抗 +24，魔抗 +10%，技伤 +18%" },
+    { id = "r_frost_6", name = "极北王冠", tags = { "frost" }, rarity = 4, attrs = { hp = 560, armor = 10, physRes = 35, magRes = 15, dmgReduce = 12, spellAmp = 24 }, desc = "生命 +560，物抗 +35，魔抗 +15%，减伤 +12%，技伤 +24%" },
     -- 嗜血 (6)
     { id = "r_blood_1", name = "血狼之牙", tags = { "blood" }, rarity = 1, attrs = { leech = 4, dmg = 14 }, desc = "吸血 +4%，攻击 +14" },
     { id = "r_blood_2", name = "铁血绑带", tags = { "blood" }, rarity = 1, attrs = { hp = 180, str = 9 }, desc = "生命 +180，力量 +9" },
@@ -94,10 +94,10 @@ Content.relics = {
     { id = "r_blood_6", name = "不灭魔血", tags = { "blood" }, rarity = 4, attrs = { hp = 680, dmgPct = 24, leech = 10 }, desc = "生命 +680，攻击 +24%，吸血 +10%" },
     -- 秘法 (6)
     { id = "r_arcane_1", name = "秘法沙漏", tags = { "arcane" }, rarity = 1, attrs = { cdr = 6, int = 8 }, desc = "冷却缩减 +6%，智力 +8" },
-    { id = "r_arcane_2", name = "星尘卷轴", tags = { "arcane" }, rarity = 1, attrs = { spellAmp = 12, mp = 80 }, desc = "技能增伤 +12%，法力 +80" },
+    { id = "r_arcane_2", name = "星尘卷轴", tags = { "arcane" }, rarity = 1, attrs = { spellAmp = 12, mp = 80, magRes = 6 }, desc = "技能增伤 +12%，法力 +80，魔抗 +6%" },
     { id = "r_arcane_3", name = "虚空法球", tags = { "arcane" }, rarity = 2, attrs = { cdr = 10, spellAmp = 16 }, desc = "冷却缩减 +10%，技能增伤 +16%" },
     { id = "r_arcane_4", name = "共鸣魔典", tags = { "arcane" }, rarity = 2, attrs = { spellCrit = 10, spellCritDmg = 24 }, desc = "法术暴击 +10%，法术暴伤 +24%" },
-    { id = "r_arcane_5", name = "星界法典", tags = { "arcane" }, rarity = 3, attrs = { cdr = 14, spellAmp = 26, int = 18 }, desc = "冷却缩减 +14%，技能增伤 +26%，智力 +18" },
+    { id = "r_arcane_5", name = "星界法典", tags = { "arcane" }, rarity = 3, attrs = { cdr = 14, spellAmp = 26, int = 18, magRes = 12 }, desc = "冷却缩减 +14%，技伤 +26%，智力 +18，魔抗 +12%" },
     { id = "r_arcane_6", name = "时空秘钥", tags = { "arcane" }, rarity = 4, attrs = { cdr = 18, spellAmp = 34, spellCrit = 14 }, desc = "冷却缩减 +18%，技能增伤 +34%，法暴 +14%" },
     -- 传说双标签遗物 (5)
     { id = "r_dual_1", name = "雷火太极印", tags = { "flame", "thunder" }, rarity = 4, attrs = { dmgPct = 16, spellAmp = 24, aspd = 18 }, desc = "[炽焰+疾雷] 攻击 +16%，技伤 +24%，攻速 +18%" },
@@ -112,11 +112,11 @@ Content.blessings = {
     -- 通用祝福 (8)
     { id = "b_gen_power",   hero = nil, title = "战意凝聚", rarity = 2, attrs = { dmgPct = 15, dmg = 18 }, desc = "攻击 +18，总攻击 +15%" },
     { id = "b_gen_arcane",  hero = nil, title = "秘能涌动", rarity = 2, attrs = { spellAmp = 22, cdr = 8 }, desc = "技能增伤 +22%，冷却缩减 +8%" },
-    { id = "b_gen_vital",   hero = nil, title = "巨灵体魄", rarity = 2, attrs = { hp = 320, armor = 5 }, desc = "最大生命 +320，护甲 +5" },
+    { id = "b_gen_vital",   hero = nil, title = "巨灵体魄", rarity = 2, attrs = { hp = 320, armor = 5, physRes = 14 }, desc = "最大生命 +320，物抗 +14" },
     { id = "b_gen_crit",    hero = nil, title = "弱点洞悉", rarity = 3, attrs = { crit = 12, spellCrit = 12, critDmg = 25 }, desc = "双暴击 +12%，暴伤 +25%" },
-    { id = "b_gen_swift",   hero = nil, title = "疾行韵律", rarity = 2, attrs = { aspd = 22, spd = 30, cdr = 6 }, desc = "攻速 +22%，移速 +30，CDR +6%" },
+    { id = "b_gen_swift",   hero = nil, title = "疾行韵律", rarity = 2, attrs = { aspd = 22, atkIntervalReduce = 0.08, spd = 30, cdr = 6 }, desc = "攻速 +22%，攻间 -0.08s，移速 +30，CDR +6%" },
     { id = "b_gen_leech",   hero = nil, title = "汲魂刃纹", rarity = 2, attrs = { leech = 7, hp = 200 }, desc = "吸血 +7%，最大生命 +200" },
-    { id = "b_gen_aegis",   hero = nil, title = "圣殿加护", rarity = 3, attrs = { dmgReduce = 10, armor = 7, hp = 280 }, desc = "伤害减免 +10%，护甲 +7，生命 +280" },
+    { id = "b_gen_aegis",   hero = nil, title = "圣殿加护", rarity = 3, attrs = { dmgReduce = 10, armor = 7, physRes = 20, magRes = 12, hp = 280 }, desc = "减伤 +10%，物抗 +20，魔抗 +12%，生命 +280" },
     { id = "b_gen_mastery", hero = nil, title = "武艺精进", rarity = 3, grantSkillPoint = 1, attrs = { dmgPct = 10, spellAmp = 10 }, desc = "立刻获得 +1 技能点，全伤害 +10%" },
 
     -- 通用机制祝福与高风险禁忌契约 (10，全部带实战主动触发机制！)

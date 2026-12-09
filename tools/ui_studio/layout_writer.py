@@ -87,6 +87,42 @@ LAYOUT_BINDINGS: Dict[str, Dict[str, Any]] = {
         "label": "UiLayoutCfg.hud.heroStatus.dock",
         "fields": {"left": "left", "bottom": "bottom", "w": "w", "h": "h"},
     },
+    "spire_topleft_bar": {
+        "path": ["hud", "topLeftBar"],
+        "mode": "left_top_wh",
+        "label": "UiLayoutCfg.hud.topLeftBar",
+        "fields": {"left": "left", "top": "top", "w": "w", "h": "h"},
+    },
+    "spire_console_minimap": {
+        "path": ["hud", "consoleMinimap"],
+        "mode": "left_bottom_wh",
+        "label": "UiLayoutCfg.hud.consoleMinimap",
+        "fields": {"left": "left", "bottom": "bottom", "w": "w", "h": "h"},
+    },
+    "spire_console_left_tools": {
+        "path": ["hud", "consoleLeftTools"],
+        "mode": "left_bottom_wh",
+        "label": "UiLayoutCfg.hud.consoleLeftTools",
+        "fields": {"left": "left", "bottom": "bottom", "w": "w", "h": "h"},
+    },
+    "spire_console_inventory": {
+        "path": ["hud", "consoleInventory"],
+        "mode": "left_bottom_wh",
+        "label": "UiLayoutCfg.hud.consoleInventory",
+        "fields": {"left": "left", "bottom": "bottom", "w": "w", "h": "h"},
+    },
+    "spire_console_command": {
+        "path": ["hud", "consoleCommand"],
+        "mode": "left_bottom_wh",
+        "label": "UiLayoutCfg.hud.consoleCommand",
+        "fields": {"left": "left", "bottom": "bottom", "w": "w", "h": "h"},
+    },
+    "overhead_bar_1": {
+        "path": ["hud", "overheadBar"],
+        "mode": "size_wh",
+        "label": "UiLayoutCfg.hud.overheadBar",
+        "fields": {"w": "w", "h": "h"},
+    },
 }
 
 
@@ -154,6 +190,11 @@ def compute_config_values(frame_name: str, rect: Dict[str, float]) -> Dict[str, 
         return {
             fmap["x"]: round(x + w * 0.5, 4),
             fmap["y"]: round(y + h, 4),
+            fmap["w"]: round(w, 4),
+            fmap["h"]: round(h, 4),
+        }
+    if mode == "size_wh":
+        return {
             fmap["w"]: round(w, 4),
             fmap["h"]: round(h, 4),
         }
@@ -376,3 +417,135 @@ def generate_lua_snippet(frame: Dict[str, Any], rect: Optional[Dict[str, float]]
             f"Bridge.UI.setRelPos(frame, {anchor_expr}, parent, {rel_expr}, {_format_num(ox)}, {_format_num(oy)})"
         )
     return "\n".join(lines)
+
+
+def _locate_top_table_block(text: str, name: str) -> Tuple[int, int]:
+    return _locate_table_block(text, [name])
+
+
+def read_current_customization(cfg_path: Optional[Path] = None) -> Dict[str, Any]:
+    """Evaluate ui_layout_cfg.lua and return editable theme, font, and overheadBar settings."""
+    import json as _json
+    target = Path(cfg_path) if cfg_path else DEFAULT_LAYOUT_CFG
+    lua_bin = shutil.which(os.environ.get("LUA", "lua"))
+    if not lua_bin:
+        raise RuntimeError("lua interpreter not found")
+    json_mod_path = (Path(__file__).resolve().parent / "json_codec.lua").as_posix()
+    code = (
+        f"local json = dofile({repr(json_mod_path)}); "
+        f"local cfg = assert(dofile({repr(str(target))})); "
+        f"io.write(json.encode({{ fullCustomHud = cfg.fullCustomHud == true, colors = cfg.colors, fonts = cfg.fonts, overheadBar = cfg.hud and cfg.hud.overheadBar or {{}} }}))"
+    )
+    res = subprocess.run([lua_bin, "-e", code], capture_output=True, text=True, timeout=5)
+    if res.returncode != 0:
+        raise RuntimeError(f"Failed to read ui_layout_cfg.lua: {res.stderr.strip()}")
+    return _json.loads(res.stdout)
+
+
+def save_batch_layouts(
+    items: List[Dict[str, Any]],
+    cfg_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Atomically write back multiple bound frames to ui_layout_cfg.lua."""
+    target = Path(cfg_path) if cfg_path else DEFAULT_LAYOUT_CFG
+    text = target.read_text(encoding="utf-8")
+    applied: List[Dict[str, Any]] = []
+    checks: List[Tuple[List[str], Dict[str, float]]] = []
+
+    for item in items:
+        frame_name = str(item.get("frameName") or "")
+        rect = item.get("rect")
+        binding = get_binding(frame_name)
+        if not binding or not isinstance(rect, dict):
+            continue
+        updates = compute_config_values(frame_name, rect)
+        b_start, b_end = _locate_table_block(text, binding["path"])
+        block = text[b_start : b_end + 1]
+        new_block = block
+        for key, val in updates.items():
+            pat = re.compile(r"(\b" + re.escape(key) + r"\s*=\s*)(-?\d+(?:\.\d+)?)")
+            if not pat.search(new_block):
+                raise ValueError(f"字段 '{key}' 未在 {binding['label']} 中找到")
+            new_block = pat.sub(r"\g<1>" + _format_num(val), new_block, count=1)
+        text = text[:b_start] + new_block + text[b_end + 1 :]
+        applied.append({"frameName": frame_name, "label": binding["label"], "updates": updates})
+        checks.append((binding["path"], updates))
+
+    for path, updates in checks:
+        _validate_lua_config(text, path, updates)
+
+    tmp_out = target.with_suffix(".lua.tmp")
+    tmp_out.write_text(text, encoding="utf-8")
+    os.replace(tmp_out, target)
+    return {"ok": True, "count": len(applied), "applied": applied}
+
+
+def save_theme_config(
+    colors: Optional[Dict[str, str]] = None,
+    fonts: Optional[Dict[str, float]] = None,
+    overhead: Optional[Dict[str, Any]] = None,
+    full_custom: Optional[bool] = None,
+    cfg_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Surgically update colors, fonts, overheadBar, and fullCustomHud in ui_layout_cfg.lua."""
+    target = Path(cfg_path) if cfg_path else DEFAULT_LAYOUT_CFG
+    text = target.read_text(encoding="utf-8")
+
+    if full_custom is not None:
+        pat_fc = re.compile(r"(\bUiLayoutCfg\.fullCustomHud\s*=\s*)(true|false)")
+        if pat_fc.search(text):
+            text = pat_fc.sub(r"\g<1>" + ("true" if full_custom else "false"), text, count=1)
+
+    if isinstance(colors, dict) and colors:
+        b_start, b_end = _locate_table_block(text, ["colors"])
+        block = text[b_start : b_end + 1]
+        for key, hex_val in colors.items():
+            clean = str(hex_val).strip().lstrip("#").upper()
+            if not re.fullmatch(r"[0-9A-F]{6}", clean):
+                raise ValueError(f"非法颜色值 {key}={hex_val}")
+            pat = re.compile(r'(\b' + re.escape(key) + r'\s*=\s*")([0-9a-fA-F]{6})(")')
+            if pat.search(block):
+                block = pat.sub(r"\g<1>" + clean + r"\g<3>", block, count=1)
+        text = text[:b_start] + block + text[b_end + 1 :]
+
+    font_checks: Dict[str, float] = {}
+    if isinstance(fonts, dict) and fonts:
+        b_start, b_end = _locate_table_block(text, ["fonts"])
+        block = text[b_start : b_end + 1]
+        for key, val in fonts.items():
+            fval = float(val)
+            pat = re.compile(r"(\b" + re.escape(key) + r"\s*=\s*)(-?\d+(?:\.\d+)?)")
+            if pat.search(block):
+                block = pat.sub(r"\g<1>" + _format_num(fval), block, count=1)
+                font_checks[key] = fval
+        text = text[:b_start] + block + text[b_end + 1 :]
+
+    oh_checks: Dict[str, float] = {}
+    if isinstance(overhead, dict) and overhead:
+        b_start, b_end = _locate_table_block(text, ["hud", "overheadBar"])
+        block = text[b_start : b_end + 1]
+        for key, val in overhead.items():
+            if isinstance(val, bool):
+                pat_b = re.compile(r"(\b" + re.escape(key) + r"\s*=\s*)(true|false)")
+                if pat_b.search(block):
+                    block = pat_b.sub(r"\g<1>" + ("true" if val else "false"), block, count=1)
+            elif isinstance(val, (int, float)):
+                fval = float(val)
+                pat_n = re.compile(r"(\b" + re.escape(key) + r"\s*=\s*)(-?\d+(?:\.\d+)?)")
+                if pat_n.search(block):
+                    fmt = str(int(round(fval))) if key == "zOffset" else _format_num(fval)
+                    block = pat_n.sub(r"\g<1>" + fmt, block, count=1)
+                    oh_checks[key] = float(int(round(fval))) if key == "zOffset" else fval
+        text = text[:b_start] + block + text[b_end + 1 :]
+
+    if font_checks:
+        _validate_lua_config(text, ["fonts"], font_checks)
+    if oh_checks:
+        _validate_lua_config(text, ["hud", "overheadBar"], oh_checks)
+    if not font_checks and not oh_checks:
+        _validate_lua_config(text, ["hud", "overheadBar"], {})
+
+    tmp_out = target.with_suffix(".lua.tmp")
+    tmp_out.write_text(text, encoding="utf-8")
+    os.replace(tmp_out, target)
+    return {"ok": True, "file": str(target)}

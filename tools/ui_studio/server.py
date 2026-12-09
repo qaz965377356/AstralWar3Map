@@ -20,7 +20,14 @@ if str(STUDIO_DIR) not in sys.path:
 
 from blp_resolver import BlpResolver  # noqa: E402
 from layout_audit import audit_snapshot  # noqa: E402
-from layout_writer import generate_lua_snippet, list_bindings, save_frame_to_config  # noqa: E402
+from layout_writer import (  # noqa: E402
+    generate_lua_snippet,
+    list_bindings,
+    read_current_customization,
+    save_batch_layouts,
+    save_frame_to_config,
+    save_theme_config,
+)
 from render_preview import render_snapshot_to_png_bytes  # noqa: E402
 from sandbox_client import SandboxClient  # noqa: E402
 
@@ -91,6 +98,22 @@ def make_handler(runtime: StudioRuntime):
                 if path == "/api/state":
                     snap = runtime.client.get_snapshot()
                     self._send_json(runtime.enrich(snap))
+                    return
+
+                if path == "/api/textures":
+                    res_root = STUDIO_DIR.parents[1] / "map" / "resource"
+                    tex_list = []
+                    for sub in ("ui", "common/icons", "warlord/icons", "dragonknight/icons", "swordimmortal/icons", "astral/icons", "dafeiyu/icons"):
+                        p = res_root / sub
+                        if p.is_dir():
+                            for fp in sorted(p.glob("*.blp")):
+                                rel = str(fp.relative_to(res_root)).replace("/", "\\")
+                                tex_list.append(rel)
+                    self._send_json({"ok": True, "textures": tex_list})
+                    return
+
+                if path == "/api/custom_cfg":
+                    self._send_json({"ok": True, **read_current_customization()})
                     return
 
                 if path == "/api/tex":
@@ -177,7 +200,7 @@ def make_handler(runtime: StudioRuntime):
                         self._send_json({"ok": False, "error": "missing frame name"}, status=HTTPStatus.BAD_REQUEST)
                         return
                     cur = runtime.overrides_cache.setdefault(name, {})
-                    for k in ("x", "y", "w", "h", "alpha", "fontSize"):
+                    for k in ("x", "y", "w", "h", "alpha", "fontSize", "texture", "visible", "text", "align"):
                         if k in body and body[k] is not None:
                             cur[k] = body[k]
                     snap = runtime.client.set_override(name, **cur)
@@ -220,6 +243,29 @@ def make_handler(runtime: StudioRuntime):
                     runtime.overrides_cache.pop(frame_name, None)
                     snap = runtime.client.reload(overrides=runtime.overrides_cache or None)
                     res["snapshot"] = runtime.enrich(snap)
+                    self._send_json(res)
+                    return
+
+                if path == "/api/save_all_layouts":
+                    items = body.get("items") or []
+                    res = save_batch_layouts(items)
+                    for it in items:
+                        runtime.overrides_cache.pop(str(it.get("frameName") or ""), None)
+                    snap = runtime.client.reload(overrides=runtime.overrides_cache or None)
+                    res["snapshot"] = runtime.enrich(snap)
+                    self._send_json(res)
+                    return
+
+                if path == "/api/save_theme":
+                    res = save_theme_config(
+                        colors=body.get("colors"),
+                        fonts=body.get("fonts"),
+                        overhead=body.get("overheadBar"),
+                        full_custom=body.get("fullCustomHud"),
+                    )
+                    snap = runtime.client.reload(overrides=runtime.overrides_cache or None)
+                    res["snapshot"] = runtime.enrich(snap)
+                    res["customCfg"] = read_current_customization()
                     self._send_json(res)
                     return
 

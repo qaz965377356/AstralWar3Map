@@ -474,7 +474,17 @@ local function watchPartyDefense(unit, pid)
         if not amount or amount <= 0 then
             return
         end
-        local net = SpireSkills.absorbDamage(target, amount)
+        local afterRes = amount
+        if Balance.combat.useCustomResist then
+            local stats = Damage.getTargetStats(target) or (pid ~= nil and AttrManager.getTotal(pid) or nil)
+            local physRes = stats and stats.physRes or 0
+            afterRes = Damage.applyPhysicalResist(amount, physRes)
+            local dr = stats and math.min(Balance.attrCaps.dmgReduce or 65, math.max(0, stats.dmgReduce or 0)) or 0
+            if dr > 0 then
+                afterRes = math.max(Balance.combat.minPhysicalDamage or 1, afterRes * (1.0 - dr / 100.0))
+            end
+        end
+        local net = SpireSkills.absorbDamage(target, afterRes)
         local absorbed = math.max(0, amount - net)
         if pid ~= nil then
             Coop.recordTaken(pid, net)
@@ -648,44 +658,49 @@ local function watchEnemyNativeHit(u, isBoss)
         if not amount or amount <= 0 then
             return
         end
-        local shown = amount
-        if isBoss then
-            local guarded = Mode.applyBossDamageGuard(target, amount)
-            local absorbed = math.max(0, amount - guarded)
-            if absorbed > 0 then
-                CombatNative.applyDamageAbsorption(target, amount, absorbed, false)
-            end
-            shown = guarded
-        end
-        if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") and shown >= 1 then
-            local srcPid = Entity.getHeroPid(source)
+        local finalDmg = amount
+        local isPhysCrit = false
+        if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") then
             local st = SpireSkills.getState(source)
             local stats = st and AttrManager.getTotal(st.attrKey) or nil
-            local isPhysCrit = false
             if stats ~= nil then
                 local triggered, mult = Damage.rollPhysicalCrit(stats)
                 if triggered and mult > 1 then
                     isPhysCrit = true
-                    local bonusDmg = shown * (mult - 1)
-                    if bonusDmg >= 1 and Bridge.Unit.isAlive(target) then
-                        Damage.fire({
-                            source = source,
-                            target = target,
-                            amount = bonusDmg,
-                            type = Damage.TYPE_PHYSICAL,
-                            fromNativeAttack = true,
-                            silent = true,
-                        })
-                    end
-                    shown = shown * mult
+                    finalDmg = finalDmg * mult
                 end
             end
-            Damage.showFloatText(target, shown, {
+        end
+        if Balance.combat.useCustomResist then
+            local enemyStats = Damage.getTargetStats(target)
+            if enemyStats ~= nil then
+                finalDmg = Damage.applyPhysicalResist(finalDmg, enemyStats.physRes)
+            end
+        end
+        if isBoss then
+            finalDmg = Mode.applyBossDamageGuard(target, finalDmg)
+        end
+        local delta = finalDmg - amount
+        if delta < -0.5 then
+            CombatNative.applyDamageAbsorption(target, amount, -delta, false)
+        elseif delta >= 1 and Bridge.Unit.isAlive(target) and source ~= nil then
+            Damage.fire({
+                source = source,
+                target = target,
+                amount = delta,
+                type = Damage.TYPE_TRUE,
+                fromNativeAttack = true,
+                silent = true,
+            })
+        end
+        if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") and finalDmg >= 1 then
+            local srcPid = Entity.getHeroPid(source)
+            Damage.showFloatText(target, finalDmg, {
                 isCrit = isPhysCrit,
                 critKind = "physical",
             })
             if srcPid ~= nil then
-                Coop.recordDamage(srcPid, shown, isPhysCrit)
+                Coop.recordDamage(srcPid, finalDmg, isPhysCrit)
             end
         end
     end)
@@ -697,6 +712,30 @@ local function setupSpawnedEnemy(u, room, opts)
     end
     opts = opts or {}
     Entity.addTag(u, "enemy")
+    if _state then
+        local hasAI = AIPartner.getUnit() ~= nil
+        local fstats = Balance.getFloorStats(_state.floor or 1, _state.difficulty or 1, #(_state.humanPids or { 0 }), hasAI)
+        local ePhys = opts.physRes
+        local eMag = opts.magRes
+        if ePhys == nil then
+            if opts.isBoss and fstats.boss then
+                ePhys = fstats.boss.physRes or 18
+                eMag = fstats.boss.magRes or 15
+            else
+                local basePhys = fstats.physRes or 4
+                local baseMag = fstats.magRes or 3
+                ePhys = opts.affix and math.floor(basePhys * 1.25 + 3) or basePhys
+                eMag = opts.affix and math.min(50, baseMag + 5) or baseMag
+            end
+        end
+        AttrManager.setSource(u, "enemy_base", {
+            physRes = ePhys,
+            magRes = eMag or 0,
+        })
+        if Balance.combat.useCustomResist and Bridge.Unit.setArmor then
+            Bridge.Unit.setArmor(u, 0)
+        end
+    end
     if opts.isBoss then
         Entity.addTag(u, "boss")
         if opts.isMiniBoss then
@@ -841,6 +880,11 @@ function Mode.enterFloor(floorNum, portalChoice)
     BossAI.clear()
     Coop.resetRoom()
     if _state.floor > 0 then
+        if _state.roomEnemies then
+            for i = 1, #_state.roomEnemies do
+                AttrManager.clearTarget(_state.roomEnemies[i])
+            end
+        end
         Arena.cleanupRoom(prevScope)
         Entity.clearScope(prevScope, { keepTags = { hero = true }, removeUnits = true })
     end
@@ -1900,7 +1944,17 @@ function Mode.start()
     Entity.init()
     BuffManager.init()
     ElementPlugin.enable()
-    Damage.configure({ baseCritDamage = math.floor(Balance.combat.baseCritMult * 100 + 0.5) })
+    if Bridge.Unit.unlockAttackSpeedLimit then
+        Bridge.Unit.unlockAttackSpeedLimit(0.20, 8.00)
+    end
+    Damage.configure({
+        baseCritDamage = math.floor(Balance.combat.baseCritMult * 100 + 0.5),
+        resist = {
+            enabled = Balance.combat.useCustomResist == true,
+            minPhysicalDamage = Balance.combat.minPhysicalDamage or 1,
+            maxMagicResist = Balance.attrCaps.magRes or 75,
+        },
+    })
     Damage.setSpellCritRoller(function(hero, fx, fy)
         local st = SpireSkills.getState(hero)
         local stats = st and AttrManager.getTotal(st.attrKey)

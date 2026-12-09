@@ -26,6 +26,7 @@ from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+from scipy.ndimage import gaussian_filter
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docs" / "py"))
@@ -472,6 +473,37 @@ def paint_geyser_plume_tex(size: int = 256) -> Image.Image:
     return Image.fromarray(np.clip(np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
+def paint_whale_flow_tube_tex(size: int = 512) -> Image.Image:
+    """双轴(U/V) 100% 周期无缝深海激流泡沫管体贴图（0 V-边黑缝 / 0 斜条纹，专供 H010 3D 水流管体）。"""
+    h = max(128, size // 2)
+    u = np.linspace(0.0, 1.0, size, endpoint=False, dtype=np.float32)
+    v = np.linspace(0.0, 1.0, h, endpoint=False, dtype=np.float32)
+    U, V = np.meshgrid(u, v)
+
+    rng = np.random.default_rng(7071)
+    fbm_sq = np.zeros((h, h), dtype=np.float32)
+    amp, tot = 1.0, 0.0
+    for oi in range(4):
+        sig = max(1.4, (h / 16.0) / (2.0 ** oi))
+        lay = gaussian_filter(rng.standard_normal((h, h)).astype(np.float32), sigma=sig, mode="wrap")
+        lay = (lay - float(lay.mean())) / (float(lay.std()) or 1.0)
+        fbm_sq += lay * amp
+        tot += amp
+        amp *= 0.55
+    fbm_sq = (fbm_sq - float(fbm_sq.min())) / max(1e-6, float(fbm_sq.max() - fbm_sq.min()))
+    fbm = np.concatenate([fbm_sq, fbm_sq], axis=1)
+
+    foam1 = 0.5 + 0.5 * np.sin(U * math.tau * 2.0 + V * math.tau * 1.0 + fbm * 3.0)
+    foam2 = 0.5 + 0.5 * np.cos(U * math.tau * 4.0 - V * math.tau * 2.0 + fbm * 2.4)
+    streak = (foam1 * 0.60 + foam2 * 0.40) ** 1.5
+    alpha = np.clip(0.54 + 0.40 * streak + 0.14 * fbm, 0.0, 1.0)
+    r = np.clip(0.18 + 0.56 * streak + 0.14 * fbm, 0.0, 1.0)
+    g = np.clip(0.74 + 0.24 * streak + 0.12 * foam1, 0.0, 1.0)
+    b = np.full_like(U, 1.0)
+    arr = np.stack([r, g, b, alpha], axis=-1)
+    return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
+
+
 def paint_vortex_pit_tex(size: int = 256) -> Image.Image:
     """Dark abyssal ocean whirlpool pit (Blend 2 contrast under-layer) with strict 0-alpha margin before rad=0.88."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
@@ -738,6 +770,7 @@ VFX_TEXS = [
     r"dafeiyu\textures\WhalePlumeTex.blp",    # 4 AddAlpha 专用竖向冲天沸腾水柱
     r"dafeiyu\textures\WhaleTideRipple.blp",  # 5 AddAlpha 水平同心扩张潮汐波纹
     r"dafeiyu\textures\WhaleSpiritTex.blp",   # 6 AddAlpha 发光巨鲸幻影贴图
+    r"dafeiyu\textures\WhaleFlowTube.blp",    # 7 Dual-axis seamless hydro tube flow
 ]
 
 
@@ -754,11 +787,12 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.86), (950, 0.86), (1220, 0.0)]},
             {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 1.00), (950, 1.00), (1220, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.94), (950, 0.94), (1220, 0.0)]},
+            {"tex_id": 7, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.94), (950, 0.94), (1220, 0.0)]},
+            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.92},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "OrbSpin", "parent": 0, "pivot": (0, 0, 0), "rot": [(0, 0, 0, 0), (550, 180, 0, 180), (1100, 360, 0, 360)]},
+            {"name": "OrbSpin", "parent": 0, "pivot": (0, 0, 0), "rot": bam.make_spin_keys_x(0, 1100, 1.0)},
             {"name": "TailBob", "parent": 0, "pivot": (-10, 0, 0), "trn": [(0, 0, 0, 0), (300, -4, 6, 4), (600, 0, -6, -4), (950, 0, 0, 0)]},
         ],
         "geosets": [
@@ -770,12 +804,8 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
                 bam.make_ellipsoid((-36.0, 10.0, 8.0), (16.0, 16.0, 16.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=10),
                 bam.make_ellipsoid((-62.0, -8.0, -6.0), (12.0, 12.0, 12.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=10),
             ]), "material_id": 1, "bone_id": 0},
-            # 2: AddAlpha 柔滑流线水滴尾迹（两端顺滑收圆至 1.0，零硬切三角！）
-            {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(-102.0, -42.0, 1.5, 16.0, segs=12, twist_deg=35.0, u_reps=0.7),
-                bam.make_beam_tube_x(-42.0,  22.0, 16.0, 24.0, segs=12, twist_deg=30.0, u_reps=0.6),
-                bam.make_beam_tube_x( 22.0,  42.0, 24.0,  2.0, segs=12, twist_deg=10.0, u_reps=0.3),
-            ]), "material_id": 2, "bone_id": 0},
+            # 2: AddAlpha 连续曲线无缝流线水滴尾迹（16 段细分平滑收圆，0 台阶/0 黑缝！）
+            {"geo": bam.make_profiled_tube_x(-102.0, 42.0, lambda u: 1.5 + 22.5 * (math.sin(u * math.pi) ** 0.56), segs=22, length_segs=16, twist_deg=65.0, u_reps=1.4), "material_id": 2, "bone_id": 0},
         ],
         "geoset_anims": [
             {"geoset_id": 0, "color": (0.10, 0.32, 0.80), "alpha": [(0, 0.0), (100, 0.86), (950, 0.86), (1220, 0.0)]},
@@ -783,7 +813,7 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
             {"geoset_id": 2, "color": (0.32, 0.86, 1.00), "alpha": [(0, 0.0), (100, 0.86), (950, 0.86), (1220, 0.0)]},
         ],
         "ribbons": [
-            {"name": "HydroTail", "parent": 2, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.26, "rate": 28, "material_id": 2, "color": (0.38, 0.90, 1.0), "visibility": [(0, 1), (950, 1), (980, 0)]},
+            {"name": "HydroTail", "parent": 2, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.26, "rate": 28, "material_id": 3, "color": (0.38, 0.90, 1.0), "visibility": [(0, 1), (950, 1), (980, 0)]},
         ],
         "emitters": [
             {"name": "BoltBubbles", "parent": 0, "pivot": (-14, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 75, "lat": 120, "grav": 0, "life": 0.42, "rate": [(0, 26), (950, 26), (980, 0)], "l": 20, "w": 20, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 200, 0), "scale": (18, 14, 5)},
@@ -799,9 +829,10 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "textures": VFX_TEXS,
         "tex_anims": [[(0, 0.0, 0.0, 0.0), (760, -3.6, 0.0, 0.0)]],
         "materials": [
-            {"tex_id": 1, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.78), (460, 0.68), (760, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 1.00), (460, 0.90), (760, 0.0)]},
+            {"tex_id": 7, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.62), (460, 0.52), (760, 0.0)]},
+            {"tex_id": 7, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.96), (460, 0.86), (760, 0.0)]},
             {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (80, 0.98), (460, 0.85), (760, 0.0)]},
+            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.94},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
@@ -810,32 +841,24 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
             {"name": "JetHelixB", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_beam_helix_keys(0, 280, 26.0, 585.0, 36.0, turns=1.8, phase_deg=180.0)},
         ],
         "geosets": [
-            # 0: Blend 饱满流线深海对比底鞘（两端自然收尖至 r=2，彻底消除菱形硬角！）
-            {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(0.0,   75.0,  2.0, 44.0, segs=14, twist_deg=30.0, u_reps=0.4),
-                bam.make_beam_tube_x(75.0, 515.0, 44.0, 52.0, segs=14, twist_deg=80.0, u_reps=1.6),
-                bam.make_beam_tube_x(515.0,620.0, 52.0,  2.0, segs=14, twist_deg=20.0, u_reps=0.4),
-            ]), "material_id": 0, "bone_id": 1},
+            # 0: Blend 一体成形流线深海对比底鞘（严格 0..620，24 环向 x 16 轴向无缝！）
+            {"geo": bam.make_profiled_tube_x(0.0, 620.0, lambda u: 2.0 + 48.0 * (math.sin(u * math.pi) ** 0.44), segs=24, length_segs=16, twist_deg=-90.0, u_reps=2.0), "material_id": 0, "bone_id": 1},
             # 1: AddAlpha 炽亮高压激流柱核心
-            {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(4.0,   78.0,  2.0, 28.0, segs=14, twist_deg=45.0, u_reps=0.5),
-                bam.make_beam_tube_x(78.0, 510.0, 28.0, 36.0, segs=14, twist_deg=95.0, u_reps=1.6),
-                bam.make_beam_tube_x(510.0,618.0, 36.0,  1.5, segs=14, twist_deg=20.0, u_reps=0.5),
-            ]), "material_id": 1, "bone_id": 1},
-            # 2: AddAlpha 炮口与矛尖柔和发光气泡团封口（平滑视觉起止！）
+            {"geo": bam.make_profiled_tube_x(4.0, 618.0, lambda u: 1.5 + 32.0 * (math.sin(u * math.pi) ** 0.44), segs=24, length_segs=16, twist_deg=120.0, u_reps=2.5), "material_id": 1, "bone_id": 1},
+            # 2: AddAlpha 炮口与矛尖柔和发光气泡团封口
             {"geo": bam.merge_meshes([
                 bam.make_ellipsoid((26.0, 0.0, 0.0), (34.0, 42.0, 42.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=12),
                 bam.make_ellipsoid((585.0, 0.0, 0.0), (42.0, 34.0, 34.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=12),
             ]), "material_id": 2, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.06, 0.22, 0.68), "alpha": [(0, 0.0), (80, 0.80), (480, 0.70), (760, 0.0)]},
+            {"geoset_id": 0, "color": (0.06, 0.22, 0.68), "alpha": [(0, 0.0), (80, 0.68), (480, 0.56), (760, 0.0)]},
             {"geoset_id": 1, "color": (0.32, 0.88, 1.00), "alpha": [(0, 0.0), (80, 0.94), (480, 0.86), (760, 0.0)]},
             {"geoset_id": 2, "color": (0.50, 0.94, 1.00), "alpha": [(0, 0.0), (80, 0.90), (480, 0.78), (760, 0.0)]},
         ],
         "ribbons": [
-            {"name": "JetRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 22, "height_below": 22, "alpha": 0.94, "life": 0.24, "rate": 32, "material_id": 1, "color": (0.48, 0.94, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
-            {"name": "JetRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 20, "height_below": 20, "alpha": 0.90, "life": 0.24, "rate": 32, "material_id": 1, "color": (0.85, 0.98, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
+            {"name": "JetRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 22, "height_below": 22, "alpha": 0.94, "life": 0.24, "rate": 32, "material_id": 3, "color": (0.48, 0.94, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
+            {"name": "JetRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 20, "height_below": 20, "alpha": 0.90, "life": 0.24, "rate": 32, "material_id": 3, "color": (0.85, 0.98, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
         ],
         "emitters": [
             {"name": "JetSpray", "parent": 2, "pivot": (0, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 180, "lat": 75, "grav": 60, "life": 0.44, "rate": [(0, 44), (240, 24), (300, 0)], "l": 24, "w": 24, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 210, 0), "scale": (22, 16, 6)},
@@ -857,7 +880,7 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "VortexSpin", "parent": 0, "pivot": (0, 0, 12), "rot": [(200, 0, 0, 0), (600, 0, 0, -180), (1000, 0, 0, -360)], "scl": [(0, 0.25), (180, 1.0), (200, 1.0), (600, 1.06), (1000, 1.0), (1340, 1.22)]},
+            {"name": "VortexSpin", "parent": 0, "pivot": (0, 0, 12), "rot": bam.make_spin_keys_z(200, 1000, -1.0), "scl": [(0, 0.25), (180, 1.0), (200, 1.0), (600, 1.06), (1000, 1.0), (1340, 1.22)]},
             {"name": "OrbA", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_orbit_keys(200, 1000, 165.0, 18.0, 56.0, turns=1.0, phase_deg=0.0)},
             {"name": "OrbB", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_orbit_keys(200, 1000, 165.0, 18.0, 56.0, turns=1.0, phase_deg=180.0)},
         ],
@@ -988,7 +1011,7 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
              "rot": [(0, 0, -38, 0), (200, 0, -28, 0), (650, 0, -4, 0), (1050, 0, 22, 0), (1450, 0, 40, 0), (2050, 0, 48, 0)],
              "scl": [(0, 0.45), (200, 1.02), (900, 1.15), (1500, 1.08), (2050, 0.25)]},
             {"name": "UltVortex", "parent": 0, "pivot": (0, 0, 10),
-             "rot": [(0, 0, 0, 0), (1000, 0, 0, -180), (2050, 0, 0, -360)],
+             "rot": bam.make_spin_keys_z(0, 2050, -1.0),
              "scl": [(0, 0.35), (180, 1.12), (1650, 1.22), (2050, 1.40)]},
         ],
         "geosets": [
@@ -1275,6 +1298,7 @@ def main() -> int:
     save_blp(paint_vortex_pit_tex(256),  "dafeiyu/textures/WhaleVortexPit.blp",  opaque=False, quality=92)
     save_blp(paint_tide_ripple_tex(256), "dafeiyu/textures/WhaleTideRipple.blp", opaque=False, quality=94)
     save_blp(paint_spirit_whale_tex(256),"dafeiyu/textures/WhaleSpiritTex.blp",  opaque=False, quality=94)
+    save_blp(paint_whale_flow_tube_tex(512), "dafeiyu/textures/WhaleFlowTube.blp", opaque=False, quality=94)
 
     written: List[Path] = []
     if not vfx_only:

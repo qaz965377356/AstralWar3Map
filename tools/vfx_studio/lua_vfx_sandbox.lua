@@ -119,8 +119,8 @@ local function recordSkill(req)
     local targetY = tonumber(req.targetY) or 220.0
     local terrainMode = tostring(req.terrainMode or "flat")
     local dummyMode = tostring(req.dummyMode or "single")
-    local dt = tonumber(req.dt) or 0.05
-    if dt < 0.02 then dt = 0.02 end
+    local dt = tonumber(req.dt) or 0.025
+    if dt < 0.015 then dt = 0.015 end
     local defaultDur = (heroId == "H009" and slot == "r") and 5.6
         or ((heroId == "H010" and slot == "r") and 4.2)
         or DEFAULT_SLOT_DURATION[slot] or 3.0
@@ -220,6 +220,8 @@ local function recordSkill(req)
                 lastYawDeg = nil,
                 lastPitchDeg = nil,
                 lastScaleX = nil,
+                lastScaleY = nil,
+                lastScaleZ = nil,
                 attachUnit = nil,
                 attachPoint = nil,
                 _creating = true,
@@ -324,6 +326,8 @@ local function recordSkill(req)
                 e.lastYawDeg = nil
                 e.lastPitchDeg = nil
                 e.lastScaleX = nil
+                e.lastScaleY = nil
+                e.lastScaleZ = nil
                 recordOp(e, "Reset")
             end
         end,
@@ -331,6 +335,8 @@ local function recordSkill(req)
             if type(e) == "table" then
                 e.mat = mat3Mul({ { sx or 1, 0, 0 }, { 0, sy or 1, 0 }, { 0, 0, sz or 1 } }, e.mat)
                 e.lastScaleX = sx or 1
+                e.lastScaleY = sy or 1
+                e.lastScaleZ = sz or 1
                 recordOp(e, "Scale")
             end
         end,
@@ -791,6 +797,8 @@ local function recordSkill(req)
                     pitchDeg = e.lastPitchDeg ~= nil and roundN(e.lastPitchDeg, 2) or nil,
                     yawDeg = e.lastYawDeg ~= nil and roundN(e.lastYawDeg, 2) or nil,
                     scaleX = e.lastScaleX ~= nil and roundN(e.lastScaleX, 3) or nil,
+                    scaleY = e.lastScaleY ~= nil and roundN(e.lastScaleY, 3) or nil,
+                    scaleZ = e.lastScaleZ ~= nil and roundN(e.lastScaleZ, 3) or nil,
                     ageSec = roundN(simTime - e.createdAt, 3),
                     attachUnitId = e.attachUnit and e.attachUnit.hid or nil,
                     attachPoint = e.attachPoint,
