@@ -216,6 +216,12 @@ def main():
         else:
             print("[SKIP] tools/vfx_studio/test_vfx_studio.py (Pillow/NumPy not installed)")
 
+    # 伤害计算器与 Live-Lua 双向交叉验算体检（零外部依赖；覆盖 75 场景 0 漂移 + 8 英雄 1-15F 数值对比 + CLI/HTTP）
+    damage_calc_test = ROOT / 'tools' / 'damage_calc' / 'test_damage_calc.py'
+    if damage_calc_test.is_file():
+        print("[RUN] tools/damage_calc/test_damage_calc.py")
+        subprocess.run([sys.executable, str(damage_calc_test)], cwd=ROOT, check=True)
+
     print(f"[OK] {len(lua_files)} Lua files & {len(found)} suites passed.")
 
 
