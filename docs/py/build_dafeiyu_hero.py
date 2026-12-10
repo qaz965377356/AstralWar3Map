@@ -405,71 +405,70 @@ def paint_tail_texture(size: int = 512) -> Image.Image:
 # ===========================================================================
 def paint_spell_ring_tex(size: int = 256) -> Image.Image:
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
-    ring_core = np.exp(-((yy - 0.50) / 0.16) ** 2)
-    outer_rim = np.exp(-((yy - 0.24) / 0.065) ** 2)
-    inner_rim = np.exp(-((yy - 0.76) / 0.065) ** 2)
-    wave_glyph = (0.58 + 0.42 * np.sin(xx * math.tau * 8.0)) * np.exp(-((yy - 0.50) / 0.20) ** 2)
-    alpha = np.clip(ring_core * 0.68 + outer_rim * 0.82 + inner_rim * 0.78 + wave_glyph * 0.42, 0.0, 1.0)
+    ring_core = np.exp(-((yy - 0.50) / 0.17) ** 2)
+    outer_rim = np.exp(-((yy - 0.24) / 0.075) ** 2)
+    inner_rim = np.exp(-((yy - 0.76) / 0.075) ** 2)
+    wave_glyph = (0.58 + 0.42 * np.sin(xx * math.tau * 8.0)) * np.exp(-((yy - 0.50) / 0.21) ** 2)
+    alpha = np.clip(ring_core * 0.76 + outer_rim * 0.90 + inner_rim * 0.86 + wave_glyph * 0.46, 0.0, 1.0)
     v_fade = np.clip(yy / 0.18, 0.0, 1.0) ** 1.4 * np.clip((1.0 - yy) / 0.18, 0.0, 1.0) ** 1.4
     alpha *= v_fade
-    r = np.clip(0.24 + 0.56 * outer_rim + 0.30 * ring_core, 0.0, 1.0)
-    g = np.clip(0.80 + 0.20 * outer_rim + 0.16 * ring_core, 0.0, 1.0)
+    r = np.clip(0.28 + 0.62 * outer_rim + 0.34 * ring_core, 0.0, 1.0)
+    g = np.clip(0.84 + 0.16 * outer_rim + 0.16 * ring_core, 0.0, 1.0)
     b = np.full_like(r, 1.0)
-    return Image.fromarray(np.clip(np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return Image.fromarray(np.clip(np.stack([r, g, b, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
 def paint_bubble_tex(size: int = 128) -> Image.Image:
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
     dx, dy = (xx - 0.5) * 2.0, (yy - 0.5) * 2.0
     rad = np.sqrt(dx * dx + dy * dy)
-    rim = np.exp(-((rad - 0.68) / 0.15) ** 2)
-    core = np.exp(-(rad / 0.46) ** 2) * 0.62
-    spec = np.exp(-(((dx + 0.26) ** 2 + (dy + 0.26) ** 2) / 0.05)) * 0.95
+    rim = np.exp(-((rad - 0.68) / 0.16) ** 2)
+    core = np.exp(-(rad / 0.48) ** 2) * 0.72
+    spec = np.exp(-(((dx + 0.26) ** 2 + (dy + 0.26) ** 2) / 0.06)) * 1.0
     a = np.clip((rim + core + spec) * np.clip((1.0 - rad) / 0.16, 0.0, 1.0), 0.0, 1.0)
-    r = np.clip(0.45 + 0.55 * spec, 0.0, 1.0)
-    g = np.clip(0.90 + 0.10 * spec, 0.0, 1.0)
+    r = np.clip(0.50 + 0.50 * spec + 0.22 * rim, 0.0, 1.0)
+    g = np.clip(0.92 + 0.08 * spec, 0.0, 1.0)
     b = np.full_like(r, 1.0)
-    return Image.fromarray(np.clip(np.stack([r * a, g * a, b * a, a], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return Image.fromarray(np.clip(np.stack([r, g, b, a], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
 def paint_hydro_stream_tex(size: int = 256) -> Image.Image:
-    """100% U-axis seamless scrolling ocean torrent texture (ZERO u_fade!)."""
+    """100% U-axis seamless scrolling ocean torrent texture (ZERO u_fade, straight RGB)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
     # Periodic along X (U axis) so TXAN scrolling has ZERO dark seam!
     v_dist = np.abs(yy - 0.5) * 2.0
-    core = np.exp(-(v_dist / 0.28) ** 2)
-    sheath = np.exp(-(v_dist / 0.68) ** 2)
+    core = np.exp(-(v_dist / 0.30) ** 2)
+    sheath = np.exp(-(v_dist / 0.72) ** 2)
     foam = (
-        0.50
+        0.52
         + 0.28 * np.sin(xx * math.tau * 3.0 + yy * math.tau * 2.0)
-        + 0.22 * np.cos(xx * math.tau * 6.0 - yy * math.tau * 4.0)
+        + 0.20 * np.cos(xx * math.tau * 6.0 - yy * math.tau * 4.0)
     )
     v_fade = np.clip((1.0 - v_dist) / 0.22, 0.0, 1.0)
-    alpha = np.clip((core * 0.95 + sheath * foam * 0.78) * v_fade, 0.0, 1.0)
-    r = np.clip(0.20 + 0.80 * core + 0.25 * foam * sheath, 0.0, 1.0)
-    g = np.clip(0.76 + 0.24 * core + 0.18 * foam * sheath, 0.0, 1.0)
+    alpha = np.clip((core * 1.00 + sheath * foam * 0.84) * v_fade, 0.0, 1.0)
+    r = np.clip(0.24 + 0.76 * core + 0.28 * foam * sheath, 0.0, 1.0)
+    g = np.clip(0.78 + 0.22 * core + 0.18 * foam * sheath, 0.0, 1.0)
     b = np.full_like(r, 1.0)
-    return Image.fromarray(np.clip(np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return Image.fromarray(np.clip(np.stack([r, g, b, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
 def paint_geyser_plume_tex(size: int = 256) -> Image.Image:
-    """Dedicated vertical erupting ocean geyser plume (bottom dense boiling spray -> tapered rising foam crest)."""
+    """Dedicated vertical erupting ocean geyser plume (straight RGB, dense boiling spray -> tapered crest)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
     # v=0 top -> v=1 bottom!
     h_frac = 1.0 - yy  # 0 at ground base -> 1 at top tip
     u_abs = np.abs(xx - 0.5) * 2.0
-    # Narrower near top, wider spray skirt at bottom!
-    half_w = 0.28 + 0.54 * ((1.0 - h_frac) ** 1.35) + 0.10 * np.sin(h_frac * math.pi * 5.0)
+    half_w = 0.32 + 0.54 * ((1.0 - h_frac) ** 1.35) + 0.10 * np.sin(h_frac * math.pi * 5.0)
     col_mask = np.clip((half_w - u_abs) / 0.22, 0.0, 1.0)
-    streak = 0.62 + 0.38 * np.sin(xx * math.pi * 10.0 + h_frac * 5.0) * np.cos(h_frac * math.pi * 4.0)
+    streak = 0.66 + 0.34 * np.sin(xx * math.pi * 10.0 + h_frac * 5.0) * np.cos(h_frac * math.pi * 4.0)
     top_fade = np.clip((1.0 - h_frac) / 0.26, 0.0, 1.0)
     bot_fade = np.clip(h_frac / 0.10, 0.0, 1.0)
-    core = np.exp(-(u_abs / 0.22) ** 2) * (1.0 - 0.5 * h_frac)
-    alpha = np.clip(col_mask * top_fade * bot_fade * (0.65 * streak + 0.55 * core), 0.0, 1.0)
-    r = np.clip(0.30 + 0.70 * core + 0.25 * (1.0 - h_frac), 0.0, 1.0)
-    g = np.clip(0.82 + 0.18 * core + 0.12 * streak, 0.0, 1.0)
+    core = np.exp(-(u_abs / 0.24) ** 2) * (1.0 - 0.45 * h_frac)
+    alpha = np.clip(col_mask * top_fade * bot_fade * (0.70 * streak + 0.62 * core), 0.0, 1.0)
+    r = np.clip(0.36 + 0.64 * core + 0.28 * (1.0 - h_frac), 0.0, 1.0)
+    g = np.clip(0.84 + 0.16 * core + 0.12 * streak, 0.0, 1.0)
     b = np.full_like(r, 1.0)
-    return Image.fromarray(np.clip(np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return Image.fromarray(np.clip(np.stack([r, g, b, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
 def paint_vortex_pit_tex(size: int = 256) -> Image.Image:
@@ -478,34 +477,32 @@ def paint_vortex_pit_tex(size: int = 256) -> Image.Image:
     dx, dy = (xx - 0.5) * 2.0, (yy - 0.5) * 2.0
     rad = np.sqrt(dx * dx + dy * dy)
     ang = np.arctan2(dy, dx)
-    # Smooth spiral dampening at dead center (rad < 0.16) to eliminate center pinch!
     c_smooth = np.clip(rad / 0.18, 0.0, 1.0)
     spiral = 0.5 + 0.5 * np.sin(ang * 4.0 - rad * 10.5) * c_smooth
-    # Strictly reaches alpha=0 by rad=0.88 -> ZERO clipped square rim!
     edge = np.clip((0.88 - rad) / 0.24, 0.0, 1.0) ** 1.4
-    alpha = np.clip((0.88 * np.exp(-(rad / 0.58) ** 2) + 0.52 * spiral) * edge, 0.0, 0.94)
-    r = np.clip(0.03 + 0.10 * spiral * (1.0 - rad * 0.7), 0.0, 1.0)
-    g = np.clip(0.11 + 0.30 * spiral * (1.0 - rad * 0.7), 0.0, 1.0)
-    b = np.clip(0.30 + 0.46 * spiral * (1.0 - rad * 0.7), 0.0, 1.0)
+    alpha = np.clip((0.92 * np.exp(-(rad / 0.60) ** 2) + 0.56 * spiral) * edge, 0.0, 0.95)
+    r = np.clip(0.02 + 0.06 * spiral * (1.0 - rad * 0.7), 0.0, 1.0)
+    g = np.clip(0.08 + 0.14 * spiral * (1.0 - rad * 0.7), 0.0, 1.0)
+    b = np.clip(0.22 + 0.18 * spiral * (1.0 - rad * 0.7), 0.0, 1.0)
     return Image.fromarray(np.clip(np.stack([r, g, b, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
 def paint_tide_ripple_tex(size: int = 256) -> Image.Image:
-    """Crisp concentric expanding ocean shock-wave ripples with silky zero-alpha outer feather before rad=0.84."""
+    """Crisp concentric expanding ocean shock-wave ripples (straight RGB, zero-alpha outer feather before rad=0.84)."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size - 1)
     dx, dy = (xx - 0.5) * 2.0, (yy - 0.5) * 2.0
     rad = np.sqrt(dx * dx + dy * dy)
     ang = np.arctan2(dy, dx)
-    w1 = np.exp(-((rad - 0.60) / 0.072) ** 2)
-    w2 = np.exp(-((rad - 0.36) / 0.068) ** 2) * 0.82
-    eye = np.exp(-(rad / 0.15) ** 2) * 0.55
-    foam = 0.80 + 0.20 * np.sin(ang * 10.0 + rad * 5.0) * np.clip(rad / 0.18, 0.0, 1.0)
+    w1 = np.exp(-((rad - 0.60) / 0.088) ** 2)
+    w2 = np.exp(-((rad - 0.36) / 0.078) ** 2) * 0.88
+    eye = np.exp(-(rad / 0.16) ** 2) * 0.62
+    foam = 0.84 + 0.16 * np.sin(ang * 10.0 + rad * 5.0) * np.clip(rad / 0.18, 0.0, 1.0)
     edge = np.clip((0.84 - rad) / 0.22, 0.0, 1.0) ** 1.8
     alpha = np.clip((w1 + w2 + eye) * foam * edge, 0.0, 1.0)
-    r = np.clip(0.36 + 0.52 * np.maximum(w1, eye), 0.0, 1.0)
-    g = np.clip(0.86 + 0.14 * np.maximum(w1, eye), 0.0, 1.0)
+    r = np.clip(0.42 + 0.56 * np.maximum(w1, eye), 0.0, 1.0)
+    g = np.clip(0.88 + 0.12 * np.maximum(w1, eye), 0.0, 1.0)
     b = np.full_like(r, 1.0)
-    return Image.fromarray(np.clip(np.stack([r * alpha, g * alpha, b * alpha, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
+    return Image.fromarray(np.clip(np.stack([r, g, b, alpha], axis=-1) * 255.0, 0, 255).astype(np.uint8), "RGBA")
 
 
 def paint_spirit_whale_tex(size: int = 256) -> Image.Image:
@@ -744,7 +741,7 @@ VFX_TEXS = [
 def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
     specs: List[Tuple[str, dict, float]] = []
 
-    # 1) WhaleBubbleBolt (普攻：2.5x 圆润发光水泡彗星 + 暗蓝对比核心 + 柔羽水尾，零尖针/零硬三角)
+    # 1) WhaleBubbleBolt (普攻：2.5x 圆润发光水泡彗星 + 暗蓝对比核心 + 柔羽水尾，单轨高对比)
     specs.append(("dafeiyu/models/WhaleBubbleBolt.mdx", {
         "name": "WhaleBubbleBolt",
         "bounds_radius": 180.0,
@@ -752,9 +749,9 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 120, True), ("Stand", 150, 950, False), ("Death", 980, 1220, True)],
         "textures": VFX_TEXS,
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.86), (950, 0.86), (1220, 0.0)]},
-            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 1.00), (950, 1.00), (1220, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.94), (950, 0.94), (1220, 0.0)]},
+            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
@@ -763,34 +760,34 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
         "geosets": [
             # 0: Blend 深海蓝对比圆核，确保白昼草地高对比清晰可见！
-            {"geo": bam.make_ellipsoid((6.0, 0.0, 0.0), (32.0, 26.0, 26.0), (0.15, 0.15, 0.85, 0.85), stacks=10, slices=14), "material_id": 0, "bone_id": 0},
+            {"geo": bam.make_ellipsoid((6.0, 0.0, 0.0), (34.0, 28.0, 28.0), (0.15, 0.15, 0.85, 0.85), stacks=10, slices=14), "material_id": 0, "bone_id": 0},
             # 1: AddAlpha 饱满晶莹发光水泡球 + 外晕
             {"geo": bam.merge_meshes([
-                bam.make_ellipsoid((10.0, 0.0, 0.0), (36.0, 30.0, 30.0), (0.08, 0.08, 0.92, 0.92), stacks=10, slices=14),
-                bam.make_ellipsoid((-36.0, 10.0, 8.0), (16.0, 16.0, 16.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=10),
-                bam.make_ellipsoid((-62.0, -8.0, -6.0), (12.0, 12.0, 12.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=10),
+                bam.make_ellipsoid((10.0, 0.0, 0.0), (38.0, 32.0, 32.0), (0.08, 0.08, 0.92, 0.92), stacks=10, slices=14),
+                bam.make_ellipsoid((-36.0, 10.0, 8.0), (18.0, 18.0, 18.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=10),
+                bam.make_ellipsoid((-62.0, -8.0, -6.0), (14.0, 14.0, 14.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=10),
             ]), "material_id": 1, "bone_id": 0},
             # 2: AddAlpha 柔滑流线水滴尾迹（两端顺滑收圆至 1.0，零硬切三角！）
             {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(-102.0, -42.0, 1.5, 16.0, segs=12, twist_deg=35.0, u_reps=0.7),
-                bam.make_beam_tube_x(-42.0,  22.0, 16.0, 24.0, segs=12, twist_deg=30.0, u_reps=0.6),
-                bam.make_beam_tube_x( 22.0,  42.0, 24.0,  2.0, segs=12, twist_deg=10.0, u_reps=0.3),
+                bam.make_beam_tube_x(-108.0, -42.0, 1.5, 18.0, segs=12, twist_deg=35.0, u_reps=0.7),
+                bam.make_beam_tube_x(-42.0,  22.0, 18.0, 26.0, segs=12, twist_deg=30.0, u_reps=0.6),
+                bam.make_beam_tube_x( 22.0,  42.0, 26.0,  2.0, segs=12, twist_deg=10.0, u_reps=0.3),
             ]), "material_id": 2, "bone_id": 0},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.10, 0.32, 0.80), "alpha": [(0, 0.0), (100, 0.86), (950, 0.86), (1220, 0.0)]},
-            {"geoset_id": 1, "color": (0.38, 0.86, 1.00), "alpha": [(0, 0.0), (100, 0.78), (950, 0.78), (1220, 0.0)]},
-            {"geoset_id": 2, "color": (0.32, 0.86, 1.00), "alpha": [(0, 0.0), (100, 0.86), (950, 0.86), (1220, 0.0)]},
+            {"geoset_id": 0, "color": (0.08, 0.26, 0.74), "alpha": [(0, 0.0), (45, 0.92), (950, 0.92), (1220, 0.0)]},
+            {"geoset_id": 1, "color": (0.44, 0.90, 1.00), "alpha": [(0, 0.0), (45, 0.96), (950, 0.96), (1220, 0.0)]},
+            {"geoset_id": 2, "color": (0.38, 0.90, 1.00), "alpha": [(0, 0.0), (45, 0.94), (950, 0.94), (1220, 0.0)]},
         ],
         "ribbons": [
-            {"name": "HydroTail", "parent": 2, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.26, "rate": 28, "material_id": 2, "color": (0.38, 0.90, 1.0), "visibility": [(0, 1), (950, 1), (980, 0)]},
+            {"name": "HydroTail", "parent": 2, "pivot": (0, 0, 0), "height_above": 22, "height_below": 22, "alpha": 0.96, "life": 0.28, "rate": 28, "material_id": 2, "color": (0.42, 0.94, 1.0), "visibility": [(0, 1), (950, 1), (980, 0)]},
         ],
         "emitters": [
-            {"name": "BoltBubbles", "parent": 0, "pivot": (-14, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 75, "lat": 120, "grav": 0, "life": 0.42, "rate": [(0, 26), (950, 26), (980, 0)], "l": 20, "w": 20, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 200, 0), "scale": (18, 14, 5)},
+            {"name": "BoltBubbles", "parent": 0, "pivot": (-14, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 75, "lat": 120, "grav": 0, "life": 0.44, "rate": [(0, 28), (950, 28), (980, 0)], "l": 20, "w": 20, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 220, 0), "scale": (24, 18, 7)},
         ],
     }, 500.0))
 
-    # 2) WhaleHydroJet (Q 涌泉激流：沿 +X 620 码，两端圆滑水花封口 + 饱满深蓝对比底鞘 + 粗壮螺旋水带)
+    # 2) WhaleHydroJet (Q 涌泉激流：沿 +X 620 码，单轨高对比 + 50ms 瞬达峰值 + 加粗亮核与粒子补偿)
     specs.append(("dafeiyu/models/WhaleHydroJet.mdx", {
         "name": "WhaleHydroJet",
         "bounds_radius": 680.0,
@@ -799,50 +796,50 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "textures": VFX_TEXS,
         "tex_anims": [[(0, 0.0, 0.0, 0.0), (760, -3.6, 0.0, 0.0)]],
         "materials": [
-            {"tex_id": 1, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.78), (460, 0.68), (760, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 1.00), (460, 0.90), (760, 0.0)]},
-            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (80, 0.98), (460, 0.85), (760, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": 1.0},
+            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": 1.0},
+            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "JetAxis", "parent": 0, "pivot": (0, 0, 0), "scl": [(0, 0.25, 1.25, 1.25), (110, 1.0, 1.0, 1.0), (480, 1.04, 0.85, 0.85), (760, 1.08, 0.12, 0.12)]},
-            {"name": "JetHelixA", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_beam_helix_keys(0, 280, 26.0, 585.0, 36.0, turns=1.8, phase_deg=0.0)},
-            {"name": "JetHelixB", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_beam_helix_keys(0, 280, 26.0, 585.0, 36.0, turns=1.8, phase_deg=180.0)},
+            {"name": "JetAxis", "parent": 0, "pivot": (0, 0, 0), "scl": [(0, 0.35, 1.25, 1.25), (65, 1.0, 1.04, 1.04), (480, 1.04, 0.92, 0.92), (760, 1.08, 0.14, 0.14)]},
+            {"name": "JetHelixA", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_beam_helix_keys(0, 280, 26.0, 585.0, 40.0, turns=1.8, phase_deg=0.0)},
+            {"name": "JetHelixB", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_beam_helix_keys(0, 280, 26.0, 585.0, 40.0, turns=1.8, phase_deg=180.0)},
         ],
         "geosets": [
             # 0: Blend 饱满流线深海对比底鞘（两端自然收尖至 r=2，彻底消除菱形硬角！）
             {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(0.0,   75.0,  2.0, 44.0, segs=14, twist_deg=30.0, u_reps=0.4),
-                bam.make_beam_tube_x(75.0, 515.0, 44.0, 52.0, segs=14, twist_deg=80.0, u_reps=1.6),
-                bam.make_beam_tube_x(515.0,620.0, 52.0,  2.0, segs=14, twist_deg=20.0, u_reps=0.4),
+                bam.make_beam_tube_x(0.0,   75.0,  2.0, 48.0, segs=14, twist_deg=30.0, u_reps=0.4),
+                bam.make_beam_tube_x(75.0, 515.0, 48.0, 58.0, segs=14, twist_deg=80.0, u_reps=1.6),
+                bam.make_beam_tube_x(515.0,620.0, 58.0,  2.0, segs=14, twist_deg=20.0, u_reps=0.4),
             ]), "material_id": 0, "bone_id": 1},
-            # 1: AddAlpha 炽亮高压激流柱核心
+            # 1: AddAlpha 炽亮高压激流柱核心（加粗管径增强1950码远景可见度）
             {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(4.0,   78.0,  2.0, 28.0, segs=14, twist_deg=45.0, u_reps=0.5),
-                bam.make_beam_tube_x(78.0, 510.0, 28.0, 36.0, segs=14, twist_deg=95.0, u_reps=1.6),
-                bam.make_beam_tube_x(510.0,618.0, 36.0,  1.5, segs=14, twist_deg=20.0, u_reps=0.5),
+                bam.make_beam_tube_x(4.0,   78.0,  2.0, 34.0, segs=14, twist_deg=45.0, u_reps=0.5),
+                bam.make_beam_tube_x(78.0, 510.0, 34.0, 44.0, segs=14, twist_deg=95.0, u_reps=1.6),
+                bam.make_beam_tube_x(510.0,618.0, 44.0,  1.5, segs=14, twist_deg=20.0, u_reps=0.5),
             ]), "material_id": 1, "bone_id": 1},
             # 2: AddAlpha 炮口与矛尖柔和发光气泡团封口（平滑视觉起止！）
             {"geo": bam.merge_meshes([
-                bam.make_ellipsoid((26.0, 0.0, 0.0), (34.0, 42.0, 42.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=12),
-                bam.make_ellipsoid((585.0, 0.0, 0.0), (42.0, 34.0, 34.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=12),
+                bam.make_ellipsoid((26.0, 0.0, 0.0), (36.0, 44.0, 44.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=12),
+                bam.make_ellipsoid((585.0, 0.0, 0.0), (44.0, 36.0, 36.0), (0.08, 0.08, 0.92, 0.92), stacks=8, slices=12),
             ]), "material_id": 2, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.06, 0.22, 0.68), "alpha": [(0, 0.0), (80, 0.80), (480, 0.70), (760, 0.0)]},
-            {"geoset_id": 1, "color": (0.32, 0.88, 1.00), "alpha": [(0, 0.0), (80, 0.94), (480, 0.86), (760, 0.0)]},
-            {"geoset_id": 2, "color": (0.50, 0.94, 1.00), "alpha": [(0, 0.0), (80, 0.90), (480, 0.78), (760, 0.0)]},
+            {"geoset_id": 0, "color": (0.05, 0.18, 0.58), "alpha": [(0, 0.0), (50, 0.90), (480, 0.80), (760, 0.0)]},
+            {"geoset_id": 1, "color": (0.42, 0.92, 1.00), "alpha": [(0, 0.0), (50, 1.00), (480, 0.94), (760, 0.0)]},
+            {"geoset_id": 2, "color": (0.58, 0.96, 1.00), "alpha": [(0, 0.0), (50, 0.98), (480, 0.88), (760, 0.0)]},
         ],
         "ribbons": [
-            {"name": "JetRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 22, "height_below": 22, "alpha": 0.94, "life": 0.24, "rate": 32, "material_id": 1, "color": (0.48, 0.94, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
-            {"name": "JetRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 20, "height_below": 20, "alpha": 0.90, "life": 0.24, "rate": 32, "material_id": 1, "color": (0.85, 0.98, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
+            {"name": "JetRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 26, "height_below": 26, "alpha": 0.96, "life": 0.26, "rate": 34, "material_id": 1, "color": (0.52, 0.95, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
+            {"name": "JetRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 24, "height_below": 24, "alpha": 0.94, "life": 0.26, "rate": 34, "material_id": 1, "color": (0.88, 0.99, 1.0), "visibility": [(0, 1), (260, 1), (290, 0)]},
         ],
         "emitters": [
-            {"name": "JetSpray", "parent": 2, "pivot": (0, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 180, "lat": 75, "grav": 60, "life": 0.44, "rate": [(0, 44), (240, 24), (300, 0)], "l": 24, "w": 24, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 210, 0), "scale": (22, 16, 6)},
+            {"name": "JetSpray", "parent": 2, "pivot": (0, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 180, "lat": 75, "grav": 60, "life": 0.46, "rate": [(0, 44), (240, 24), (300, 0)], "l": 24, "w": 24, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.96, 1.0), "c3": (0.20, 0.62, 1.0), "alpha": (255, 225, 0), "scale": (30, 22, 9)},
         ],
     }, 240.0))
 
-    # 3) WhaleVortexRing (W 思维漩涡：白昼高对比暗海漩涡底 + 无裁边发光同心波纹与深海符文环)
+    # 3) WhaleVortexRing (W 思维漩涡：白昼高对比暗海漩涡底 + 无裁边发光同心波纹与深海符文环，单轨高对比)
     specs.append(("dafeiyu/models/WhaleVortexRing.mdx", {
         "name": "WhaleVortexRing",
         "bounds_radius": 400.0,
@@ -850,14 +847,14 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 180, True), ("Stand", 200, 1000, False), ("Death", 1040, 1340, True)],
         "textures": VFX_TEXS,
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.92), (1000, 0.92), (1340, 0.0)]},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.98), (1000, 0.98), (1340, 0.0)]},
-            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.98), (1000, 0.98), (1340, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.94},
+            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.96},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "VortexSpin", "parent": 0, "pivot": (0, 0, 12), "rot": [(200, 0, 0, 0), (600, 0, 0, -180), (1000, 0, 0, -360)], "scl": [(0, 0.25), (180, 1.0), (200, 1.0), (600, 1.06), (1000, 1.0), (1340, 1.22)]},
+            {"name": "VortexSpin", "parent": 0, "pivot": (0, 0, 12), "rot": [(200, 0, 0, 0), (600, 0, 0, -180), (1000, 0, 0, -360)], "scl": [(0, 0.35), (80, 1.0), (200, 1.02), (600, 1.08), (1000, 1.02), (1340, 1.24)]},
             {"name": "OrbA", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_orbit_keys(200, 1000, 165.0, 18.0, 56.0, turns=1.0, phase_deg=0.0)},
             {"name": "OrbB", "parent": 0, "pivot": (0, 0, 0), "trn": bam.make_orbit_keys(200, 1000, 165.0, 18.0, 56.0, turns=1.0, phase_deg=180.0)},
         ],
@@ -867,20 +864,20 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
             {"geo": make_strip_ring_xy(98.0, 182.0, 16.0, 44.0, segs=36, u_reps=2.0), "material_id": 1, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (140, 0.92), (1000, 0.92), (1340, 0.0)]},
-            {"geoset_id": 1, "color": (0.52, 0.95, 1.00), "alpha": [(0, 0.0), (140, 0.98), (1000, 0.98), (1340, 0.0)]},
-            {"geoset_id": 2, "color": (0.68, 0.97, 1.00), "alpha": [(0, 0.0), (140, 0.98), (1000, 0.98), (1340, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (60, 0.96), (1000, 0.94), (1340, 0.0)]},
+            {"geoset_id": 1, "color": (0.56, 0.96, 1.00), "alpha": [(0, 0.0), (60, 1.00), (1000, 1.00), (1340, 0.0)]},
+            {"geoset_id": 2, "color": (0.74, 0.98, 1.00), "alpha": [(0, 0.0), (60, 1.00), (1000, 1.00), (1340, 0.0)]},
         ],
         "ribbons": [
-            {"name": "VortexRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.28, "rate": 32, "material_id": 3, "color": (0.42, 0.92, 1.0), "visibility": [(0, 0), (220, 1), (920, 1), (940, 0)]},
-            {"name": "VortexRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.28, "rate": 32, "material_id": 3, "color": (0.80, 0.98, 1.0), "visibility": [(0, 0), (220, 1), (920, 1), (940, 0)]},
+            {"name": "VortexRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 21, "height_below": 21, "alpha": 0.96, "life": 0.30, "rate": 32, "material_id": 3, "color": (0.48, 0.94, 1.0), "visibility": [(0, 0), (160, 1), (920, 1), (940, 0)]},
+            {"name": "VortexRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 21, "height_below": 21, "alpha": 0.96, "life": 0.30, "rate": 32, "material_id": 3, "color": (0.86, 0.99, 1.0), "visibility": [(0, 0), (160, 1), (920, 1), (940, 0)]},
         ],
         "emitters": [
-            {"name": "VortexBubbles", "parent": 0, "pivot": (0, 0, 22), "tex_id": 3, "head_or_tail": "Head", "speed": 200, "lat": 65, "grav": -65, "life": 0.62, "rate": [(0, 42), (1000, 38), (1060, 0)], "l": 140, "w": 140, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.18, 0.56, 1.0), "alpha": (250, 200, 0), "scale": (20, 15, 6)},
+            {"name": "VortexBubbles", "parent": 0, "pivot": (0, 0, 22), "tex_id": 3, "head_or_tail": "Head", "speed": 200, "lat": 65, "grav": -65, "life": 0.62, "rate": [(0, 44), (1000, 40), (1060, 0)], "l": 140, "w": 140, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.96, 1.0), "c3": (0.18, 0.56, 1.0), "alpha": (255, 220, 0), "scale": (26, 20, 8)},
         ],
     }, 520.0))
 
-    # 4) WhaleGeyserPlume (W 引爆 / R 砸地：暗蓝底衬 + 冲天沸腾水柱 + 柔和圆润飞溅水泡，彻底消除细针碎刺！)
+    # 4) WhaleGeyserPlume (W 引爆 / R 砸地：暗蓝底衬 + 冲天沸腾水柱 + 柔和圆润飞溅水泡，单轨瞬达峰值)
     specs.append(("dafeiyu/models/WhaleGeyserPlume.mdx", {
         "name": "WhaleGeyserPlume",
         "bounds_radius": 420.0,
@@ -888,40 +885,40 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 120, True), ("Stand", 150, 900, False), ("Death", 930, 1200, True)],
         "textures": VFX_TEXS,
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.94), (900, 0.80), (1200, 0.0)]},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (90, 1.00), (880, 0.94), (1200, 0.0)]},
-            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (90, 0.98), (900, 0.35), (1200, 0.0)]},
+            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
             {"name": "GeyserCol", "parent": 0, "pivot": (0, 0, 10),
              "rot": [(150, 0, 0, 0), (525, 0, 0, 120), (900, 0, 0, 240)],
-             "scl": [(0, 0.35, 0.35, 0.15), (140, 1.15, 1.15, 1.25), (520, 1.08, 1.08, 1.08), (900, 0.95, 0.95, 0.80), (1200, 0.25, 0.25, 0.12)]},
-            {"name": "RippleA", "parent": 0, "pivot": (0, 0, 12), "scl": [(0, 0.30), (150, 0.58), (900, 1.85), (1200, 2.05)]},
-            {"name": "RippleB", "parent": 0, "pivot": (0, 0, 13), "scl": [(0, 0.20), (420, 0.45), (1050, 1.80), (1200, 2.00)]},
+             "scl": [(0, 0.45, 0.45, 0.25), (90, 1.18, 1.18, 1.28), (520, 1.10, 1.10, 1.12), (900, 0.98, 0.98, 0.85), (1200, 0.25, 0.25, 0.12)]},
+            {"name": "RippleA", "parent": 0, "pivot": (0, 0, 12), "scl": [(0, 0.35), (120, 0.65), (900, 1.92), (1200, 2.10)]},
+            {"name": "RippleB", "parent": 0, "pivot": (0, 0, 13), "scl": [(0, 0.25), (380, 0.52), (1050, 1.88), (1200, 2.05)]},
         ],
         "geosets": [
-            {"geo": bam.make_quad_panel((-210, -210, 6), (210, -210, 6), (210, 210, 6), (-210, 210, 6)), "material_id": 0, "bone_id": 0},
+            {"geo": bam.make_quad_panel((-215, -215, 6), (215, -215, 6), (215, 215, 6), (-215, 215, 6)), "material_id": 0, "bone_id": 0},
             {"geo": bam.merge_meshes([
-                bam.make_crossed_planes(235.0, 265.0, 130.0, planes=4),
-                bam.make_crossed_planes(185.0, 175.0, 76.0, planes=3),
+                bam.make_crossed_planes(255.0, 295.0, 142.0, planes=4),
+                bam.make_crossed_planes(205.0, 195.0, 84.0, planes=3),
             ]), "material_id": 1, "bone_id": 1},
-            {"geo": bam.make_quad_panel((-185, -185, 12), (185, -185, 12), (185, 185, 12), (-185, 185, 12)), "material_id": 2, "bone_id": 2},
-            {"geo": bam.make_quad_panel((-185, -185, 14), (185, -185, 14), (185, 185, 14), (-185, 185, 14)), "material_id": 2, "bone_id": 3},
+            {"geo": bam.make_quad_panel((-192, -192, 12), (192, -192, 12), (192, 192, 12), (-192, 192, 12)), "material_id": 2, "bone_id": 2},
+            {"geo": bam.make_quad_panel((-192, -192, 14), (192, -192, 14), (192, 192, 14), (-192, 192, 14)), "material_id": 2, "bone_id": 3},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (100, 0.94), (900, 0.80), (1200, 0.0)]},
-            {"geoset_id": 1, "color": (0.76, 0.97, 1.00), "alpha": [(0, 0.0), (90, 1.00), (880, 0.94), (1200, 0.0)]},
-            {"geoset_id": 2, "color": (0.50, 0.95, 1.00), "alpha": [(0, 0.0), (120, 0.98), (850, 0.25), (1200, 0.0)]},
-            {"geoset_id": 3, "color": (0.82, 0.98, 1.00), "alpha": [(0, 0.0), (420, 0.96), (1050, 0.22), (1200, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (55, 0.96), (900, 0.84), (1200, 0.0)]},
+            {"geoset_id": 1, "color": (0.80, 0.98, 1.00), "alpha": [(0, 0.0), (55, 1.00), (880, 0.96), (1200, 0.0)]},
+            {"geoset_id": 2, "color": (0.54, 0.96, 1.00), "alpha": [(0, 0.0), (65, 1.00), (850, 0.36), (1200, 0.0)]},
+            {"geoset_id": 3, "color": (0.84, 0.99, 1.00), "alpha": [(0, 0.0), (380, 0.98), (1050, 0.32), (1200, 0.0)]},
         ],
         "emitters": [
-            {"name": "GeyserWaveQuad", "parent": 0, "pivot": (0, 0, 15), "tex_id": 5, "xy_quad": True, "speed": 10, "lat": 20, "grav": 0, "life": 0.55, "rate": [(0, 0), (80, 6), (820, 6), (880, 0)], "l": 16, "w": 16, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.94, 1.0), "c3": (0.16, 0.56, 1.0), "alpha": (250, 185, 0), "scale": (105, 250, 345)},
-            {"name": "GeyserDroplets", "parent": 0, "pivot": (0, 0, 36), "tex_id": 3, "head_or_tail": "Head", "speed": 360, "lat": 62, "grav": 340, "life": 0.58, "rate": [(0, 0), (80, 48), (820, 36), (880, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.95, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 220, 0), "scale": (24, 18, 8)},
+            {"name": "GeyserWaveQuad", "parent": 0, "pivot": (0, 0, 15), "tex_id": 5, "xy_quad": True, "speed": 10, "lat": 20, "grav": 0, "life": 0.56, "rate": [(0, 0), (55, 7), (820, 7), (880, 0)], "l": 16, "w": 16, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.96, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 210, 0), "scale": (120, 270, 370)},
+            {"name": "GeyserDroplets", "parent": 0, "pivot": (0, 0, 36), "tex_id": 3, "head_or_tail": "Head", "speed": 370, "lat": 62, "grav": 340, "life": 0.58, "rate": [(0, 0), (55, 50), (820, 38), (880, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.96, 1.0), "c3": (0.20, 0.62, 1.0), "alpha": (255, 230, 0), "scale": (30, 22, 9)},
         ],
     }, 360.0))
 
-    # 5) WhaleTideSplash (E 潜跃 / Q 溅射：高对比暗海浪底 + 饱满沸腾水冠 + 清亮双层潮汐浪环，白昼清晰夺目！)
+    # 5) WhaleTideSplash (E 潜跃 / Q 溅射 / 思维链回响：高对比暗海浪底 + 饱满水冠 + 亮浪环，45ms 瞬达峰值)
     specs.append(("dafeiyu/models/WhaleTideSplash.mdx", {
         "name": "WhaleTideSplash",
         "bounds_radius": 320.0,
@@ -929,45 +926,45 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 100, True), ("Stand", 120, 480, False), ("Death", 500, 740, True)],
         "textures": VFX_TEXS,
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (80, 0.94), (480, 0.78), (740, 0.0)]},
-            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (70, 1.00), (460, 0.65), (740, 0.0)]},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (70, 1.00), (440, 0.72), (740, 0.0)]},
-            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (70, 0.92), (440, 0.58), (740, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (70, 0.88), (440, 0.56), (740, 0.0)]},
+            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "SplashRing", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.35), (140, 1.08), (500, 1.55), (740, 1.78)]},
-            {"name": "SplashCrown", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.40, 0.40, 0.25), (140, 1.18, 1.18, 1.22), (480, 1.32, 1.32, 0.78), (740, 1.42, 1.42, 0.16)]},
+            {"name": "SplashRing", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.42), (90, 1.12), (500, 1.62), (740, 1.84)]},
+            {"name": "SplashCrown", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.45, 0.45, 0.30), (90, 1.22, 1.22, 1.28), (480, 1.36, 1.36, 0.84), (740, 1.46, 1.46, 0.18)]},
         ],
         "geosets": [
-            {"geo": bam.make_quad_panel((-195, -195, 5), (195, -195, 5), (195, 195, 5), (-195, 195, 5)), "material_id": 0, "bone_id": 0},
-            {"geo": bam.make_quad_panel((-185, -185, 12), (185, -185, 12), (185, 185, 12), (-185, 185, 12)), "material_id": 1, "bone_id": 1},
+            {"geo": bam.make_quad_panel((-200, -200, 5), (200, -200, 5), (200, 200, 5), (-200, 200, 5)), "material_id": 0, "bone_id": 0},
+            {"geo": bam.make_quad_panel((-192, -192, 12), (192, -192, 12), (192, 192, 12), (-192, 192, 12)), "material_id": 1, "bone_id": 1},
             # 饱满多层水花冠（纯竖向贴图）
-            {"geo": bam.make_crossed_planes(190.0, 165.0, 76.0, planes=4), "material_id": 2, "bone_id": 2},
+            {"geo": bam.make_crossed_planes(205.0, 182.0, 84.0, planes=4), "material_id": 2, "bone_id": 2},
             # 6 颗环绕跃起晶莹大水珠
             {"geo": bam.merge_meshes([
-                bam.make_ellipsoid((math.cos(a) * 115.0, math.sin(a) * 115.0, 58.0 + (idx % 2) * 24.0), (16.0, 16.0, 18.0), (0.08, 0.08, 0.92, 0.92), stacks=6, slices=8)
+                bam.make_ellipsoid((math.cos(a) * 118.0, math.sin(a) * 118.0, 62.0 + (idx % 2) * 26.0), (18.0, 18.0, 20.0), (0.08, 0.08, 0.92, 0.92), stacks=6, slices=8)
                 for idx, a in enumerate([k * math.tau / 6.0 for k in range(6)])
             ]), "material_id": 3, "bone_id": 2},
             # 外翻浪裙改用无缝带状 UV（v=0 顶边与 v=1 底边均严格羽化归零，零硬切顶边！）
-            {"geo": make_strip_ring_xy(60.0, 148.0, 12.0, 74.0, segs=32, u_reps=3.0), "material_id": 4, "bone_id": 2},
+            {"geo": make_strip_ring_xy(60.0, 155.0, 12.0, 80.0, segs=32, u_reps=3.0), "material_id": 4, "bone_id": 2},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (80, 0.94), (480, 0.78), (740, 0.0)]},
-            {"geoset_id": 1, "color": (0.48, 0.94, 1.00), "alpha": [(0, 0.0), (70, 0.96), (480, 0.60), (740, 0.0)]},
-            {"geoset_id": 2, "color": (0.72, 0.96, 1.00), "alpha": [(0, 0.0), (70, 0.96), (440, 0.66), (740, 0.0)]},
-            {"geoset_id": 3, "color": (0.64, 0.94, 1.00), "alpha": [(0, 0.0), (70, 0.90), (440, 0.56), (740, 0.0)]},
-            {"geoset_id": 4, "color": (0.44, 0.90, 1.00), "alpha": [(0, 0.0), (70, 0.84), (440, 0.52), (740, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (45, 0.96), (480, 0.84), (740, 0.0)]},
+            {"geoset_id": 1, "color": (0.54, 0.96, 1.00), "alpha": [(0, 0.0), (45, 1.00), (480, 0.72), (740, 0.0)]},
+            {"geoset_id": 2, "color": (0.78, 0.98, 1.00), "alpha": [(0, 0.0), (45, 1.00), (440, 0.78), (740, 0.0)]},
+            {"geoset_id": 3, "color": (0.68, 0.96, 1.00), "alpha": [(0, 0.0), (45, 0.95), (440, 0.68), (740, 0.0)]},
+            {"geoset_id": 4, "color": (0.48, 0.94, 1.00), "alpha": [(0, 0.0), (45, 0.92), (440, 0.66), (740, 0.0)]},
         ],
         "emitters": [
-            {"name": "SplashDrops", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3, "head_or_tail": "Head", "speed": 260, "lat": 72, "grav": 260, "life": 0.48, "squirt": True, "rate": [(0, 28), (70, 0)], "l": 65, "w": 65, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.96, 1.0), "c3": (0.18, 0.58, 1.0), "alpha": (255, 210, 0), "scale": (22, 16, 6)},
+            {"name": "SplashDrops", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3, "head_or_tail": "Head", "speed": 270, "lat": 72, "grav": 260, "life": 0.48, "squirt": True, "rate": [(0, 30), (70, 0)], "l": 65, "w": 65, "c1": (1.0, 1.0, 1.0), "c2": (0.56, 0.97, 1.0), "c3": (0.20, 0.62, 1.0), "alpha": (255, 225, 0), "scale": (28, 20, 8)},
         ],
     }, 220.0))
 
-    # 6) WhaleSpiritUlt (R 巨鲸吞海：12段弧形跃浪 3D 发光蓝鲸 + 流线弧形胸鳍/尾鳍 + 暗海对比漩涡，零直角板/零杂刺！)
-    whale_core_mesh = make_spirit_whale_mesh(scale=1.08)
-    whale_glow_mesh = make_spirit_whale_mesh(scale=1.16)
+    # 6) WhaleSpiritUlt (R 巨鲸吞海：12段弧形跃浪 3D 发光蓝鲸 + 流线弧形胸鳍/尾鳍 + 暗海对比漩涡，单轨发光外衣 0.62!)
+    whale_core_mesh = make_spirit_whale_mesh(scale=1.12)
+    whale_glow_mesh = make_spirit_whale_mesh(scale=1.22)
     specs.append(("dafeiyu/models/WhaleSpiritUlt.mdx", {
         "name": "WhaleSpiritUlt",
         "bounds_radius": 520.0,
@@ -975,38 +972,38 @@ def build_dafeiyu_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 180, True), ("Stand", 200, 1650, False), ("Death", 1680, 2050, True)],
         "textures": VFX_TEXS,
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": [(0, 0.0), (150, 0.94), (1650, 0.90), (2050, 0.0)]},
-            {"tex_id": 6, "filter_mode": "Blend",    "unshaded": False, "two_sided": False, "no_depth_set": False, "alpha": [(0, 0.0), (160, 0.94), (1650, 0.94), (2050, 0.0)]},
-            {"tex_id": 6, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": False, "no_depth_set": True,  "alpha": [(0, 0.0), (160, 0.32), (1650, 0.32), (2050, 0.0)]},
-            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": [(0, 0.0), (160, 0.95), (1650, 0.88), (2050, 0.0)]},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": [(0, 0.0), (160, 0.88), (1650, 0.82), (2050, 0.0)]},
+            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": 1.0},
+            {"tex_id": 6, "filter_mode": "Blend",    "unshaded": False, "two_sided": False, "no_depth_set": False, "alpha": 1.0},
+            {"tex_id": 6, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": False, "no_depth_set": True,  "alpha": 1.0},
+            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": 1.0},
+            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": 1.0},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
             {"name": "SpiritWhale", "parent": 0, "pivot": (0, 0, 0),
              "trn": [(0, -135, 0, -55), (200, -90, 0, 90), (650, -5, 0, 178), (1050, 58, 0, 152), (1450, 98, 0, 42), (1680, 118, 0, -40), (2050, 130, 0, -90)],
              "rot": [(0, 0, -38, 0), (200, 0, -28, 0), (650, 0, -4, 0), (1050, 0, 22, 0), (1450, 0, 40, 0), (2050, 0, 48, 0)],
-             "scl": [(0, 0.45), (200, 1.02), (900, 1.15), (1500, 1.08), (2050, 0.25)]},
+             "scl": [(0, 0.55), (160, 1.06), (900, 1.18), (1500, 1.12), (2050, 0.25)]},
             {"name": "UltVortex", "parent": 0, "pivot": (0, 0, 10),
              "rot": [(0, 0, 0, 0), (1000, 0, 0, -180), (2050, 0, 0, -360)],
-             "scl": [(0, 0.35), (180, 1.12), (1650, 1.22), (2050, 1.40)]},
+             "scl": [(0, 0.45), (100, 1.14), (1650, 1.24), (2050, 1.42)]},
         ],
         "geosets": [
             {"geo": bam.make_quad_panel((-285, -285, 6), (285, -285, 6), (285, 285, 6), (-285, 285, 6)), "material_id": 0, "bone_id": 2},
             {"geo": whale_core_mesh, "material_id": 1, "bone_id": 1},
             {"geo": whale_glow_mesh, "material_id": 2, "bone_id": 1},
-            {"geo": bam.make_quad_panel((-270, -270, 14), (270, -270, 14), (270, 270, 14), (-270, 270, 14)), "material_id": 3, "bone_id": 2},
-            {"geo": make_strip_ring_xy(130.0, 235.0, 16.0, 42.0, segs=36, u_reps=2.0), "material_id": 4, "bone_id": 2},
+            {"geo": bam.make_quad_panel((-275, -275, 14), (275, -275, 14), (275, 275, 14), (-275, 275, 14)), "material_id": 3, "bone_id": 2},
+            {"geo": make_strip_ring_xy(130.0, 240.0, 16.0, 46.0, segs=36, u_reps=2.0), "material_id": 4, "bone_id": 2},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (150, 0.94), (1650, 0.90), (2050, 0.0)]},
-            {"geoset_id": 1, "color": (0.86, 0.94, 1.00), "alpha": [(0, 0.0), (160, 0.94), (1650, 0.94), (2050, 0.0)]},
-            {"geoset_id": 2, "color": (0.18, 0.66, 1.00), "alpha": [(0, 0.0), (160, 0.32), (1650, 0.32), (2050, 0.0)]},
-            {"geoset_id": 3, "color": (0.45, 0.92, 1.00), "alpha": [(0, 0.0), (160, 0.95), (1650, 0.88), (2050, 0.0)]},
-            {"geoset_id": 4, "color": (0.50, 0.94, 1.00), "alpha": [(0, 0.0), (160, 0.88), (1650, 0.82), (2050, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (65, 0.96), (1650, 0.94), (2050, 0.0)]},
+            {"geoset_id": 1, "color": (0.86, 0.94, 1.00), "alpha": [(0, 0.0), (65, 0.98), (1650, 0.98), (2050, 0.0)]},
+            {"geoset_id": 2, "color": (0.28, 0.80, 1.00), "alpha": [(0, 0.0), (65, 0.62), (1650, 0.62), (2050, 0.0)]},
+            {"geoset_id": 3, "color": (0.52, 0.95, 1.00), "alpha": [(0, 0.0), (65, 1.00), (1650, 0.94), (2050, 0.0)]},
+            {"geoset_id": 4, "color": (0.58, 0.96, 1.00), "alpha": [(0, 0.0), (65, 0.96), (1650, 0.90), (2050, 0.0)]},
         ],
         "emitters": [
-            {"name": "WhaleSpray", "parent": 1, "pivot": (-110, 0, -20), "tex_id": 3, "head_or_tail": "Head", "speed": 210, "lat": 78, "grav": 180, "life": 0.56, "rate": [(0, 0), (160, 52), (1620, 52), (1680, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (0.50, 0.95, 1.0), "c3": (0.18, 0.56, 1.0), "alpha": (255, 215, 0), "scale": (28, 20, 8)},
+            {"name": "WhaleSpray", "parent": 1, "pivot": (-110, 0, -20), "tex_id": 3, "head_or_tail": "Head", "speed": 220, "lat": 78, "grav": 180, "life": 0.56, "rate": [(0, 0), (120, 56), (1620, 56), (1680, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (0.54, 0.97, 1.0), "c3": (0.20, 0.62, 1.0), "alpha": (255, 230, 0), "scale": (34, 24, 10)},
         ],
     }, 760.0))
 
@@ -1245,22 +1242,42 @@ def merge_parts(parts: List[dict], mat_key: str, *, z_min_filter: float | None =
 
 
 def validate_all_mdx(mdx_paths: List[Path]) -> None:
-    node_check = (
-        "const fs=require('fs'),{parseMDX}=require('./tools/vfx_toolkit/node_modules/war3-model');"
-        "for (const p of process.argv.slice(1)) {"
-        "  const b=fs.readFileSync(p);"
-        "  const m=parseMDX(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));"
-        "  if (m.Version!==800) throw new Error('Bad ver '+p);"
-        "  for (const mat of m.Materials||[]) {"
-        "    for (const l of mat.Layers||[]) {"
-        "      if (l.FilterMode===3) throw new Error('Forbidden Additive(3) in '+p);"
-        "    }"
-        "  }"
-        "  const tris=m.Geosets.reduce((s,g)=>s+g.Faces.length/3,0);"
-        "  console.log('[OK] war3-model:', p.split(/[\\\\/]/).pop(), 'ver=800', 'tris='+tris, 'geos='+m.Geosets.length, 'bones='+m.Bones.length);"
-        "}"
-    )
-    subprocess.run(["node", "-e", node_check, *[str(p) for p in mdx_paths]], cwd=ROOT, check=True)
+    war3_model_dir = ROOT / "tools" / "vfx_toolkit" / "node_modules" / "war3-model"
+    if war3_model_dir.is_dir():
+        node_check = (
+            "const fs=require('fs'),{parseMDX}=require('./tools/vfx_toolkit/node_modules/war3-model');"
+            "for (const p of process.argv.slice(1)) {"
+            "  const b=fs.readFileSync(p);"
+            "  const m=parseMDX(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));"
+            "  if (m.Version!==800) throw new Error('Bad ver '+p);"
+            "  for (const mat of m.Materials||[]) {"
+            "    for (const l of mat.Layers||[]) {"
+            "      if (l.FilterMode===3) throw new Error('Forbidden Additive(3) in '+p);"
+            "    }"
+            "  }"
+            "  const tris=m.Geosets.reduce((s,g)=>s+g.Faces.length/3,0);"
+            "  console.log('[OK] war3-model:', p.split(/[\\\\/]/).pop(), 'ver=800', 'tris='+tris, 'geos='+m.Geosets.length, 'bones='+m.Bones.length);"
+            "}"
+        )
+        subprocess.run(["node", "-e", node_check, *[str(p) for p in mdx_paths]], cwd=ROOT, check=True)
+        return
+    studio_dir = str(ROOT / "tools" / "vfx_studio")
+    if studio_dir not in sys.path:
+        sys.path.insert(0, studio_dir)
+    from blp_cache import BlpCache  # noqa: E402
+    from mdx_parser import parse_mdx_file  # noqa: E402
+    from vfx_audit import audit_parsed_model  # noqa: E402
+
+    cache = BlpCache(RES_DIR)
+    for p in mdx_paths:
+        parsed = parse_mdx_file(p, RES_DIR)
+        assert parsed["version"] == 800, f"Bad ver {p}"
+        rep = audit_parsed_model(parsed, cache, strict_vfx=True, resource_root=RES_DIR)
+        assert rep["errors"] == 0, f"Audit error in {p.name}: {rep['issues']}"
+        print(
+            f"[OK] vfx_studio audit: {p.name} ver=800 tris={parsed['stats']['triangles']} "
+            f"geos={parsed['stats']['geosets']} bones={parsed['stats']['bones']}"
+        )
 
 
 def main() -> int:

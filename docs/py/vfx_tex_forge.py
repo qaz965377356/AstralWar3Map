@@ -253,17 +253,22 @@ def make_scorch_decal(size: int = 256) -> Image.Image:
     return rgba_from_arrays(c, c * 0.92, c * 0.90, alpha)
 
 
-def make_ribbon_trail(size: int = 256, tint: Tuple[float, float, float] = (1.0, 1.0, 1.0)) -> Image.Image:
+def make_ribbon_trail(
+    size: int = 256,
+    tint: Tuple[float, float, float] = (1.0, 1.0, 1.0),
+    *,
+    seamless_u: bool = False,
+) -> Image.Image:
     """丝滑世界空间 RIBB 条带贴图：U=生命周期(0尾->1头), V=横向宽度(中心炽白双边柔和渐隐)。"""
-    u = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    u = np.linspace(0.0, 1.0, size, endpoint=not seamless_u, dtype=np.float32)
     v = np.linspace(0.0, 1.0, size, dtype=np.float32)
     U, V = np.meshgrid(u, v)
     fbm = tileable_fbm(size, seed=909, octaves=3, base_sigma=11.0)
-    # 横向柔和流光脊线 + 纵向首尾自然衰减
+    # 横向柔和流光脊线 + 纵向首尾自然衰减（TXAN 滚动贴图须传 seamless_u=True 移除 U 轴渐隐）
     dv = np.abs(V - 0.5) * 2.0
     spine = np.exp(-((dv / 0.22) ** 2.0))
     body = np.exp(-((dv / 0.58) ** 2.0)) * (0.62 + 0.38 * fbm)
-    u_fade = smoothstep(0.0, 0.22, U) * (1.0 - smoothstep(0.86, 1.0, U))
+    u_fade = 1.0 if seamless_u else (smoothstep(0.0, 0.22, U) * (1.0 - smoothstep(0.86, 1.0, U)))
     v_fade = 1.0 - smoothstep(0.74, 0.98, dv)
     alpha = np.clip((spine * 0.95 + body * 0.72) * u_fade * v_fade, 0.0, 1.0)
     hot = np.clip(spine * 0.65 + 0.35, 0.0, 1.0)
@@ -486,7 +491,7 @@ def main() -> int:
     built.append(save_blp(make_cloud_4x4(256, dark_smoke=False, seed_base=1500), "swordimmortal/textures/SwordImmortalCloud4x4.blp", additive=True))
     built.append(save_blp(make_si_halo(256), "swordimmortal/textures/SwordImmortalHalo.blp", additive=True))
     built.append(save_blp(make_common_shock_ring(256), "swordimmortal/textures/SwordImmortalShockRing.blp", additive=True))
-    built.append(save_blp(make_ribbon_trail(256, (0.78, 0.98, 0.95)), "swordimmortal/textures/SwordImmortalTrail.blp", additive=True))
+    built.append(save_blp(make_ribbon_trail(256, (0.78, 0.98, 0.95), seamless_u=True), "swordimmortal/textures/SwordImmortalTrail.blp", additive=False))
     built.append(save_blp(make_spark(128, (0.90, 0.98, 1.0)), "swordimmortal/textures/SwordImmortalSpark.blp", additive=True))
 
     print(f"[OK] vfx_tex_forge: built & roundtrip-verified {len(built)} high-definition BLP1 textures.")
