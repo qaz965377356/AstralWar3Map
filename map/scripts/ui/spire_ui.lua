@@ -718,9 +718,6 @@ local function buildSynergyDock()
     _frames.synergyDock = { box = box, rows = rows, btnToggle = btnToggle, state = state, cfg = sd }
 end
 
-<<<<<<< HEAD
----构建塔底大厅面板（带头像图标的 8 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋/档案）
-=======
 ---构建左上角英雄聚焦 + 快捷系统图标条（全自定义模式替代原生左上角英雄头像列）
 local function buildTopLeftBar()
     if UiLayoutCfg.fullCustomHud ~= true or not UiLayoutCfg.hud.topLeftBar then
@@ -1070,8 +1067,7 @@ local function buildCustomConsole()
     }
 end
 
----构建塔底大厅面板（带头像图标的 7 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋/档案）
->>>>>>> origin/main
+---构建塔底大厅面板（带头像图标的 8 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋/档案）
 local function buildLobby()
     local panel = UiKit.CreatePanel({
         name = "spire_lobby",

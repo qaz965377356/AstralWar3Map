@@ -248,8 +248,8 @@ Balance.heroes = {
         specWidget = "jinhsi",
         primary = "int",
         recommendedForAI = false,
-        base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, spd = 318, str = 15, agi = 17, int = 27 },
-        perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, str = 2.0, agi = 2.3, int = 5.5 },
+        base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, physRes = 13, magRes = 16, atkInterval = 1.50, spd = 318, str = 15, agi = 17, int = 27 },
+        perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.3, int = 5.5 },
         aiScale = { hp = 0.74, dmg = 0.58, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A065", name = "流光剑舞", icon = [[jinhsi\icons\BTNJinhsiQ.blp]], cd = 4.6, mp = 22, baseDmg = 84, radius = 340, element = "light", tip = "御宽刃横扫叠韶光 · 岁华态进化远程剑气 · Lv.3减速聚拢 · Lv.5韶光翻倍并返W/E冷却" },
