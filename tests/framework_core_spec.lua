@@ -846,6 +846,32 @@ spec("XG.Player.finishGame triggers RemovePlayer(DEFEAT) and EndGame(true) when 
     eq(msgs[1].text, "defeat")
 end)
 
+spec("DamagePipeline supports spell crit on skill true damage while keeping non-skill true damage uncrit", function()
+    local w = createWorld({ 0 })
+    w.B.Random = { int = function(lo) return lo end }
+    w.B.Unit.damageTrue = function(src, tgt, amt)
+        return w.B.Unit.damage(src, tgt, amt, false)
+    end
+    local Damage = w.load("core.damage_pipeline")
+    local AttrManager = w.load("core.attr_manager")
+    local Entity = w.load("core.entity")
+    Damage.configure({ baseCritDamage = 165 })
+
+    local hero = w.B.Unit.create(0, "H001", 0, 0)
+    Entity.bindHero(0, hero)
+    AttrManager.setSource(0, "test_crit", { spellCrit = 50, spellCritDmg = 30 })
+    local mob = w.B.Unit.create(12, "m1", 100, 0)
+    mob.hp = 50000; mob.maxHp = 50000
+
+    local skillTrue = Damage.fire({ source = hero, target = mob, amount = 100, type = Damage.TYPE_TRUE, isSkill = true, skipPipelineSpellAmp = true })
+    local rawTrue = Damage.fire({ source = hero, target = mob, amount = 100, type = Damage.TYPE_TRUE, isSkill = false, skipPipelineSpellAmp = true })
+    local secTrue = Damage.fire({ source = hero, target = mob, amount = 100, type = Damage.TYPE_TRUE, isSkill = true, isSecondary = true, skipPipelineSpellAmp = true })
+
+    eq(skillTrue, 195, "isSkill true damage rolls spell crit with spellCritDmg")
+    eq(rawTrue, 100, "non-skill true damage does not roll spell crit")
+    eq(secTrue, 100, "secondary true damage does not roll spell crit")
+end)
+
 print(string.format("\nframework_core_spec: %d passed, %d failed", passed, failed))
 if failed > 0 then
     os.exit(1)
