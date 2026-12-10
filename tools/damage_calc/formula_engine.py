@@ -23,18 +23,37 @@ PCT_BASE_MAP: Tuple[Tuple[str, str], ...] = (
     ("hpPct", "hp"),
     ("dmgPct", "dmg"),
     ("armorPct", "armor"),
+    ("physResPct", "physRes"),
     ("spdPct", "spd"),
 )
 
 DEFAULT_ATTR_KEYS: Tuple[str, ...] = (
     "str", "agi", "int",
     "hp", "dmg", "armor", "spd",
+    "physRes", "magRes", "aspd", "atkIntervalReduce",
     "crit", "critDmg", "spellCrit", "spellCritDmg", "spellAmp",
     "leech", "thorn", "regen", "cdr",
     "cleave", "split",
-    "hpPct", "dmgPct", "armorPct", "spdPct",
-    "dmgReduce", "aspd",
+    "hpPct", "dmgPct", "armorPct", "physResPct", "spdPct",
+    "dmgReduce",
 )
+
+
+def apply_physical_resist(raw_amount: float, phys_res: float, min_floor: float = 1.0) -> float:
+    raw = float(raw_amount or 0.0)
+    if raw <= 0.0:
+        return 0.0
+    after = raw - float(phys_res or 0.0)
+    return float(min_floor) if after < min_floor else after
+
+
+def apply_magic_resist(raw_amount: float, mag_res: float, max_cap: float = 75.0) -> float:
+    raw = float(raw_amount or 0.0)
+    if raw <= 0.0:
+        return 0.0
+    mr = min(float(max_cap), float(mag_res or 0.0))
+    mult = max(1.0 - float(max_cap) / 100.0, 1.0 - mr / 100.0)
+    return raw * mult
 
 
 def armor_mitigation(catalog: Dict[str, Any], armor: float) -> float:
@@ -114,11 +133,14 @@ def get_floor_stats(catalog: Dict[str, Any], floor_num: int, difficulty: int = 1
 
     scaled_boss = None
     if boss_raw:
+        b_armor = boss_raw["armor"]
         scaled_boss = {
             "name": boss_raw.get("name", "Boss"),
             "hp": max(100, lua_floor(boss_raw["hp"] * diff["hpMult"] * party["hp"])),
             "atk": max(10, lua_floor(boss_raw["atk"] * diff["atkMult"] * party["atk"])),
-            "armor": boss_raw["armor"],
+            "armor": b_armor,
+            "physRes": boss_raw.get("physRes", lua_floor((b_armor or 5) * 3.0)),
+            "magRes": boss_raw.get("magRes", min(45, lua_floor((b_armor or 5) * 1.8))),
             "shockMult": boss_raw.get("shockMult", 2.0),
             "phaseShieldPct": boss_raw.get("phaseShieldPct"),
             "shieldHpPct": boss_raw.get("shieldHpPct"),
@@ -129,6 +151,8 @@ def get_floor_stats(catalog: Dict[str, Any], floor_num: int, difficulty: int = 1
         "mobHp": max(50, lua_floor(mob_hp * diff["hpMult"] * party["hp"])),
         "mobAtk": max(5, lua_floor(mob_atk * diff["atkMult"] * party["atk"])),
         "armor": armor,
+        "physRes": base_row.get("physRes", lua_floor(armor * 2.0)) if f <= 15 else lua_floor(armor * 2.0),
+        "magRes": base_row.get("magRes", min(35, lua_floor(armor * 1.4))) if f <= 15 else min(35, lua_floor(armor * 1.4)),
         "count": min(32, max(3, lua_round(count * party["count"]))),
         "eliteHpMult": elite_hp_mult,
         "eliteAtkMult": elite_atk_mult,
@@ -192,6 +216,8 @@ def aggregate_attributes(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[s
         "hp": float(lua_floor((b["hp"] + p["hp"] * lv_gain) * hp_scale * ai_gear_mult)),
         "dmg": float(lua_floor((b["dmg"] + p["dmg"] * lv_gain) * dmg_scale * (1.0 + (lv_gain * 0.08 if is_ai else 0.0)))),
         "armor": float(lua_round((b["armor"] + p["armor"] * lv_gain) * armor_scale + (lv_gain * 0.45 if is_ai else 0.0))),
+        "physRes": float(lua_round((float(b.get("physRes", 8)) + float(p.get("physRes", 3.5)) * lv_gain) * armor_scale + (lv_gain * 2.0 if is_ai else 0.0))),
+        "magRes": float(lua_round(float(b.get("magRes", 10)) + float(p.get("magRes", 1.0)) * lv_gain)),
         "str": float(lua_floor((b["str"] + p["str"] * lv_gain) * (0.80 if is_ai else 1.0))),
         "agi": float(lua_floor((b["agi"] + p["agi"] * lv_gain) * (0.80 if is_ai else 1.0))),
         "int": float(lua_floor((b["int"] + p["int"] * lv_gain) * (0.80 if is_ai else 1.0))),
@@ -443,26 +469,51 @@ def _apply_on_damage_pre(
 def calculate_defense(catalog: Dict[str, Any], totals: Dict[str, float], floor_stats: Dict[str, Any], shield_granted: float = 0.0) -> Dict[str, Any]:
     max_hp = max(100.0, float(totals.get("hp") or 500.0))
     armor = float(totals.get("armor") or 0.0)
-    mit = armor_mitigation(catalog, armor)
+    phys_res = float(totals.get("physRes") or 0.0)
+    mag_cap = float(catalog["attrCaps"].get("magRes") or 75.0)
+    mag_res = min(mag_cap, float(totals.get("magRes") or 0.0))
+    use_custom = bool(catalog["combat"].get("useCustomResist", False))
+    min_phys = float(catalog["combat"].get("minPhysicalDamage") or 1.0)
+    mit = 1.0 if use_custom else armor_mitigation(catalog, armor)
     dr_cap = float(catalog["attrCaps"].get("dmgReduce") or 65.0)
     dmg_reduce = min(dr_cap, max(0.0, float(totals.get("dmgReduce") or 0.0)))
-    taken_mult = mit * (1.0 - dmg_reduce / 100.0)
-    ehp = max_hp / max(1e-6, taken_mult)
+    dr_mult = 1.0 - dmg_reduce / 100.0
+    taken_mult = mit * dr_mult
+    magic_taken_mult = max(1.0 - mag_cap / 100.0, 1.0 - mag_res / 100.0) * dr_mult if use_custom else taken_mult
 
-    mob_hit = float(floor_stats["mobAtk"]) * taken_mult
-    elite_hit = float(floor_stats["mobAtk"]) * float(floor_stats["eliteAtkMult"]) * taken_mult
+    def take_phys(raw_atk: float) -> float:
+        if use_custom:
+            after_res = apply_physical_resist(raw_atk, phys_res, min_phys)
+            return max(min_phys, after_res * dr_mult) if dmg_reduce > 0 else after_res
+        return raw_atk * taken_mult
+
+    mob_hit = take_phys(float(floor_stats["mobAtk"]))
+    elite_hit = take_phys(float(floor_stats["mobAtk"]) * float(floor_stats["eliteAtkMult"]))
     boss = floor_stats.get("boss")
-    boss_hit = float(boss["atk"]) * taken_mult if boss else 0.0
-    boss_shock = float(boss["atk"]) * float(boss["shockMult"]) * taken_mult if boss else 0.0
+    boss_hit = take_phys(float(boss["atk"])) if boss else 0.0
+    boss_shock = take_phys(float(boss["atk"]) * float(boss["shockMult"])) if boss else 0.0
+    # Effective HP against boss/elite heavy hits under flat physRes + dmgReduce
+    if use_custom:
+        ref_atk = float(boss["atk"]) if boss else float(floor_stats["mobAtk"])
+        ref_taken = boss_hit if boss else mob_hit
+        eff_ratio = ref_taken / max(1.0, ref_atk)
+        ehp = max_hp / max(0.10, eff_ratio)
+        ehp_with_shield = (max_hp + shield_granted) / max(0.10, eff_ratio)
+    else:
+        ehp = max_hp / max(1e-6, taken_mult)
+        ehp_with_shield = (max_hp + shield_granted) / max(1e-6, taken_mult)
 
     return {
         "maxHp": max_hp,
         "armor": armor,
-        "armorMitigation": mit,
+        "physRes": phys_res,
+        "magRes": mag_res,
+        "armorMitigation": armor_mitigation(catalog, armor),
         "dmgReducePct": dmg_reduce,
         "takenMult": taken_mult,
+        "magicTakenMult": magic_taken_mult,
         "ehp": ehp,
-        "ehpWithShield": (max_hp + shield_granted) / max(1e-6, taken_mult),
+        "ehpWithShield": ehp_with_shield,
         "shieldGranted": shield_granted,
         "mobHit": mob_hit,
         "mobHitPct": mob_hit / max_hp,
@@ -513,6 +564,28 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         target_armor = float(fstats["boss"]["armor"])
     else:
         target_armor = float(fstats["armor"])
+
+    if target_cfg.get("physRes") is not None:
+        target_phys_res = float(target_cfg["physRes"])
+    elif target_kind == "boss" and fstats.get("boss"):
+        target_phys_res = float(fstats["boss"].get("physRes") or 18.0)
+    elif target_kind == "elite":
+        target_phys_res = float(lua_floor(float(fstats.get("physRes") or 4) * 1.25 + 3))
+    else:
+        target_phys_res = float(fstats.get("physRes") or 4.0)
+
+    if target_cfg.get("magRes") is not None:
+        target_mag_res = float(target_cfg["magRes"])
+    elif target_kind == "boss" and fstats.get("boss"):
+        target_mag_res = float(fstats["boss"].get("magRes") or 15.0)
+    elif target_kind == "elite":
+        target_mag_res = float(min(50, int(fstats.get("magRes") or 3) + 5))
+    else:
+        target_mag_res = float(fstats.get("magRes") or 3.0)
+
+    use_custom_resist = bool(catalog["combat"].get("useCustomResist", False))
+    min_phys_dmg = float(catalog["combat"].get("minPhysicalDamage") or 1.0)
+    max_mag_res = float(catalog["attrCaps"].get("magRes") or 75.0)
 
     if target_cfg.get("hp") is not None:
         target_max_hp = float(target_cfg["hp"])
@@ -748,8 +821,19 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                 shield_granted = float(lua_floor(max_hp * 0.22))
                 tick_raw = float(max(8, lua_floor(_compute_skill_damage(catalog, hcfg, totals, "r", skill_lv, base_dmg or 285.0, extra_mult * 1.18, is_ai, team_dmg_amp) / (total_ticks * 0.55))))
 
-                # 1 initial tick at t=0 + periodic ticks at stepIdx % 4 == 0 before sweepDur
-                periodic_hits = lua_floor((sweep_dur + 1e-4) / 0.20)
+                # 1 initial tick at t=0 + dt=0.03 accum >= 0.20 - 1e-4 periodic ticks before sweepDur
+                dt_beam = 0.03
+                el_acc = 0.0
+                dmg_acc = 0.0
+                periodic_hits = 0
+                while True:
+                    el_acc += dt_beam
+                    dmg_acc += dt_beam
+                    if dmg_acc >= 0.20 - 1e-4:
+                        dmg_acc -= 0.20
+                        periodic_hits += 1
+                    if el_acc >= sweep_dur:
+                        break
                 spell_crit_cap = float(catalog["attrCaps"]["spellCrit"])
                 sc_chance = min(spell_crit_cap, max(float(totals.get("spellCrit") or 0.0), float(totals.get("crit") or 0.0))) / 100.0
                 sc_mult = (float(catalog["combat"]["baseCritMult"]) * 100.0 + max(float(totals.get("spellCritDmg") or 0.0), float(totals.get("critDmg") or 0.0))) / 100.0
@@ -1072,33 +1156,45 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         t_sec = float(spec.get("time") or 0.0)
         pre_raw = float(spec["baseRaw"])
         if spec.get("isNativeAuto"):
-            post_pre, pre_steps = _apply_on_damage_pre(
-                pre_raw, target_cfg, flags, syn_tiers, catalog, hero_hp_pct, es_state, bg_state, fstats
-            ) if False else (pre_raw, [])
-            # Note: Native auto-attack base hit only runs WatchEnemyNativeHit -> BossGuard + Crit,
-            # while bonus crit hit goes through Damage.fire (with ON_DAMAGE_PRE).
-            # In normal non-15F-shield scenarios, base hit = pre_raw, bonus hit = pre_raw*(mult-1) -> Damage.fire.
             bg_amt = pre_raw
-            if target_kind == "boss" and target_cfg.get("bossPhaseShield") and fstats.get("boss") and fstats["boss"].get("phaseShieldPct"):
-                bcfg = fstats["boss"]
-                max_hp = float(target_cfg.get("hp") or bcfg["hp"])
-                threshold = float(lua_floor(max_hp * float(bcfg["phaseShieldPct"])))
-                if not bg_state["triggered"] and (bg_state["curHp"] - bg_amt) <= threshold:
-                    bg_state["triggered"] = True
-                    bg_state["shieldRemain"] = float(lua_floor(max_hp * float(bcfg.get("shieldHpPct") or 0.22)))
-                    bg_amt = max(0.0, bg_state["curHp"] - threshold)
-                    bg_state["curHp"] = max(0.0, bg_state["curHp"] - bg_amt)
-
-            mit = armor_mitigation(catalog, target_armor)
-            no_crit_amt = bg_amt
-            if spec["critChance"] > 0:
-                crit_bonus_raw = bg_amt * (spec["critMult"] - 1.0)
-                crit_bonus_pre, _ = _apply_on_damage_pre(
-                    crit_bonus_raw, target_cfg, flags, syn_tiers, catalog, hero_hp_pct, es_state, bg_state, fstats
-                ) if crit_bonus_raw >= 1.0 else (0.0, [])
-                crit_amt = bg_amt + crit_bonus_pre
+            crit_raw = bg_amt * spec["critMult"] if spec["critChance"] > 0 else bg_amt
+            if use_custom_resist:
+                no_crit_res = apply_physical_resist(bg_amt, target_phys_res, min_phys_dmg)
+                crit_res = apply_physical_resist(crit_raw, target_phys_res, min_phys_dmg)
             else:
-                crit_amt = bg_amt
+                no_crit_res = bg_amt
+                crit_res = crit_raw
+
+            def finalize_auto_path(val_after_res: float) -> float:
+                if target_kind == "boss" and target_cfg.get("bossPhaseShield") and fstats.get("boss") and fstats["boss"].get("phaseShieldPct"):
+                    bcfg = fstats["boss"]
+                    max_hp = float(target_cfg.get("hp") or bcfg["hp"])
+                    threshold = float(lua_floor(max_hp * float(bcfg["phaseShieldPct"])))
+                    if not bg_state["triggered"] and (bg_state["curHp"] - val_after_res) <= threshold:
+                        bg_state["triggered"] = True
+                        bg_state["shieldRemain"] = float(lua_floor(max_hp * float(bcfg.get("shieldHpPct") or 0.22)))
+                        val_after_res = max(0.0, bg_state["curHp"] - threshold)
+                    elif bg_state["triggered"] and bg_state["shieldRemain"] > 0:
+                        absorb = min(bg_state["shieldRemain"], val_after_res)
+                        bg_state["shieldRemain"] -= absorb
+                        val_after_res = val_after_res - absorb
+                delta = val_after_res - pre_raw
+                if delta >= 1.0:
+                    delta_pre, _ = _apply_on_damage_pre(
+                        delta, target_cfg, flags, syn_tiers, catalog, hero_hp_pct, es_state, bg_state, fstats
+                    )
+                    return pre_raw + delta_pre
+                return val_after_res
+
+            mit = 1.0 if use_custom_resist else armor_mitigation(catalog, target_armor)
+            if simulate_crit:
+                crit_amt = finalize_auto_path(crit_res)
+                no_crit_amt = no_crit_res
+                bg_state["curHp"] = max(0.0, bg_state["curHp"] - crit_amt * mit)
+            else:
+                no_crit_amt = finalize_auto_path(no_crit_res)
+                crit_amt = crit_res
+                bg_state["curHp"] = max(0.0, bg_state["curHp"] - no_crit_amt * mit)
             ev_amt = no_crit_amt + spec["critChance"] * (crit_amt - no_crit_amt)
             return ({
                 "label": spec["label"],
@@ -1144,19 +1240,36 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
             cur_attached = el
 
         if spec.get("forceCrit"):
-            no_crit_amt = after_react * float(spec.get("forceCritMult") or 1.65)
-            crit_amt = no_crit_amt
-            ev_amt = no_crit_amt
+            no_crit_pre_res = after_react * float(spec.get("forceCritMult") or 1.65)
+            crit_pre_res = no_crit_pre_res
+            ev_pre_res = no_crit_pre_res
         elif spec.get("isSecondary"):
-            no_crit_amt = after_react
-            crit_amt = after_react
-            ev_amt = after_react
+            no_crit_pre_res = after_react
+            crit_pre_res = after_react
+            ev_pre_res = after_react
         else:
-            no_crit_amt = after_react
-            crit_amt = after_react * float(spec.get("critMult") or 1.0) if float(spec.get("critChance") or 0.0) > 0 else after_react
-            ev_amt = no_crit_amt + float(spec.get("critChance") or 0.0) * (crit_amt - no_crit_amt)
+            no_crit_pre_res = after_react
+            crit_pre_res = after_react * float(spec.get("critMult") or 1.0) if float(spec.get("critChance") or 0.0) > 0 else after_react
+            ev_pre_res = no_crit_pre_res + float(spec.get("critChance") or 0.0) * (crit_pre_res - no_crit_pre_res)
 
-        mit = 1.0 if spec["damageType"] == "true" else armor_mitigation(catalog, target_armor)
+        if use_custom_resist:
+            if spec["damageType"] == "physical":
+                no_crit_amt = apply_physical_resist(no_crit_pre_res, target_phys_res, min_phys_dmg)
+                crit_amt = apply_physical_resist(crit_pre_res, target_phys_res, min_phys_dmg)
+                ev_amt = no_crit_amt if (spec.get("forceCrit") or spec.get("isSecondary")) else (
+                    no_crit_amt + float(spec.get("critChance") or 0.0) * (crit_amt - no_crit_amt)
+                )
+            elif spec["damageType"] == "magic":
+                no_crit_amt = apply_magic_resist(no_crit_pre_res, target_mag_res, max_mag_res)
+                crit_amt = apply_magic_resist(crit_pre_res, target_mag_res, max_mag_res)
+                ev_amt = apply_magic_resist(ev_pre_res, target_mag_res, max_mag_res)
+            else:
+                no_crit_amt, crit_amt, ev_amt = no_crit_pre_res, crit_pre_res, ev_pre_res
+            mit = 1.0
+        else:
+            no_crit_amt, crit_amt, ev_amt = no_crit_pre_res, crit_pre_res, ev_pre_res
+            mit = 1.0 if spec["damageType"] == "true" else armor_mitigation(catalog, target_armor)
+
         dealt_for_hp = crit_amt if simulate_crit else no_crit_amt
         bg_state["curHp"] = max(0.0, bg_state["curHp"] - dealt_for_hp * mit)
         return ({
@@ -1239,8 +1352,15 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
     cdr_cap = float(catalog["attrCaps"]["cdr"])
     cdr = min(cdr_cap, max(0.0, float(totals.get("cdr") or 0.0)))
     if slot == "auto":
-        aspd = max(-50.0, float(totals.get("aspd") or 0.0))
-        eff_cd = 1.0 / (0.92 * (1.0 + aspd / 100.0))
+        min_iv = float(catalog["combat"].get("minAtkInterval") or 0.25)
+        max_iv = float(catalog["combat"].get("maxAtkInterval") or 3.00)
+        iv_red_cap = float(catalog["attrCaps"].get("atkIntervalReduce") or 1.00)
+        iv_red = min(iv_red_cap, float(totals.get("atkIntervalReduce") or 0.0))
+        base_iv = float(hcfg["base"].get("atkInterval") or 1.50)
+        eff_base_iv = max(min_iv, min(max_iv, base_iv - iv_red))
+        aspd_cap = float(catalog["attrCaps"].get("aspd") or 400.0)
+        aspd = min(aspd_cap, max(-60.0, float(totals.get("aspd") or 0.0)))
+        eff_cd = eff_base_iv / max(0.20, 1.0 + aspd / 100.0)
     else:
         base_cd = float(hcfg["skills"][slot].get("cd") or 6.0)
         eff_cd = max(0.8, base_cd * (1.0 - cdr / 100.0))
@@ -1272,12 +1392,17 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
 
     waterfall.append({"step": "6. 伤前机制与易伤后 (非暴击总伤)", "factor": "×PreHooks/React", "value": no_crit_total})
     waterfall.append({"step": "7. 暴击期望总伤 (EV)", "factor": f"×{expected_total / max(1e-6, no_crit_total):.3f}", "value": expected_total})
-    waterfall.append({"step": f"8. 目标护甲模型后 ({target_armor:.1f} 甲)", "factor": f"×{armor_mitigation(catalog, target_armor):.4f}", "value": expected_post_armor})
+    if use_custom_resist:
+        waterfall.append({"step": f"8. 目标双抗后 (物抗={target_phys_res:.0f} / 魔抗={target_mag_res:.0f}%)", "factor": "damageTrue直出", "value": expected_post_armor})
+    else:
+        waterfall.append({"step": f"8. 目标护甲模型后 ({target_armor:.1f} 甲)", "factor": f"×{armor_mitigation(catalog, target_armor):.4f}", "value": expected_post_armor})
 
     defense = calculate_defense(catalog, totals, fstats, shield_granted=shield_granted)
 
-    if any(h["damageType"] == "magic" for h in evaluated_hits):
-        warnings.append("引擎实机提示：xg/unit.lua 对 magic 伤害传 DAMAGE_TYPE_ENHANCED（穿透魔免），其在 War3 1.27a 中按护甲折减（或无视部分护甲类型差异），本工具按 Balance.armorMitigation 模型展示护甲后参考值。")
+    if use_custom_resist:
+        warnings.append(f"已启用双抗体系 (useCustomResist=true)：物理按物抗={target_phys_res:.0f}直减，魔法按魔抗={target_mag_res:.0f}%减免，均已走 damageTrue 绕过 War3 原版护甲。")
+    elif any(h["damageType"] == "magic" for h in evaluated_hits):
+        warnings.append("引擎实机提示：xg/unit.lua 对 magic 伤害传 DAMAGE_TYPE_ENHANCED（穿透魔免），其在 War3 1.27a 中按护甲折减，本工具按 Balance.armorMitigation 模型展示护甲后参考值。")
 
     return {
         "heroId": hero_id,
@@ -1294,7 +1419,9 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         "flags": sorted(flags.keys()),
         "floorStats": fstats,
         "targetArmor": target_armor,
-        "targetArmorMit": armor_mitigation(catalog, target_armor),
+        "targetPhysRes": target_phys_res,
+        "targetMagRes": target_mag_res,
+        "targetArmorMit": 1.0 if use_custom_resist else armor_mitigation(catalog, target_armor),
         "targetMaxHp": target_max_hp,
         "shieldGranted": shield_granted,
         "effectiveCd": eff_cd,
@@ -1320,7 +1447,7 @@ def cross_verify(formula_res: Dict[str, Any], lua_res: Dict[str, Any], tolerance
     attr_diffs: List[Dict[str, Any]] = []
     f_totals = formula_res["totals"]
     l_totals = lua_res.get("totals") or {}
-    for k in ("str", "agi", "int", "hp", "dmg", "armor", "spd", "crit", "critDmg", "spellCrit", "spellCritDmg", "spellAmp", "dmgPct", "cdr", "leech", "dmgReduce"):
+    for k in ("str", "agi", "int", "hp", "dmg", "armor", "physRes", "magRes", "spd", "aspd", "atkIntervalReduce", "crit", "critDmg", "spellCrit", "spellCritDmg", "spellAmp", "dmgPct", "cdr", "leech", "dmgReduce"):
         fv = float(f_totals.get(k) or 0.0)
         lv = float(l_totals.get(k) or 0.0)
         if abs(fv - lv) > 1e-3:

@@ -60,6 +60,8 @@ def _build_req_from_args(args: argparse.Namespace) -> Dict[str, Any]:
             "hasAI": not bool(args.no_ai),
             "kind": args.target,
             "armor": args.armor,
+            "physRes": args.phys_res,
+            "magRes": args.mag_res,
             "hpPct": float(args.target_hp_pct),
             "attachedElement": args.element or "none",
             "hawkeVuln": float(args.hawke_vuln),
@@ -94,7 +96,7 @@ def cmd_calc(args: argparse.Namespace) -> int:
         t = fres["totals"]
         print(f"=== {fres['heroId']} {fres['heroName']} ({'AI' if fres['isAI'] else '主角'} Lv.{fres['level']}) · 技能 {fres['slot'].upper()} Lv.{fres['skillLevel']} ===")
         print(
-            f"[面板] HP={t['hp']:.0f}  ATK={t['dmg']:.0f}  Armor={t['armor']:.1f}  "
+            f"[面板] HP={t['hp']:.0f}  ATK={t['dmg']:.0f}  物抗={t.get('physRes', 0):.0f}  魔抗={t.get('magRes', 0):.0f}%  "
             f"STR/AGI/INT={t['str']:.0f}/{t['agi']:.0f}/{t['int']:.0f}  "
             f"SpellAmp={t['spellAmp']:.0f}%  DmgPct={t['dmgPct']:.0f}%  "
             f"Crit={t['crit']:.0f}%  SpellCrit={t['spellCrit']:.0f}%  CDR={fres['cdr']:.0f}%"
@@ -249,6 +251,8 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-ai", action="store_true")
     p.add_argument("--target", default="mob", choices=["mob", "elite", "boss", "pylon", "boss_core"])
     p.add_argument("--armor", type=float, default=None)
+    p.add_argument("--phys-res", type=float, default=None)
+    p.add_argument("--mag-res", type=float, default=None)
     p.add_argument("--target-hp-pct", type=float, default=1.0)
     p.add_argument("--element", default="none")
     p.add_argument("--hawke-vuln", type=float, default=0.0)

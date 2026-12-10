@@ -332,10 +332,10 @@ def collect_system_diagnostics(catalog: Dict[str, Any]) -> List[Dict[str, str]]:
         },
         {
             "id": "DIAG-06",
-            "severity": "warning",
-            "title": "魔免穿透改用 DAMAGE_TYPE_ENHANCED 与理论护甲模型的差异",
-            "location": "scripts/xg/unit.lua:374",
-            "detail": "Bridge.Unit.damage(isMagic=true) 在 War3 1.27a 中传入 ATTACK_TYPE_MAGIC + DAMAGE_TYPE_ENHANCED 以穿透魔免单位，实机魔抗减免受单位护甲类型（如英雄甲/神圣甲）影响，而理论校验采用统一的 Balance.armorMitigation 曲线。",
+            "severity": "info",
+            "title": "已启用自定义双抗 (useCustomResist=true) 与 damageTrue 绕过原版甲型",
+            "location": "scripts/core/damage_pipeline.lua:474-496 & scripts/modes/astral_spire.lua:1950",
+            "detail": "技能伤害按物抗直减 / 魔抗百分比(封顶75%) / 真伤无视双抗结算后走 damageTrue 绕过原版护甲，避免二次减免并彻底消除 War3 护甲类型差异。",
         },
         {
             "id": "DIAG-07",

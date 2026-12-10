@@ -198,6 +198,11 @@ local function makeWorld(critMode)
             setBaseDamage = function(u, d) if u then u.dmg = d end end,
             getArmor = function(u) return u and u.armor or 0 end,
             setArmor = function(u, a) if u then u.armor = a end end,
+            getAttackInterval = function(u) return u and u.atkInterval or 1.50 end,
+            setAttackInterval = function(u, iv) if u then u.atkInterval = iv end end,
+            getAttackSpeed = function(u) return u and u.atkSpeed or 0 end,
+            setAttackSpeed = function(u, sp) if u then u.atkSpeed = sp end end,
+            unlockAttackSpeedLimit = noop,
             getMoveSpeed = function(u) return u and u.spd or 300 end,
             setMoveSpeed = function(u, s) if u then u.spd = s end end,
             addAbility = function(u, abil) if u then u.abilities[abil] = true end end,
@@ -338,9 +343,8 @@ local function makeWorld(critMode)
     w.B = w.modules["bridge.engine_bridge"]
 
     function w.advanceTime(totalSec, stepDt)
-        local step = stepDt or 0.05
+        local step = stepDt or 0.01
         local steps = math.max(0, math.floor(totalSec / step + 0.5))
-        local BuffManager = w.modules["core.buff_manager"]
         for _ = 1, steps do
             w.now = w.now + step
             -- Snapshot timers list because callbacks may schedule new timers
@@ -365,8 +369,7 @@ local function makeWorld(critMode)
             end
             for i = 1, #everySnap do
                 local h = everySnap[i]
-                if not h.cancelled and w.now + 1e-6 >= h.nextAt then
-                    -- Skip SpireMode's room background tick if not needed, or let BuffManager step cleanly
+                while not h.cancelled and w.now + 1e-6 >= h.nextAt do
                     h.nextAt = h.nextAt + h.dt
                     local ok, res = pcall(h.fn)
                     if not ok then
@@ -376,10 +379,6 @@ local function makeWorld(critMode)
                         h.cancelled = true
                     end
                 end
-            end
-
-            if BuffManager and type(BuffManager.step) == "function" then
-                BuffManager.step(step)
             end
         end
     end
@@ -732,10 +731,31 @@ local function simulateSingle(req, critMode)
     local hpPct = math.max(0.01, math.min(1.0, tonumber(targetCfg.hpPct) or 1.0))
 
     local targetCount = math.max(1, math.min(10, math.floor(tonumber(targetCfg.targetCount) or 1)))
+    local ePhys = tonumber(targetCfg.physRes)
+    local eMag = tonumber(targetCfg.magRes)
+    if ePhys == nil then
+        if targetKind == "boss" and fstats.boss then
+            ePhys = fstats.boss.physRes or 18
+        elseif targetKind == "elite" then
+            ePhys = math.floor((fstats.physRes or 4) * 1.25 + 3)
+        else
+            ePhys = fstats.physRes or 4
+        end
+    end
+    if eMag == nil then
+        if targetKind == "boss" and fstats.boss then
+            eMag = fstats.boss.magRes or 15
+        elseif targetKind == "elite" then
+            eMag = math.min(50, (fstats.magRes or 3) + 5)
+        else
+            eMag = fstats.magRes or 3
+        end
+    end
+
     local enemiesList = {}
     for ti = 1, targetCount do
         local u = w.B.Unit.create(w.B.Player.get(12), "n001", tx + (ti - 1) * 18, ty, 270)
-        u.armor = targetArmor
+        u.armor = Balance.combat.useCustomResist and 0 or targetArmor
         w.B.Unit.setMaxHp(u, simMaxHp, true)
         w.B.Unit.setHp(u, math.max(1, math.floor(simMaxHp * hpPct)))
         local tags = { enemy = true }
@@ -749,54 +769,59 @@ local function simulateSingle(req, critMode)
             tags.boss_core = true
         end
         Entity.register(u, { kind = targetKind, scope = "spire_f" .. tostring(floorNum), tags = tags })
+        AttrManager.setSource(u, "enemy_base", { physRes = ePhys, magRes = eMag })
         enemiesList[#enemiesList + 1] = u
     end
     local primaryTarget = enemiesList[1]
 
-    -- Attach native hit watcher if slot == "auto" or bossPhaseShield
+    -- Attach native hit watcher matching astral_spire.lua watchEnemyNativeHit
     if slot == "auto" or targetCfg.bossPhaseShield == true then
         local CombatNative = w.load("core.combat_native")
         for ti = 1, #enemiesList do
             local eu = enemiesList[ti]
             CombatNative.watchUnit(eu, function(amount, source, target)
                 if not amount or amount <= 0 then return end
-                local shown = amount
-                if targetKind == "boss" then
-                    local guarded = Mode.applyBossDamageGuard(target, amount)
-                    local absorbed = math.max(0, amount - guarded)
-                    if absorbed > 0 then
-                        CombatNative.applyDamageAbsorption(target, amount, absorbed, false)
-                    end
-                    shown = guarded
-                end
-                if source ~= nil and Entity.hasTag(source, "hero") and shown >= 1 then
+                local finalDmg = amount
+                local isPhysCrit = false
+                if source ~= nil and Entity.hasTag(source, "hero") then
                     local sSt = SpireSkills.getState(source)
                     local stats = sSt and AttrManager.getTotal(sSt.attrKey) or nil
-                    local isPhysCrit = false
                     if stats ~= nil then
                         local triggered, mult = Damage.rollPhysicalCrit(stats)
                         if triggered and mult > 1 then
                             isPhysCrit = true
-                            local bonusDmg = shown * (mult - 1)
-                            if bonusDmg >= 1 and w.B.Unit.isAlive(target) then
-                                Damage.fire({
-                                    source = source,
-                                    target = target,
-                                    amount = bonusDmg,
-                                    type = Damage.TYPE_PHYSICAL,
-                                    fromNativeAttack = true,
-                                    silent = true,
-                                })
-                            end
-                            shown = shown * mult
+                            finalDmg = finalDmg * mult
                         end
                     end
-                    w.autoAttackRecord = {
-                        baseBeforeCrit = amount,
-                        shownAfterCrit = shown,
-                        isPhysCrit = isPhysCrit,
-                    }
                 end
+                if Balance.combat.useCustomResist then
+                    local enemyStats = Damage.getTargetStats(target)
+                    if enemyStats ~= nil then
+                        finalDmg = Damage.applyPhysicalResist(finalDmg, enemyStats.physRes)
+                    end
+                end
+                if targetKind == "boss" then
+                    finalDmg = Mode.applyBossDamageGuard(target, finalDmg)
+                end
+                local delta = finalDmg - amount
+                if delta < -0.5 then
+                    CombatNative.applyDamageAbsorption(target, amount, -delta, false)
+                elseif delta >= 1 and w.B.Unit.isAlive(target) and source ~= nil then
+                    Damage.fire({
+                        source = source,
+                        target = target,
+                        amount = delta,
+                        type = Damage.TYPE_TRUE,
+                        fromNativeAttack = true,
+                        silent = true,
+                    })
+                end
+                w.autoAttackRecord = {
+                    rawBeforeResist = amount,
+                    finalAfterResist = finalDmg,
+                    delta = delta,
+                    isPhysCrit = isPhysCrit,
+                }
             end)
         end
     end
@@ -895,11 +920,14 @@ local function simulateSingle(req, critMode)
     EventBus.on("ON_DAMAGE_POST", function(ctx)
         local tr = activeCtxTrace[ctx]
         if tr then
+            tr.rawBeforeResist = ctx.rawBeforeResist or ctx.finalAmount or 0
+            tr.physResApplied = ctx.physResApplied or 0
+            tr.magResApplied = ctx.magResApplied or 0
             tr.finalAmount = ctx.finalAmount or 0
             tr.reactionMult = ctx.mult or 1.0
             tr.spellCritMult = ctx.spellCritMult
             tr.physCrit = (ctx.physCrit == true)
-            local mit = (tr.damageType == "true") and 1.0 or Balance.armorMitigation(targetArmor)
+            local mit = (Balance.combat.useCustomResist or tr.damageType == "true") and 1.0 or Balance.armorMitigation(targetArmor)
             tr.postArmorModel = tr.finalAmount * mit
             hits[#hits + 1] = tr
             activeCtxTrace[ctx] = nil
@@ -910,38 +938,37 @@ local function simulateSingle(req, critMode)
     local castOk, castRes = true, nil
     if slot == "auto" then
         local dmg = tonumber(preTotals.dmg) or hcfg.base.dmg
-        local dmgPct = tonumber(preTotals.dmgPct) or 0
         -- Note: AttrManager already applied dmgPct into totals.dmg!
         local rawAuto = math.max(1, math.floor(dmg + 0.5))
         w.B.Unit.damage(hero, primaryTarget, rawAuto, false)
-        -- Synthesize base native hit entry + any crit bonus hit captured in hits[]
-        local mit = Balance.armorMitigation(targetArmor)
-        local critBonus = 0
-        local preHookTotal = rawAuto
-        local postPreTotal = rawAuto
-        local isPhysCrit = false
+        local rec = w.autoAttackRecord or { rawBeforeResist = rawAuto, finalAfterResist = rawAuto, delta = 0, isPhysCrit = false }
+        local mit = Balance.combat.useCustomResist and 1.0 or Balance.armorMitigation(targetArmor)
+        local extraFromFire = 0
+        local hadDeltaHit = false
         for hi = 1, #hits do
             if hits[hi].fromNativeAttack then
-                critBonus = critBonus + (hits[hi].finalAmount or 0)
-                isPhysCrit = true
+                extraFromFire = extraFromFire + (hits[hi].finalAmount or 0)
+                hadDeltaHit = true
             end
         end
-        -- Keep only non-native hits (if any) and prepend merged native auto-attack entry
+        local basePortion = hadDeltaHit and rawAuto or rec.finalAfterResist
+        local totalFinal = basePortion + extraFromFire
         local mergedHits = {}
-        local totalFinal = rawAuto + critBonus
         mergedHits[1] = {
             time = w.now,
             targetHid = w.B.Unit.handleId(primaryTarget),
             isPrimaryTarget = true,
-            preHookAmount = preHookTotal,
-            postPreHookAmount = postPreTotal,
+            preHookAmount = rawAuto,
+            postPreHookAmount = rawAuto,
+            rawBeforeResist = rec.rawBeforeResist,
+            physResApplied = ePhys,
+            magResApplied = 0,
             finalAmount = totalFinal,
-            critBonusAmount = critBonus,
             damageType = "physical",
             element = "none",
             reactionMult = 1.0,
             spellCritMult = nil,
-            physCrit = isPhysCrit,
+            physCrit = rec.isPhysCrit,
             isSecondary = false,
             isSkill = false,
             skipPipelineSpellAmp = true,
@@ -964,7 +991,7 @@ local function simulateSingle(req, critMode)
         })
         local simDur = tonumber(req.simDuration) or 6.0
         if simDur > 0 then
-            w.advanceTime(simDur, 0.05)
+            w.advanceTime(simDur, 0.01)
         end
     end
 
@@ -999,6 +1026,7 @@ local function simulateSingle(req, critMode)
     local dmgReduce = math.min(Balance.attrCaps.dmgReduce or 65, math.max(0, preTotals.dmgReduce or 0))
     local effectiveTakenMult = heroMit * (1.0 - dmgReduce / 100.0)
     local ehp = (preTotals.hp or heroMaxHp) / math.max(1e-6, effectiveTakenMult)
+    local combatReadout = SpireSkills.getCombatReadout(hero) or {}
 
     local primaryAttrVal = preTotals[hcfg.primary] or 0
     local synCounts = isAI and { flame = 0, thunder = 0, frost = 0, blood = 0, arcane = 0 } or SpireSynergy.getCounts(pid)
@@ -1027,6 +1055,10 @@ local function simulateSingle(req, critMode)
             ehp = ehp,
             heroMit = heroMit,
             dmgReduce = dmgReduce,
+            physRes = combatReadout.physRes or preTotals.physRes or 0,
+            magRes = combatReadout.magRes or preTotals.magRes or 0,
+            atkInterval = combatReadout.atkInterval or stHero.effectiveAtkInterval or hcfg.base.atkInterval or 1.50,
+            aspd = combatReadout.aspd or 0,
             effectiveTakenMult = effectiveTakenMult,
             shieldAfterCast = stHero.shield or 0,
         },
@@ -1035,6 +1067,8 @@ local function simulateSingle(req, critMode)
             floor = floorNum,
             difficulty = diffLv,
             armor = targetArmor,
+            physRes = ePhys,
+            magRes = eMag,
             armorMit = Balance.armorMitigation(targetArmor),
             realMaxHp = realMaxHp,
             hpAfter = primaryTarget.hp,

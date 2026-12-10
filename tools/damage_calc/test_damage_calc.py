@@ -165,6 +165,27 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         self.assertTrue(cross_verify(f11, l11)["matched"])
         self.assertAlmostEqual(f11["hits"][0]["critMult"], 1.93, places=2)
 
+    def test_custom_resist_phys_mag_and_true(self) -> None:
+        # 1) Physical auto-attack flat subtraction + floor=1
+        req_phys = {
+            "heroId": "H001", "level": 1, "slot": "auto",
+            "target": {"floor": 1, "physRes": 200, "magRes": 50},
+        }
+        fp = calculate_damage(self.catalog, req_phys)
+        lp = self.client.simulate(req_phys)
+        self.assertTrue(cross_verify(fp, lp)["matched"], cross_verify(fp, lp))
+        self.assertEqual(fp["noCritTotal"], 1.0)
+
+        # 2) Magic damage respects 75% magRes cap (input 90% -> clamped to 75% -> 25% taken)
+        req_mag = {
+            "heroId": "H009", "level": 1, "slot": "q", "skillLevel": 1,
+            "target": {"floor": 1, "physRes": 0, "magRes": 90},
+        }
+        fm = calculate_damage(self.catalog, req_mag)
+        lm = self.client.simulate(req_mag)
+        self.assertTrue(cross_verify(fm, lm)["matched"], cross_verify(fm, lm))
+        self.assertAlmostEqual(fm["noCritTotal"], lm["noCrit"]["primaryTotal"], places=2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
