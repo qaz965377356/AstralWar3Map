@@ -2377,11 +2377,20 @@ function SpireSkills.cast(unit, slot, opts)
                 end
                 return 0
             end
-            local srcZ = terZ(hx, hy) + (inIncarnation and 126 or 92)
+            local ratio = math.max(0.0, math.min(1.0, consumed / 40.0))
+            local dragonScale = 0.78 + ratio * 0.22
+            local dragonBaseZ = terZ(hx, hy) + (inIncarnation and 38 or 12)
+            local mouthFwd = math.min(125.0 * dragonScale, math.max(40.0, clampedHoriz - 120.0))
+            local mouthX = hx + math.cos(ang) * mouthFwd
+            local mouthY = hy + math.sin(ang) * mouthFwd
+            local mouthZ = dragonBaseZ + 165.0 * dragonScale
             local dstZ = terZ(endX, endY) + 18
-            local dz = srcZ - dstZ
-            local dist3D = math.sqrt(clampedHoriz * clampedHoriz + dz * dz)
-            local pitchDeg = math.deg(math.atan(dz, clampedHoriz))
+            local bDx, bDy = endX - mouthX, endY - mouthY
+            local beamHoriz = math.max(80, math.sqrt(bDx * bDx + bDy * bDy))
+            local beamYaw = math.deg(math.atan(bDy, bDx))
+            local dz = mouthZ - dstZ
+            local dist3D = math.sqrt(beamHoriz * beamHoriz + dz * dz)
+            local pitchDeg = math.deg(math.atan(dz, beamHoriz))
             local scaleX = dist3D / 760.0
 
             local halfW = 145 + consumed * 1.2
@@ -2448,13 +2457,18 @@ function SpireSkills.cast(unit, slot, opts)
             end
 
             jinhsiBeam = {
-                srcX = hx,
-                srcY = hy,
-                srcZ = srcZ,
+                dragonX = hx,
+                dragonY = hy,
+                dragonZ = dragonBaseZ,
+                dragonScale = dragonScale,
+                dragonYaw = deg,
+                srcX = mouthX,
+                srcY = mouthY,
+                srcZ = mouthZ,
                 endX = endX,
                 endY = endY,
                 dstZ = dstZ,
-                yawDeg = deg,
+                yawDeg = beamYaw,
                 pitchDeg = pitchDeg,
                 scaleX = scaleX,
                 consumed = consumed,

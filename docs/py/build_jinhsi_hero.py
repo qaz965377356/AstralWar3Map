@@ -13,6 +13,7 @@ import math
 from pathlib import Path
 import subprocess
 import sys
+import types
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -28,6 +29,13 @@ except ImportError:
         norm = np.clip((a - mn) / span * 255.0, 0, 255).astype(np.uint8)
         blurred = Image.fromarray(norm).filter(ImageFilter.GaussianBlur(radius=float(sigma)))
         return mn + (np.asarray(blurred, dtype=np.float32) / 255.0) * span
+
+    _scipy_mod = types.ModuleType("scipy")
+    _ndimage_mod = types.ModuleType("scipy.ndimage")
+    _ndimage_mod.gaussian_filter = gaussian_filter
+    _scipy_mod.ndimage = _ndimage_mod
+    sys.modules.setdefault("scipy", _scipy_mod)
+    sys.modules.setdefault("scipy.ndimage", _ndimage_mod)
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docs" / "py"))
@@ -810,40 +818,67 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 450.0))
 
-    # 2) JinhsiCrescentSlash (Q 流光剑舞：28段平滑宽刃新月剑弧 + 剑气爆裂云/暗墨烟/晶碎破片，零静态地面光环)
+    # 2) JinhsiCrescentSlash (Q 流光剑舞：双交叉 3D 斩弧 + 飞掠浮游宽刃「时和岁稔」虚影 + 双色剑尖丝带 + 剑气爆裂云/星碎)
+    phantom_blade = bam.make_lathe_z([
+        (-22.0, 1.4, 1.4),
+        (-6.0,  2.4, 2.4),
+        (0.0,   7.2, 3.0),
+        (8.0,   5.6, 2.0),
+        (58.0,  6.8, 2.2),
+        (80.0,  4.4, 1.6),
+        (92.0,  0.5, 0.5),
+    ], (0.08, 0.25, 0.92, 0.75), segs=8, center_xy=(0.0, 0.0))
+    # 将宽刃放平为切向横扫姿态（+Z 刀身转向 +Y 挥砍切线方向，置于弧锋 x=196, z=58）
+    pb_v = [(196.0 + v[0], v[2] - 28.0, 58.0 - v[1]) for v in phantom_blade[0]]
+    phantom_blade_mesh = (pb_v, phantom_blade[1], phantom_blade[2])
+
     specs.append(("jinhsi/models/JinhsiCrescentSlash.mdx", {
         "name": "JinhsiCrescentSlash",
         "bounds_radius": 380.0,
         "preview_ortho": 250.0,
-        "sequences": [("Birth", 0, 100, True), ("Stand", 120, 420, False), ("Death", 450, 680, True)],
+        "sequences": [("Birth", 0, 90, True), ("Stand", 110, 560, False), ("Death", 580, 760, True)],
         "textures": VFX_TEXS,
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
             {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.96},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "SlashArc", "parent": 0, "pivot": (0, 0, 56),
-             "rot": [(0, -14, 0, -45), (120, -10, 0, 10), (420, -6, 0, 55), (680, -4, 0, 75)],
-             "scl": [(0, 0.55), (90, 1.15), (420, 1.24), (680, 1.32)]},
+            {"name": "SlashArcA", "parent": 0, "pivot": (0, 0, 56),
+             "rot": [(0, -22, 0, -65), (140, -20, 0, 12), (420, -16, 0, 72), (760, -12, 0, 86)],
+             "scl": [(0, 0.50), (85, 1.18), (440, 1.26), (760, 1.32)]},
+            {"name": "SlashArcB", "parent": 0, "pivot": (0, 0, 62),
+             "rot": [(0, 24, 0, 78), (130, 24, 0, 78), (280, 22, 0, -8), (560, 16, 0, -72), (760, 12, 0, -84)],
+             "scl": [(0, 0.25), (130, 0.72), (260, 1.16), (560, 1.24), (760, 1.28)]},
+            {"name": "BladeTipA", "parent": 1, "pivot": (218, 0, 58)},
+            {"name": "BladeTipB", "parent": 2, "pivot": (212, 0, 62)},
         ],
         "geosets": [
-            {"geo": make_crescent_arc(120.0, 235.0, -95.0, 95.0, 56.0, 14.0, segs=28), "material_id": 0, "bone_id": 1},
-            {"geo": make_crescent_arc(135.0, 228.0, -92.0, 92.0, 58.0, 22.0, segs=28), "material_id": 1, "bone_id": 1},
-            {"geo": make_crescent_arc(165.0, 236.0, -82.0, 82.0, 62.0, 10.0, segs=28), "material_id": 1, "bone_id": 1},
+            {"geo": make_crescent_arc(120.0, 238.0, -98.0, 98.0, 56.0, 14.0, segs=28), "material_id": 0, "bone_id": 1},
+            {"geo": make_crescent_arc(138.0, 232.0, -94.0, 94.0, 58.0, 24.0, segs=28), "material_id": 1, "bone_id": 1},
+            {"geo": make_crescent_arc(118.0, 226.0, -90.0, 90.0, 62.0, 12.0, segs=28), "material_id": 0, "bone_id": 2},
+            {"geo": make_crescent_arc(140.0, 224.0, -88.0, 88.0, 64.0, 20.0, segs=28), "material_id": 1, "bone_id": 2},
+            {"geo": phantom_blade_mesh, "material_id": 2, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.14, 0.16, 0.24), "alpha": [(0, 0.0), (45, 0.84), (420, 0.65), (680, 0.0)]},
-            {"geoset_id": 1, "color": (0.72, 0.96, 1.00), "alpha": [(0, 0.0), (45, 1.00), (420, 0.88), (680, 0.0)]},
-            {"geoset_id": 2, "color": (1.00, 0.92, 0.58), "alpha": [(0, 0.0), (45, 1.00), (420, 0.90), (680, 0.0)]},
+            {"geoset_id": 0, "color": (0.14, 0.16, 0.24), "alpha": [(0, 0.0), (40, 0.86), (480, 0.60), (760, 0.0)]},
+            {"geoset_id": 1, "color": (1.00, 0.92, 0.56), "alpha": [(0, 0.0), (40, 1.00), (480, 0.85), (760, 0.0)]},
+            {"geoset_id": 2, "color": (0.14, 0.16, 0.24), "alpha": [(0, 0.0), (120, 0.0), (180, 0.84), (560, 0.62), (760, 0.0)]},
+            {"geoset_id": 3, "color": (0.66, 0.96, 1.00), "alpha": [(0, 0.0), (120, 0.0), (180, 1.00), (560, 0.88), (760, 0.0)]},
+            {"geoset_id": 4, "color": (1.00, 0.96, 0.84), "alpha": [(0, 0.0), (40, 0.96), (480, 0.82), (760, 0.0)]},
+        ],
+        "ribbons": [
+            {"name": "SlashRibGold", "parent": 3, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.96, "life": 0.28, "rate": 36, "material_id": 1, "color": (1.0, 0.90, 0.46), "visibility": [(0, 1), (560, 1), (620, 0)]},
+            {"name": "SlashRibCyan", "parent": 4, "pivot": (0, 0, 0), "height_above": 16, "height_below": 16, "alpha": 0.94, "life": 0.28, "rate": 36, "material_id": 1, "color": (0.58, 0.96, 1.0), "visibility": [(0, 0), (130, 1), (600, 1), (660, 0)]},
         ],
         "emitters": [
-            {"name": "SlashInkMist4x4", "parent": 1, "pivot": (170, 0, 56), "tex_id": 8, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 140, "lat": 72, "grav": -35, "life": 0.52, "rate": [(0, 48), (220, 24), (420, 0)], "l": 56, "w": 56, "c1": (0.20, 0.24, 0.34), "c2": (0.12, 0.14, 0.20), "c3": (0.07, 0.08, 0.12), "alpha": (185, 130, 0), "scale": (42, 74, 102)},
-            {"name": "SlashBlastCloud4x4", "parent": 1, "pivot": (175, 0, 56), "tex_id": 7, "rows": 4, "cols": 4, "speed": 180, "lat": 68, "grav": -60, "life": 0.48, "rate": [(0, 62), (220, 32), (420, 0)], "l": 52, "w": 52, "c1": (1.0, 0.98, 0.86), "c2": (1.0, 0.88, 0.44), "c3": (0.56, 0.95, 1.0), "alpha": (235, 175, 0), "scale": (36, 66, 94)},
-            {"name": "SlashShards", "parent": 1, "pivot": (175, 0, 56), "tex_id": 9, "head_or_tail": "Head", "speed": 340, "lat": 78, "grav": 220, "life": 0.42, "squirt": True, "rate": [(0, 26), (75, 0)], "l": 44, "w": 44, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.52), "c3": (0.58, 0.95, 1.0), "alpha": (255, 220, 0), "scale": (26, 18, 6)},
-            {"name": "SlashSparks", "parent": 1, "pivot": (175, 0, 56), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.95, "speed": 310, "lat": 72, "grav": 40, "life": 0.42, "rate": [(0, 42), (340, 18), (440, 0)], "l": 52, "w": 52, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.88, 0.48), "c3": (0.58, 0.94, 1.0), "alpha": (255, 220, 0), "scale": (22, 15, 5)},
+            {"name": "SlashInkMist4x4", "parent": 1, "pivot": (172, 0, 56), "tex_id": 8, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 150, "lat": 72, "grav": -35, "life": 0.50, "rate": [(0, 38), (260, 22), (520, 0)], "l": 56, "w": 56, "c1": (0.20, 0.24, 0.34), "c2": (0.12, 0.14, 0.20), "c3": (0.07, 0.08, 0.12), "alpha": (190, 135, 0), "scale": (44, 78, 108)},
+            {"name": "SlashBlastCloud4x4", "parent": 1, "pivot": (178, 0, 56), "tex_id": 7, "rows": 4, "cols": 4, "speed": 195, "lat": 68, "grav": -60, "life": 0.46, "rate": [(0, 48), (260, 26), (520, 0)], "l": 52, "w": 52, "c1": (1.0, 0.98, 0.86), "c2": (1.0, 0.88, 0.44), "c3": (0.56, 0.95, 1.0), "alpha": (240, 180, 0), "scale": (38, 70, 98)},
+            {"name": "SlashShards", "parent": 2, "pivot": (176, 0, 62), "tex_id": 9, "head_or_tail": "Head", "speed": 380, "lat": 78, "grav": 220, "life": 0.42, "squirt": True, "rate": [(0, 0), (135, 24), (200, 0)], "l": 46, "w": 46, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.52), "c3": (0.58, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (28, 18, 6)},
+            {"name": "SlashSparks", "parent": 1, "pivot": (175, 0, 56), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.95, "speed": 330, "lat": 72, "grav": 40, "life": 0.42, "rate": [(0, 38), (440, 18), (540, 0)], "l": 52, "w": 52, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.88, 0.48), "c3": (0.58, 0.94, 1.0), "alpha": (255, 220, 0), "scale": (22, 15, 5)},
         ],
-    }, 240.0))
+    }, 320.0))
 
     # 3) JinhsiTemporalRing (W 岁华凌空旋转月相时序法阵 & 升空爆裂灵雾晶碎)
     specs.append(("jinhsi/models/JinhsiTemporalRing.mdx", {
@@ -984,14 +1019,20 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 360.0))
 
-    # 6) JinhsiDragonDive (E 惊龙破空专用：纯空中俯冲的白龙「角」+ 星尘尾焰，彻底无任何地面光环！)
+    # 6) JinhsiDragonDive (E 惊龙破空专用：三段完整白龙演出——破云俯冲出场 0..200ms -> 龙嘴锁定喷吐 200..860ms -> 昂首腾空散华退场 860..1180ms！)
+    def shift_mesh(mesh: Mesh, dx: float, dy: float, dz: float) -> Mesh:
+        mv, mf, mu = mesh
+        return [(v[0] + dx, v[1] + dy, v[2] + dz) for v in mv], mf, mu
+
     dragon_core = build_jue_dragon_mesh(scale=1.18)
     dragon_aura = build_jue_dragon_mesh(scale=1.28)
+    dive_core = shift_mesh(dragon_core, 125.0 - 142.0 * 1.18, 0.0, 165.0 - 84.0 * 1.18)
+    dive_aura = shift_mesh(dragon_aura, 125.0 - 142.0 * 1.28, 0.0, 165.0 - 84.0 * 1.28)
     specs.append(("jinhsi/models/JinhsiDragonDive.mdx", {
         "name": "JinhsiDragonDive",
-        "bounds_radius": 460.0,
-        "preview_ortho": 290.0,
-        "sequences": [("Birth", 0, 120, True), ("Stand", 140, 720, False), ("Death", 750, 960, True)],
+        "bounds_radius": 520.0,
+        "preview_ortho": 310.0,
+        "sequences": [("Birth", 0, 200, True), ("Stand", 210, 860, False), ("Death", 880, 1180, True)],
         "textures": VFX_TEXS,
         "materials": [
             {"tex_id": 4, "filter_mode": "Blend",    "unshaded": False, "two_sided": False, "no_depth_set": False, "alpha": 1.0},
@@ -999,32 +1040,34 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "JueDive", "parent": 0, "pivot": (0, 0, 95),
-             "trn": [(0, -85, 0, 110), (180, 5, 0, 128), (520, 78, 0, 82), (720, 110, 0, 52), (960, 145, 0, 10)],
-             "rot": [(0, 0, 10, -14), (240, 0, 18, 6), (520, 0, 26, 22), (720, 0, 32, 32), (960, 0, 38, 42)],
-             "scl": [(0, 0.55), (120, 1.06), (520, 1.12), (750, 0.96), (960, 0.18)]},
+            {"name": "JueDive", "parent": 0, "pivot": (125.0, 0.0, 165.0),
+             "trn": [(0, -195, -55, 135), (100, -75, -18, 52), (200, 0, 0, 0), (520, -4, 0, 3), (860, 0, 0, 0), (1020, 65, 22, 95), (1180, 145, 48, 220)],
+             "rot": [(0, 0, 40, -28), (110, 0, 24, -10), (200, 0, 16, 0), (520, 0, 20, 0), (860, 0, 16, 0), (1020, 0, -34, 18), (1180, 0, -52, 32)],
+             "scl": [(0, 0.14), (110, 0.85), (200, 1.00), (860, 1.00), (1040, 0.68), (1180, 0.08)]},
         ],
         "geosets": [
-            {"geo": dragon_core, "material_id": 0, "bone_id": 1},
-            {"geo": dragon_aura, "material_id": 1, "bone_id": 1},
+            {"geo": dive_core, "material_id": 0, "bone_id": 1},
+            {"geo": dive_aura, "material_id": 1, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.98, 0.99, 1.00), "alpha": [(0, 0.0), (45, 0.98), (720, 0.96), (960, 0.0)]},
-            {"geoset_id": 1, "color": (0.62, 0.94, 1.00), "alpha": [(0, 0.0), (45, 0.58), (720, 0.52), (960, 0.0)]},
+            {"geoset_id": 0, "color": (0.98, 0.99, 1.00), "alpha": [(0, 0.0), (90, 0.98), (860, 0.96), (1060, 0.55), (1180, 0.0)]},
+            {"geoset_id": 1, "color": (0.62, 0.94, 1.00), "alpha": [(0, 0.0), (90, 0.58), (860, 0.52), (1060, 0.30), (1180, 0.0)]},
         ],
         "emitters": [
-            {"name": "DiveTrailCloud", "parent": 1, "pivot": (-75, 0, 36), "tex_id": 7, "rows": 4, "cols": 4, "speed": 140, "lat": 65, "grav": -40, "life": 0.52, "rate": [(0, 0), (60, 42), (700, 38), (750, 0)], "l": 55, "w": 55, "c1": (1.0, 0.98, 0.88), "c2": (1.0, 0.88, 0.44), "c3": (0.58, 0.95, 1.0), "alpha": (220, 160, 0), "scale": (36, 62, 86)},
-            {"name": "DiveShards", "parent": 1, "pivot": (-45, 0, 40), "tex_id": 9, "head_or_tail": "Head", "speed": 260, "lat": 72, "grav": 160, "life": 0.46, "rate": [(0, 0), (80, 24), (700, 18), (750, 0)], "l": 55, "w": 55, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.48), "c3": (0.58, 0.95, 1.0), "alpha": (255, 220, 0), "scale": (24, 16, 6)},
-            {"name": "DiveSparks", "parent": 1, "pivot": (-60, 0, 38), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.95, "speed": 210, "lat": 78, "grav": 60, "life": 0.48, "rate": [(0, 0), (60, 32), (700, 30), (750, 0)], "l": 60, "w": 60, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.92, 0.52), "c3": (0.58, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (26, 18, 6)},
+            {"name": "EntryGateCloud4x4", "parent": 0, "pivot": (-65, -45, 290), "tex_id": 7, "rows": 4, "cols": 4, "speed": 185, "lat": 72, "grav": -40, "life": 0.48, "rate": [(0, 56), (160, 0)], "l": 72, "w": 72, "c1": (1.0, 0.98, 0.88), "c2": (1.0, 0.88, 0.44), "c3": (0.58, 0.95, 1.0), "alpha": (235, 175, 0), "scale": (64, 128, 172)},
+            {"name": "MouthFlare", "parent": 1, "pivot": (125.0, 0.0, 165.0), "tex_id": 3, "head_or_tail": "Head", "speed": 180, "lat": 45, "grav": 0, "life": 0.36, "rate": [(0, 0), (180, 26), (840, 22), (880, 0)], "l": 16, "w": 16, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.92, 0.56), "c3": (0.58, 0.95, 1.0), "alpha": (255, 220, 0), "scale": (32, 22, 8)},
+            {"name": "DiveTrailCloud", "parent": 1, "pivot": (-118, 0, 102), "tex_id": 7, "rows": 4, "cols": 4, "speed": 140, "lat": 65, "grav": -40, "life": 0.50, "rate": [(0, 0), (60, 32), (960, 24), (1020, 0)], "l": 55, "w": 55, "c1": (1.0, 0.98, 0.88), "c2": (1.0, 0.88, 0.44), "c3": (0.58, 0.95, 1.0), "alpha": (220, 160, 0), "scale": (36, 62, 86)},
+            {"name": "ExitGateCloud4x4", "parent": 1, "pivot": (40, 0, 165), "tex_id": 7, "rows": 4, "cols": 4, "speed": 210, "lat": 78, "grav": -80, "life": 0.52, "rate": [(0, 0), (850, 58), (1060, 0)], "l": 70, "w": 70, "c1": (1.0, 0.98, 0.88), "c2": (1.0, 0.88, 0.44), "c3": (0.58, 0.95, 1.0), "alpha": (235, 175, 0), "scale": (58, 122, 168)},
+            {"name": "ExitShards", "parent": 1, "pivot": (60, 0, 165), "tex_id": 9, "head_or_tail": "Head", "speed": 340, "lat": 76, "grav": 180, "life": 0.46, "squirt": True, "rate": [(0, 0), (860, 26), (940, 0)], "l": 55, "w": 55, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.48), "c3": (0.58, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (28, 18, 6)},
         ],
-    }, 360.0))
+    }, 520.0))
 
-    # 7) JinhsiJuSpiritUlt (R 移岁诛邪·岁主降临：精雕白龙 + 单层发丝日冕印 + 俯冲龙焰爆发云/暗墨烟浪/菱形晶碎)
+    # 7) JinhsiJuSpiritUlt (R 移岁诛邪·岁主降临：高空云门破空入场 0..320ms -> 绕场俯冲降临 320..1280ms -> 昂首腾空散华退场 1280..1860ms)
     specs.append(("jinhsi/models/JinhsiJuSpiritUlt.mdx", {
         "name": "JinhsiJuSpiritUlt",
-        "bounds_radius": 560.0,
-        "preview_ortho": 330.0,
-        "sequences": [("Birth", 0, 160, True), ("Stand", 180, 1520, False), ("Death", 1550, 1920, True)],
+        "bounds_radius": 580.0,
+        "preview_ortho": 340.0,
+        "sequences": [("Birth", 0, 300, True), ("Stand", 320, 1280, False), ("Death", 1300, 1860, True)],
         "textures": VFX_TEXS,
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": 1.0},
@@ -1035,12 +1078,12 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
             {"name": "JueDragon", "parent": 0, "pivot": (0, 0, 130),
-             "trn": [(0, -145, 0, 180), (220, -60, 0, 210), (750, 10, 0, 135), (1250, 65, 0, 65), (1520, 95, 0, 24), (1920, 120, 0, -40)],
-             "rot": [(0, 0, 18, -32), (380, 0, 24, 15), (750, 0, 28, 70), (1150, 0, 32, 135), (1520, 0, 38, 190), (1920, 0, 44, 220)],
-             "scl": [(0, 0.55), (160, 1.08), (850, 1.18), (1450, 1.12), (1920, 0.22)]},
+             "trn": [(0, -240, -70, 340), (180, -105, -25, 235), (320, -20, 0, 175), (780, 18, 0, 125), (1280, 65, 25, 55), (1580, 135, 55, 195), (1860, 190, 80, 340)],
+             "rot": [(0, 0, 38, -42), (180, 0, 26, -12), (320, 0, 22, 18), (780, 0, 28, 86), (1280, 0, 34, 155), (1560, 0, -28, 215), (1860, 0, -52, 265)],
+             "scl": [(0, 0.14), (180, 0.88), (320, 1.12), (900, 1.18), (1280, 1.12), (1600, 0.68), (1860, 0.08)]},
             {"name": "EclipseSeal", "parent": 0, "pivot": (0, 0, 12),
-             "rot": [(0, 0, 0, 0), (960, 0, 0, -180), (1920, 0, 0, -360)],
-             "scl": [(0, 0.42), (110, 1.12), (1520, 1.20), (1920, 1.38)]},
+             "rot": [(0, 0, 0, 0), (930, 0, 0, -180), (1860, 0, 0, -360)],
+             "scl": [(0, 0.35), (140, 1.12), (1280, 1.20), (1650, 1.32), (1860, 1.44)]},
         ],
         "geosets": [
             {"geo": bam.make_quad_panel((-295, -295, 6), (295, -295, 6), (295, 295, 6), (-295, 295, 6)), "material_id": 0, "bone_id": 2},
@@ -1049,16 +1092,17 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
             {"geo": bam.make_quad_panel((-285, -285, 14), (285, -285, 14), (285, 285, 14), (-285, 285, 14)), "material_id": 3, "bone_id": 2},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (65, 0.88), (1520, 0.80), (1920, 0.0)]},
-            {"geoset_id": 1, "color": (0.98, 0.99, 1.00), "alpha": [(0, 0.0), (65, 0.98), (1520, 0.98), (1920, 0.0)]},
-            {"geoset_id": 2, "color": (0.64, 0.94, 1.00), "alpha": [(0, 0.0), (65, 0.58), (1520, 0.54), (1920, 0.0)]},
-            {"geoset_id": 3, "color": (1.00, 0.92, 0.56), "alpha": [(0, 0.0), (65, 0.72), (1520, 0.65), (1920, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (80, 0.88), (1280, 0.80), (1650, 0.42), (1860, 0.0)]},
+            {"geoset_id": 1, "color": (0.98, 0.99, 1.00), "alpha": [(0, 0.0), (110, 0.98), (1280, 0.98), (1620, 0.52), (1860, 0.0)]},
+            {"geoset_id": 2, "color": (0.64, 0.94, 1.00), "alpha": [(0, 0.0), (110, 0.58), (1280, 0.54), (1620, 0.28), (1860, 0.0)]},
+            {"geoset_id": 3, "color": (1.00, 0.92, 0.56), "alpha": [(0, 0.0), (80, 0.72), (1280, 0.65), (1650, 0.35), (1860, 0.0)]},
         ],
         "emitters": [
-            {"name": "JueStarTrail", "parent": 1, "pivot": (-85, 0, 40), "tex_id": 3, "head_or_tail": "Head", "speed": 210, "lat": 85, "grav": 90, "life": 0.54, "rate": [(0, 0), (120, 38), (1500, 38), (1560, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.92, 0.52), "c3": (0.58, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (30, 20, 6)},
-            {"name": "DiveInkSmoke4x4", "parent": 0, "pivot": (0, 0, 32), "tex_id": 8, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 240, "lat": 70, "grav": -60, "life": 0.78, "rate": [(0, 0), (380, 48), (880, 24), (1180, 0)], "l": 120, "w": 120, "c1": (0.20, 0.22, 0.30), "c2": (0.12, 0.14, 0.18), "c3": (0.06, 0.07, 0.10), "alpha": (200, 145, 0), "scale": (72, 144, 194)},
-            {"name": "DiveFireCloud4x4", "parent": 0, "pivot": (0, 0, 28), "tex_id": 7, "rows": 4, "cols": 4, "speed": 270, "lat": 66, "grav": -110, "life": 0.70, "rate": [(0, 0), (380, 58), (880, 30), (1180, 0)], "l": 110, "w": 110, "c1": (1.0, 0.98, 0.86), "c2": (1.0, 0.86, 0.38), "c3": (0.56, 0.95, 1.0), "alpha": (245, 195, 0), "scale": (68, 138, 188)},
-            {"name": "DiveCrystalShards", "parent": 0, "pivot": (0, 0, 32), "tex_id": 9, "head_or_tail": "Head", "speed": 540, "lat": 78, "grav": 280, "life": 0.52, "squirt": True, "rate": [(0, 0), (400, 24), (470, 0)], "l": 85, "w": 85, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.48), "c3": (0.56, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (32, 22, 8)},
+            {"name": "UltEntryCloud4x4", "parent": 0, "pivot": (-210, -60, 320), "tex_id": 7, "rows": 4, "cols": 4, "speed": 210, "lat": 72, "grav": -40, "life": 0.52, "rate": [(0, 56), (220, 0)], "l": 85, "w": 85, "c1": (1.0, 0.98, 0.88), "c2": (1.0, 0.88, 0.44), "c3": (0.58, 0.95, 1.0), "alpha": (235, 175, 0), "scale": (72, 140, 188)},
+            {"name": "JueStarTrail", "parent": 1, "pivot": (-85, 0, 40), "tex_id": 3, "head_or_tail": "Head", "speed": 210, "lat": 85, "grav": 90, "life": 0.54, "rate": [(0, 0), (120, 34), (1560, 34), (1640, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.92, 0.52), "c3": (0.58, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (30, 20, 6)},
+            {"name": "DiveInkSmoke4x4", "parent": 0, "pivot": (0, 0, 32), "tex_id": 8, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 240, "lat": 70, "grav": -60, "life": 0.76, "rate": [(0, 0), (420, 44), (920, 22), (1200, 0)], "l": 120, "w": 120, "c1": (0.20, 0.22, 0.30), "c2": (0.12, 0.14, 0.18), "c3": (0.06, 0.07, 0.10), "alpha": (200, 145, 0), "scale": (72, 144, 194)},
+            {"name": "DiveFireCloud4x4", "parent": 0, "pivot": (0, 0, 28), "tex_id": 7, "rows": 4, "cols": 4, "speed": 270, "lat": 66, "grav": -110, "life": 0.68, "rate": [(0, 0), (420, 52), (920, 26), (1200, 0)], "l": 110, "w": 110, "c1": (1.0, 0.98, 0.86), "c2": (1.0, 0.86, 0.38), "c3": (0.56, 0.95, 1.0), "alpha": (245, 195, 0), "scale": (68, 138, 188)},
+            {"name": "UltExitShards", "parent": 1, "pivot": (0, 0, 60), "tex_id": 9, "head_or_tail": "Head", "speed": 420, "lat": 76, "grav": 180, "life": 0.48, "squirt": True, "rate": [(0, 0), (1300, 28), (1440, 0)], "l": 75, "w": 75, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.48), "c3": (0.56, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (32, 22, 8)},
         ],
     }, 680.0))
 

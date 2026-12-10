@@ -816,14 +816,27 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         sfx(SFX.slice, hx, hy, 0.05)
         local inc = opts.jinhsiIncarnation == true
         local reach = opts.actualReach or (inc and 660 or 440)
-        local sx, sy = polar(hx, hy, 64, yaw)
-        local slashScale = inc and 1.35 or 1.08
-        timed(VFX.jhSlash, sx, sy, 0.62, { scale = slashScale, yawDeg = yaw, z = terZ(sx, sy) + (inc and 36 or 0) }, true)
-        local ex, ey = polar(hx, hy, reach * (inc and 0.85 or 0.68), yaw)
-        timed(VFX.jhImpact, ex, ey, 0.52, { scale = inc and 0.72 or 0.54, z = terZ(ex, ey) + 8 }, true)
+        local sx, sy = polar(hx, hy, 54, yaw)
+        local slashScale = inc and 1.35 or 1.12
+        timed(VFX.jhSlash, sx, sy, 0.76, { scale = slashScale, yawDeg = yaw, z = terZ(sx, sy) + (inc and 34 or 0) }, true)
+        -- 第 2 拍：0.14s 扇形御剑流光剑气齐射
+        after(0.14, function()
+            sfx(SFX.arrow, hx, hy, 0.05)
+            local bx, by = polar(hx, hy, 120, yaw)
+            local bz = terZ(bx, by) + (inc and 74 or 52)
+            for _, offDeg in ipairs({ 0, 16, -16 }) do
+                timed(VFX.jhBolt, bx, by, 0.42, { scale = inc and 1.02 or 0.88, yawDeg = yaw + offDeg, z = bz }, true)
+            end
+        end)
+        -- 第 3 拍：0.24s 终点剑气爆裂晶碎
+        local ex, ey = polar(hx, hy, reach * (inc and 0.84 or 0.70), yaw)
+        after(0.24, function()
+            sfx(SFX.slice, ex, ey, 0.05)
+            timed(VFX.jhImpact, ex, ey, 0.62, { scale = inc and 0.90 or 0.72, z = terZ(ex, ey) + 8 }, true)
+        end)
         if inc then
             local mx, my = polar(hx, hy, reach * 0.50, yaw)
-            timed(VFX.jhSlash, mx, my, 0.55, { scale = 1.15, yawDeg = yaw + 18, z = terZ(mx, my) + 28 }, true)
+            timed(VFX.jhSlash, mx, my, 0.65, { scale = 1.15, yawDeg = yaw + 18, z = terZ(mx, my) + 28 }, true)
         end
     elseif slot == "w" then
         sfx(SFX.holy, hx, hy, 0.05)
@@ -835,9 +848,14 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         local b = opts.jinhsiBeam or {}
         local consumed = b.consumed or 0
         local ratio = math.max(0.0, math.min(1.0, consumed / 40.0))
+        local dragonX = b.dragonX or hx
+        local dragonY = b.dragonY or hy
+        local dragonZ = b.dragonZ or (terZ(dragonX, dragonY) + 12)
+        local dragonScale = b.dragonScale or (0.78 + ratio * 0.22)
+        local dragonYaw = b.dragonYaw or yaw
         local srcX = b.srcX or hx
         local srcY = b.srcY or hy
-        local srcZ = b.srcZ or (terZ(srcX, srcY) + 92)
+        local srcZ = b.srcZ or (terZ(srcX, srcY) + 145)
         local endX = b.endX or tx
         local endY = b.endY or ty
         local dstZ = b.dstZ or (terZ(endX, endY) + 18)
@@ -852,19 +870,20 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         if consumed >= 20 and Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
             pcall(Bridge.Player.shakeAll, 10 + math.floor(ratio * 6), 14, 0.34)
         end
-        -- 头顶白龙「角」纯空中俯冲（无任何地面光环，带 yaw 朝向目标方向）
-        timed(VFX.jhDragonDive, srcX, srcY, 0.78, { scale = 0.72 + ratio * 0.24, yawDeg = beamYaw, z = terZ(srcX, srcY) + 52 }, true)
-        -- 3D 俯仰龙息主光束（0.72s 一次性爆发）与配对落点灼烧（0.78s）+ 0.56s 光束蓄满终结重型核爆！
-        timed(VFX.jhBeam, srcX, srcY, 0.72, {
-            z = srcZ,
-            yawDeg = beamYaw,
-            pitchDeg = pitchDeg,
-            scaleX = scaleX,
-            scaleY = widthScale,
-            scaleZ = widthScale,
-        }, true)
-        timed(VFX.jhImpact, endX, endY, 0.78, { scale = impactScale * 0.85, z = dstZ }, true)
-        after(0.56, function()
+        -- 白龙「角」完整三段出场→龙嘴蓄势→散华退场（1.20s），0.18s 锁定龙嘴后直喷 3D 龙息，0.68s 蓄满终结核爆！
+        timed(VFX.jhDragonDive, dragonX, dragonY, 1.20, { scale = dragonScale, yawDeg = dragonYaw, z = dragonZ }, true)
+        after(0.18, function()
+            timed(VFX.jhBeam, srcX, srcY, 0.68, {
+                z = srcZ,
+                yawDeg = beamYaw,
+                pitchDeg = pitchDeg,
+                scaleX = scaleX,
+                scaleY = widthScale,
+                scaleZ = widthScale,
+            }, true)
+            timed(VFX.jhImpact, endX, endY, 0.74, { scale = impactScale * 0.85, z = dstZ }, true)
+        end)
+        after(0.68, function()
             sfx(SFX.cataclysm, endX, endY, 0.05)
             sfx(SFX.shockwave, endX, endY, 0.05)
             if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
@@ -873,7 +892,7 @@ local function playJinhsi(caster, slot, tx, ty, opts)
             timed(VFX.jhNuke, endX, endY, 1.45, { scale = 1.05 + ratio * 0.52, z = dstZ }, true)
         end)
         if b.hasFissure then
-            after(0.95, function()
+            after(1.05, function()
                 timed(VFX.jhImpact, endX, endY, 0.65, { scale = 0.58, z = dstZ }, true)
             end)
         end
@@ -885,7 +904,7 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
             pcall(Bridge.Player.shakeAll, 13, 15, 0.40)
         end
-        timed(VFX.jhDragon, tx, ty, 1.65, { scale = rRad / 255.0, yawDeg = yaw, z = terZ(tx, ty) + 12 }, true)
+        timed(VFX.jhDragon, tx, ty, 1.90, { scale = rRad / 255.0, yawDeg = yaw, z = terZ(tx, ty) + 12 }, true)
         after(0.45, function()
             sfx(SFX.cataclysm, tx, ty, 0.05)
             timed(VFX.jhNuke, tx, ty, 1.35, { scale = rRad / 290.0, z = terZ(tx, ty) + 12 }, true)

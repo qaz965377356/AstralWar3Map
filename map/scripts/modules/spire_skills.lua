@@ -1835,14 +1835,6 @@ function SpireSkills.cast(unit, slot, opts)
                         Bridge.Effect.move(auraFx, cx, cy, terSrcZ + 14)
                     end
                     -- 每 0.15s 在地面扫射轨迹留下一道高能等离子波动与扩张冲击波（同时最多 4~5 个句柄，参考图级地面波动！）
-<<<<<<< HEAD
-                    if stepIdx % 3 == 0 and Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                        Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.85, {
-                            scale = slv >= 2 and 1.28 or 1.15,
-                            yawDeg = curYaw,
-                            z = hitWorldZ,
-                        }, { core = true })
-=======
                     if wakeAccum >= 0.15 - 1e-4 then
                         wakeAccum = wakeAccum - 0.15
                         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
@@ -1852,7 +1844,6 @@ function SpireSkills.cast(unit, slot, opts)
                                 z = hitWorldZ,
                             }, { core = true })
                         end
->>>>>>> origin/main
                     end
 
                     -- 每 0.20s 确定性伤害与星辉刷新
@@ -2386,11 +2377,20 @@ function SpireSkills.cast(unit, slot, opts)
                 end
                 return 0
             end
-            local srcZ = terZ(hx, hy) + (inIncarnation and 126 or 92)
+            local ratio = math.max(0.0, math.min(1.0, consumed / 40.0))
+            local dragonScale = 0.78 + ratio * 0.22
+            local dragonBaseZ = terZ(hx, hy) + (inIncarnation and 38 or 12)
+            local mouthFwd = math.min(125.0 * dragonScale, math.max(40.0, clampedHoriz - 120.0))
+            local mouthX = hx + math.cos(ang) * mouthFwd
+            local mouthY = hy + math.sin(ang) * mouthFwd
+            local mouthZ = dragonBaseZ + 165.0 * dragonScale
             local dstZ = terZ(endX, endY) + 18
-            local dz = srcZ - dstZ
-            local dist3D = math.sqrt(clampedHoriz * clampedHoriz + dz * dz)
-            local pitchDeg = math.deg(math.atan(dz, clampedHoriz))
+            local bDx, bDy = endX - mouthX, endY - mouthY
+            local beamHoriz = math.max(80, math.sqrt(bDx * bDx + bDy * bDy))
+            local beamYaw = math.deg(math.atan(bDy, bDx))
+            local dz = mouthZ - dstZ
+            local dist3D = math.sqrt(beamHoriz * beamHoriz + dz * dz)
+            local pitchDeg = math.deg(math.atan(dz, beamHoriz))
             local scaleX = dist3D / 760.0
 
             local halfW = 145 + consumed * 1.2
@@ -2457,13 +2457,18 @@ function SpireSkills.cast(unit, slot, opts)
             end
 
             jinhsiBeam = {
-                srcX = hx,
-                srcY = hy,
-                srcZ = srcZ,
+                dragonX = hx,
+                dragonY = hy,
+                dragonZ = dragonBaseZ,
+                dragonScale = dragonScale,
+                dragonYaw = deg,
+                srcX = mouthX,
+                srcY = mouthY,
+                srcZ = mouthZ,
                 endX = endX,
                 endY = endY,
                 dstZ = dstZ,
-                yawDeg = deg,
+                yawDeg = beamYaw,
                 pitchDeg = pitchDeg,
                 scaleX = scaleX,
                 consumed = consumed,
