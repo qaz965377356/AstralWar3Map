@@ -19,6 +19,7 @@ local function simulateHeroBuild(heroId, floor, withEquip)
     local hp = b.hp + p.hp * lvGain
     local dmg = b.dmg + p.dmg * lvGain
     local armor = b.armor + p.armor * lvGain
+    local physRes = (b.physRes or 18) + (p.physRes or 18.0) * lvGain
     local primary = b[hcfg.primary] + p[hcfg.primary] * lvGain
     local spellAmp = 0
     local dmgPct = 0
@@ -61,6 +62,7 @@ local function simulateHeroBuild(heroId, floor, withEquip)
         primary = primary + (w.primary or 0) + (t.primary or 0)
         hp = hp + (a.hp or 0)
         armor = armor + (a.armor or 0)
+        physRes = physRes + (a.physRes or 0)
         spellAmp = spellAmp + (t.spellAmp or 0)
         crit = crit + (t.crit or 0)
         aspd = aspd + (bt.aspd or 0)
@@ -97,7 +99,7 @@ local function simulateHeroBuild(heroId, floor, withEquip)
     local ehp = hp / Balance.armorMitigation(armor)
 
     return {
-        lv = lv, hp = hp, armor = armor, ehp = ehp,
+        lv = lv, hp = hp, armor = armor, physRes = physRes, ehp = ehp,
         singleDps = singleTargetDps, aoeDps = aoeClearDps,
         power = math.sqrt(singleTargetDps * ehp),
     }
@@ -213,5 +215,23 @@ end
 
 -- 校验内容库完备性（35 遗物覆盖 5 羁绊）
 assert(#Content.relics == 35, "expected 35 relics, got " .. tostring(#Content.relics))
+
+-- ============================================================================
+-- 5. 校验 1F ~ 15F 物抗直减实战生存护栏（禁用原版护甲后绝不 10 秒秒杀）
+-- ============================================================================
+print("--- [Balance Audit] 1F ~ 15F Flat PhysRes Survival (N1) ---")
+for f = 1, 15 do
+    local fs = Balance.getFloorStats(f, 1, 1, true)
+    local hero = simulateHeroBuild("H008", f, f >= 2)
+    if fs.boss then
+        local bossHit = math.max(1, fs.boss.atk - hero.physRes)
+        local bossHitPct = bossHit / hero.hp
+        assertRange(bossHitPct, 0.020, 0.18, f .. "F boss flat-physRes hit % of Hero HP")
+    else
+        local mobHit = math.max(1, fs.mobAtk - hero.physRes)
+        local mobHitPct = mobHit / hero.hp
+        assertRange(mobHitPct, 0.010, 0.11, f .. "F mob flat-physRes hit % of Hero HP (防开局秒杀)")
+    end
+end
 
 print("PASS  spire_balance_spec: 1-25F TTK, anti-oneshot, low-weight equip & AI role checks passed!")

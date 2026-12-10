@@ -91,23 +91,78 @@ def make_energy_ring(r_in: float, r_out: float, z_in: float, z_out: float, segs:
     return verts, faces, fuvs
 
 
-def make_beam_cylinder(r_bot: float, r_top: float, z0: float, z1: float, segs: int = 16, twist_deg: float = 0.0, u_reps: float = 1.0) -> Mesh:
+def make_beam_cylinder(
+    r_bot: float,
+    r_top: float,
+    z0: float,
+    z1: float,
+    segs: int = 24,
+    twist_deg: float = 0.0,
+    u_reps: float = 1.0,
+    length_segs: int = 8,
+) -> Mesh:
     verts: List[Vec3] = []
     faces: List[Tuple[int, ...]] = []
     fuvs: List[List[Tuple[float, float]]] = []
+    lsegs = max(1, int(length_segs))
     twist = math.radians(twist_deg)
-    for i in range(segs + 1):
-        a0 = (i / segs) * math.tau
-        a1 = a0 + twist
-        verts.append((math.cos(a0) * r_bot, math.sin(a0) * r_bot, z0))
-        verts.append((math.cos(a1) * r_top, math.sin(a1) * r_top, z1))
-    for i in range(segs):
-        i0 = i * 2
-        faces.append((i0, i0 + 2, i0 + 3, i0 + 1))
-        u0 = (i / segs) * u_reps
-        u1 = ((i + 1) / segs) * u_reps
-        fuvs.append([(u0, 0.98), (u1, 0.98), (u1, 0.02), (u0, 0.02)])
+    stride = segs + 1
+    for li in range(lsegs + 1):
+        lu = li / lsegs
+        zz = z0 + (z1 - z0) * lu
+        rr = r_bot + (r_top - r_bot) * lu
+        tw = twist * lu
+        for si in range(segs + 1):
+            a = (si / segs) * math.tau + tw
+            verts.append((math.cos(a) * rr, math.sin(a) * rr, zz))
+    for li in range(lsegs):
+        v0 = 0.98 - (li / lsegs) * 0.96
+        v1 = 0.98 - ((li + 1) / lsegs) * 0.96
+        for si in range(segs):
+            i0 = li * stride + si
+            i1 = i0 + 1
+            i2 = i0 + stride + 1
+            i3 = i0 + stride
+            faces.append((i0, i3, i2, i1))
+            u0 = (si / segs) * u_reps
+            u1 = ((si + 1) / segs) * u_reps
+            fuvs.append([(u0, v0), (u0, v1), (u1, v1), (u1, v0)])
     return verts, faces, fuvs
+
+
+def make_crystal_gem(
+    r_xy: float,
+    h_top: float,
+    h_bot: float,
+    z_center: float = 0.0,
+    segs: int = 8,
+) -> Mesh:
+    verts: List[Vec3] = [(0.0, 0.0, z_center + h_top), (0.0, 0.0, z_center - h_bot)]
+    faces: List[Tuple[int, ...]] = []
+    fuvs: List[List[Tuple[float, float]]] = []
+    for i in range(segs + 1):
+        a = (i / segs) * math.tau
+        verts.append((math.cos(a) * r_xy, math.sin(a) * r_xy, z_center))
+    for i in range(segs):
+        i0 = 2 + i
+        i1 = 2 + i + 1
+        u0 = 0.16 + 0.68 * (i / segs)
+        u1 = 0.16 + 0.68 * ((i + 1) / segs)
+        faces.append((0, i0, i1))
+        fuvs.append([(0.5, 0.12), (u0, 0.50), (u1, 0.50)])
+        faces.append((1, i1, i0))
+        fuvs.append([(0.5, 0.88), (u1, 0.50), (u0, 0.50)])
+    return verts, faces, fuvs
+
+
+def make_spin_keys_z(t0: int, t1: int, turns: float = 1.0) -> List[Tuple[int, float, float, float]]:
+    steps = max(4, int(round(abs(turns) * 4)))
+    keys: List[Tuple[int, float, float, float]] = []
+    for i in range(steps + 1):
+        u = i / steps
+        ms = int(round(t0 + (t1 - t0) * u))
+        keys.append((ms, 0.0, 0.0, u * turns * 360.0))
+    return keys
 
 
 def make_slash_crescent(
@@ -118,7 +173,7 @@ def make_slash_crescent(
     tilt_x_deg: float = 0.0,
     tilt_y_deg: float = 0.0,
     z_lift: float = 14.0,
-    segs: int = 18,
+    segs: int = 28,
 ) -> Mesh:
     verts: List[Vec3] = []
     faces: List[Tuple[int, ...]] = []
@@ -280,8 +335,8 @@ def build_common_specs() -> List[Tuple[str, dict, float]]:
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "RuneSpin", "parent": 0, "pivot": (0, 0, 12), "rot": [(0, 0, 0, 0), (1100, 0, 0, 180), (2300, 0, 0, 360)], "scl": [(0, 0.25), (260, 1.0), (1900, 1.04), (2300, 0.3)]},
-            {"name": "BeamShaft", "parent": 0, "pivot": (0, 0, 0), "rot": [(0, 0, 0, 0), (1100, 0, 0, -180), (2300, 0, 0, -360)], "scl": [(0, 0.2, 0.2, 0.1), (260, 1.0, 1.0, 1.0), (1900, 1.0, 1.0, 1.0), (2300, 0.2, 0.2, 0.1)]},
+            {"name": "RuneSpin", "parent": 0, "pivot": (0, 0, 12), "rot": make_spin_keys_z(0, 2300, 1.0), "scl": [(0, 0.25), (260, 1.0), (1900, 1.04), (2300, 0.3)]},
+            {"name": "BeamShaft", "parent": 0, "pivot": (0, 0, 0), "rot": make_spin_keys_z(0, 2300, -1.0), "scl": [(0, 0.2, 0.2, 0.1), (260, 1.0, 1.0, 1.0), (1900, 1.0, 1.0, 1.0), (2300, 0.2, 0.2, 0.1)]},
             {"name": "RibbonA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(300, 1900, 72.0, 14.0, 300.0, turns=2.0, phase_deg=0.0)},
             {"name": "RibbonB", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(300, 1900, 72.0, 14.0, 300.0, turns=2.0, phase_deg=180.0)},
         ],
@@ -734,7 +789,7 @@ def build_element_specs() -> List[Tuple[str, dict, float]]:
             ],
             "bones": [
                 {"name": "Root", "pivot": (0, 0, 0)},
-                {"name": "AuraRing", "parent": 0, "pivot": (0, 0, 46), "rot": [(0, 0, 0, 0), (750, 0, 0, 180), (1500, 0, 0, 360)], "scl": [(0, 0.25), (200, 1.0), (1200, 1.05), (1500, 0.25)]},
+                {"name": "AuraRing", "parent": 0, "pivot": (0, 0, 46), "rot": make_spin_keys_z(0, 1500, 1.0), "scl": [(0, 0.25), (200, 1.0), (1200, 1.05), (1500, 0.25)]},
                 {"name": "RibOrbA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1230, 58.0, 22.0, 96.0, turns=1.8, phase_deg=0.0)},
                 {"name": "RibOrbB", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1230, 58.0, 96.0, 22.0, turns=1.8, phase_deg=180.0)},
             ],
@@ -756,7 +811,7 @@ def build_element_specs() -> List[Tuple[str, dict, float]]:
             ],
         }, 720.0))
 
-        # ElementMark* (头顶高辨识度 3D 旋转元素印记：放大 25% + 平滑同色流光环)
+        # ElementMark* (立体浮空八角菱晶 + 水平柔光元素符文环 + 柔光光晕，彻底消灭交叉纸片陀螺仪！)
         specs.append((f"elements/models/ElementMark{ename}.mdx", {
             "name": f"ElementMark{ename}",
             "bounds_radius": 220.0,
@@ -764,27 +819,30 @@ def build_element_specs() -> List[Tuple[str, dict, float]]:
             "sequences": [("Birth", 0, 200, True), ("Stand", 233, 1200, False), ("Death", 1233, 1500, True)],
             "textures": etexs,
             "materials": [
-                {"tex_id": 0, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (160, 1.0), (1200, 1.0), (1500, 0.0)]},
+                {"tex_id": 0, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (160, 0.94), (1200, 0.94), (1500, 0.0)]},
                 {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.78},
             ],
             "bones": [
                 {"name": "Root", "pivot": (0, 0, 0)},
-                {"name": "CrestSpin", "parent": 0, "pivot": (0, 0, 48), "rot": [(0, 0, 0, 0), (750, 0, 0, 180), (1500, 0, 0, 360)], "trn": [(0, 0, 0, 0), (720, 0, 0, 12), (1440, 0, 0, 0)], "scl": [(0, 0.2), (180, 1.08), (1200, 1.04), (1500, 0.2)]},
-                {"name": "MarkHaloOrb", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1230, 54.0, 46.0, 52.0, turns=2.0, phase_deg=0.0)},
+                {"name": "CrestSpin", "parent": 0, "pivot": (0, 0, 52), "rot": make_spin_keys_z(0, 1500, 1.0), "trn": [(0, 0, 0, 0), (720, 0, 0, 10), (1440, 0, 0, 0)], "scl": [(0, 0.2), (180, 1.04), (1200, 1.02), (1500, 0.2)]},
+                {"name": "MarkHaloOrb", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1230, 50.0, 42.0, 52.0, turns=2.0, phase_deg=0.0)},
             ],
             "geosets": [
-                {"geo": make_crossed_planes(84.0, 84.0, 54.0, 3), "material_id": 0, "bone_id": 1},
-                {"geo": make_energy_ring(34.0, 58.0, 40.0, 44.0, 28, True), "material_id": 0, "bone_id": 1},
+                {"geo": make_crystal_gem(16.0, 26.0, 22.0, 62.0, segs=8), "material_id": 0, "bone_id": 1},
+                {"geo": make_quad_xy(48.0, 36.0), "material_id": 0, "bone_id": 1},
+                {"geo": make_energy_ring(30.0, 52.0, 38.0, 42.0, 32, True), "material_id": 0, "bone_id": 1},
             ],
             "geoset_anims": [
-                {"geoset_id": 0, "color": pal["c1"], "alpha": [(0, 0.0), (160, 1.0), (1200, 1.0), (1500, 0.0)]},
-                {"geoset_id": 1, "color": pal["c2"], "alpha": [(0, 0.0), (160, 0.94), (1200, 0.94), (1500, 0.0)]},
+                {"geoset_id": 0, "color": pal["c1"], "alpha": [(0, 0.0), (160, 0.96), (1200, 0.96), (1500, 0.0)]},
+                {"geoset_id": 1, "color": pal["c1"], "alpha": [(0, 0.0), (160, 0.88), (1200, 0.88), (1500, 0.0)]},
+                {"geoset_id": 2, "color": pal["c2"], "alpha": [(0, 0.0), (160, 0.86), (1200, 0.86), (1500, 0.0)]},
             ],
             "ribbons": [
-                {"name": f"MarkRib_{ename}", "parent": 2, "pivot": (0, 0, 0), "height_above": 7, "height_below": 7, "alpha": 0.78, "life": 0.30, "rate": 46, "material_id": 1, "color": pal["c2"], "visibility": [(0, 0), (200, 1), (1200, 1), (1240, 0)]},
+                {"name": f"MarkRib_{ename}", "parent": 2, "pivot": (0, 0, 0), "height_above": 6, "height_below": 6, "alpha": 0.74, "life": 0.28, "rate": 46, "material_id": 1, "color": pal["c2"], "visibility": [(0, 0), (200, 1), (1200, 1), (1240, 0)]},
             ],
             "emitters": [
-                {"name": f"MarkSpark_{ename}", "parent": 0, "pivot": (0, 0, 52), "tex_id": 3, "head_or_tail": "Tail" if ename == "Thunder" else "Head", "tail_length": 0.85, "speed": 125 if ename == "Thunder" else 78, "lat": 120, "grav": -25, "life": 0.55, "rate": [(0, 0), (180, 30 if ename == "Thunder" else 20), (1200, 30 if ename == "Thunder" else 20), (1240, 0)], "l": 44, "w": 44, "c1": pal["c1"], "c2": pal["c2"], "c3": pal["c3"], "alpha": (255, 210, 0), "scale": (14, 9, 3)},
+                {"name": f"MarkAuraGlow_{ename}", "parent": 0, "pivot": (0, 0, 62), "tex_id": 3, "head_or_tail": "Head", "speed": 10, "lat": 180, "grav": 0, "life": 0.45, "rate": [(0, 0), (180, 8), (1200, 8), (1240, 0)], "l": 14, "w": 14, "c1": pal["c1"], "c2": pal["c2"], "c3": pal["c3"], "alpha": (165, 110, 0), "scale": (42, 62, 74)},
+                {"name": f"MarkSpark_{ename}", "parent": 0, "pivot": (0, 0, 52), "tex_id": 3, "head_or_tail": "Tail" if ename == "Thunder" else "Head", "tail_length": 0.85, "speed": 115 if ename == "Thunder" else 70, "lat": 120, "grav": -25, "life": 0.52, "rate": [(0, 0), (180, 22), (1200, 22), (1240, 0)], "l": 44, "w": 44, "c1": pal["c1"], "c2": pal["c2"], "c3": pal["c3"], "alpha": (245, 200, 0), "scale": (13, 9, 3)},
             ],
         }, 720.0))
 
@@ -819,8 +877,8 @@ def build_element_specs() -> List[Tuple[str, dict, float]]:
         ],
         "geosets": [
             {"geo": make_quad_xy(190.0, 6.0), "material_id": 0, "bone_id": 0},
-            {"geo": make_energy_ring(76.0, 168.0, 14.0, 44.0, 24, True), "material_id": 1, "bone_id": 1},
-            {"geo": make_crossed_planes(165.0, 185.0, 82.0, 3), "material_id": 2, "bone_id": 2},
+            {"geo": make_energy_ring(76.0, 168.0, 14.0, 44.0, 32, True), "material_id": 1, "bone_id": 1},
+            {"geo": make_crystal_gem(34.0, 72.0, 48.0, 78.0, segs=10), "material_id": 2, "bone_id": 2},
         ],
         "geoset_anims": [
             {"geoset_id": 0, "alpha": [(0, 0.0), (110, 0.72), (500, 0.45), (800, 0.0)]},
@@ -977,11 +1035,14 @@ def build_hero_loot_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 700.0))
 
-    # 4..6) LootBeamR1..R3 (高饱和稀有度区隔 + 顶部柔滑渐隐光柱 + 分层结构递增)
+    # 4..9) LootBeamR1..R6 (全 6 阶饱和稀有度区隔 + 8 段细分平滑光柱 + 0 FM3)
     loot_tiers = [
         (1, 210.0, (0.88, 0.93, 1.0),  (0.70, 0.80, 0.94), (0.48, 0.60, 0.80)),
         (2, 255.0, (0.52, 1.0, 0.68),  (0.10, 0.92, 0.36), (0.04, 0.62, 0.22)),
         (3, 305.0, (0.58, 0.90, 1.0),  (0.14, 0.56, 1.0),  (0.06, 0.30, 0.94)),
+        (4, 345.0, (0.86, 0.56, 1.0),  (0.68, 0.22, 1.0),  (0.44, 0.08, 0.86)),
+        (5, 390.0, (1.0, 0.94, 0.58),  (1.0, 0.66, 0.12),  (0.88, 0.36, 0.04)),
+        (6, 435.0, (1.0, 0.78, 0.68),  (1.0, 0.20, 0.24),  (0.76, 0.06, 0.14)),
     ]
     for tier, height, c1, c2, c3 in loot_tiers:
         ltexs = [
@@ -992,9 +1053,9 @@ def build_hero_loot_specs() -> List[Tuple[str, dict, float]]:
         ]
         bones = [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "PillarSpin", "parent": 0, "pivot": (0, 0, 0), "rot": [(0, 0, 0, 0), (1100, 0, 0, 180), (2200, 0, 0, 360)], "scl": [(0, 0.2, 0.2, 0.1), (220, 1.0, 1.0, 1.0), (1860, 1.0, 1.0, 1.0), (2200, 0.2, 0.2, 0.1)]},
-            {"name": "HaloSpin", "parent": 0, "pivot": (0, 0, 10), "rot": [(0, 0, 0, 0), (1100, 0, 0, -180), (2200, 0, 0, -360)]},
-            {"name": "LootRibPivotA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(260, 1860, 38.0 + tier * 7.0, 12.0, height * 0.92, turns=1.8, phase_deg=0.0)},
+            {"name": "PillarSpin", "parent": 0, "pivot": (0, 0, 0), "rot": make_spin_keys_z(0, 2200, 1.0), "scl": [(0, 0.2, 0.2, 0.1), (220, 1.0, 1.0, 1.0), (1860, 1.0, 1.0, 1.0), (2200, 0.2, 0.2, 0.1)]},
+            {"name": "HaloSpin", "parent": 0, "pivot": (0, 0, 10), "rot": make_spin_keys_z(0, 2200, -1.0)},
+            {"name": "LootRibPivotA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(260, 1860, 38.0 + min(3, tier) * 7.0, 12.0, height * 0.92, turns=1.8, phase_deg=0.0)},
         ]
         if tier >= 3:
             bones.append({"name": "LootRibPivotB", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(260, 1860, 56.0, 16.0, height * 0.88, turns=-1.8, phase_deg=180.0)})

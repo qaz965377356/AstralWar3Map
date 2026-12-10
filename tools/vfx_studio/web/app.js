@@ -51,6 +51,106 @@ function makeUnitMat4(x, y, z, facingDeg) {
   return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x || 0, y || 0, z || 0, 1]);
 }
 
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function lerpAngleDeg(a, b, t) {
+  const d = ((((b - a) % 360) + 540) % 360) - 180;
+  return a + d * t;
+}
+
+function buildKkweMat4(x, y, z, yawDeg, pitchDeg, sx, sy, sz, size) {
+  const yr = ((yawDeg || 0) * Math.PI) / 180;
+  const pr = ((pitchDeg || 0) * Math.PI) / 180;
+  const cy = Math.cos(yr), syA = Math.sin(yr);
+  const cp = Math.cos(pr), sp = Math.sin(pr);
+  const s = size ?? 1.0;
+  const ux = (sx ?? 1.0) * s;
+  const uy = (sy ?? 1.0) * s;
+  const uz = (sz ?? 1.0) * s;
+  return new Float32Array([
+    cy * cp * ux, syA * cp * ux, -sp * ux, 0,
+    -syA * uy,    cy * uy,        0,       0,
+    cy * sp * uz, syA * sp * uz,  cp * uz, 0,
+    x || 0,       y || 0,         z || 0,  1,
+  ]);
+}
+
+function mat3ToQuat(m) {
+  const sx = Math.hypot(m[0], m[1], m[2]) || 1;
+  const sy = Math.hypot(m[4], m[5], m[6]) || 1;
+  const sz = Math.hypot(m[8], m[9], m[10]) || 1;
+  const m00 = m[0] / sx, m10 = m[1] / sx, m20 = m[2] / sx;
+  const m01 = m[4] / sy, m11 = m[5] / sy, m21 = m[6] / sy;
+  const m02 = m[8] / sz, m12 = m[9] / sz, m22 = m[10] / sz;
+  const tr = m00 + m11 + m22;
+  let qx, qy, qz, qw;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1.0) * 2;
+    qw = 0.25 * s;
+    qx = (m21 - m12) / s;
+    qy = (m02 - m20) / s;
+    qz = (m10 - m01) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1.0 + m00 - m11 - m22) * 2;
+    qw = (m21 - m12) / s;
+    qx = 0.25 * s;
+    qy = (m01 + m10) / s;
+    qz = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const s = Math.sqrt(1.0 + m11 - m00 - m22) * 2;
+    qw = (m02 - m20) / s;
+    qx = (m01 + m10) / s;
+    qy = 0.25 * s;
+    qz = (m12 + m21) / s;
+  } else {
+    const s = Math.sqrt(1.0 + m22 - m00 - m11) * 2;
+    qw = (m10 - m01) / s;
+    qx = (m02 + m20) / s;
+    qy = (m12 + m21) / s;
+    qz = 0.25 * s;
+  }
+  return { q: [qx, qy, qz, qw], scl: [sx, sy, sz] };
+}
+
+function interpMat4(m0, m1, t) {
+  if (!m0 || m0.length !== 16) return new Float32Array(m1);
+  if (!m1 || m1.length !== 16 || t <= 0.0001) return new Float32Array(m0);
+  if (t >= 0.9999) return new Float32Array(m1);
+
+  const d0 = mat3ToQuat(m0);
+  const d1 = mat3ToQuat(m1);
+  let [x0, y0, z0, w0] = d0.q;
+  let [x1, y1, z1, w1] = d1.q;
+  let dot = x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1;
+  if (dot < 0) { dot = -dot; x1 = -x1; y1 = -y1; z1 = -z1; w1 = -w1; }
+  let qx, qy, qz, qw;
+  if (dot > 0.9995) {
+    qx = lerp(x0, x1, t); qy = lerp(y0, y1, t); qz = lerp(z0, z1, t); qw = lerp(w0, w1, t);
+    const n = Math.hypot(qx, qy, qz, qw) || 1;
+    qx /= n; qy /= n; qz /= n; qw /= n;
+  } else {
+    const th = Math.acos(Math.max(-1, Math.min(1, dot)));
+    const st = Math.sin(th) || 1;
+    const s0 = Math.sin((1 - t) * th) / st;
+    const s1 = Math.sin(th * t) / st;
+    qx = x0 * s0 + x1 * s1; qy = y0 * s0 + y1 * s1; qz = z0 * s0 + z1 * s1; qw = w0 * s0 + w1 * s1;
+  }
+  const sx = lerp(d0.scl[0], d1.scl[0], t);
+  const sy = lerp(d0.scl[1], d1.scl[1], t);
+  const sz = lerp(d0.scl[2], d1.scl[2], t);
+  const xx = qx * qx, yy = qy * qy, zz = qz * qz;
+  const xy = qx * qy, xz = qx * qz, yz = qy * qz;
+  const wx = qw * qx, wy = qw * qy, wz = qw * qz;
+  return new Float32Array([
+    (1 - 2 * (yy + zz)) * sx, (2 * (xy + wz)) * sx,     (2 * (xz - wy)) * sx,     0,
+    (2 * (xy - wz)) * sy,     (1 - 2 * (xx + zz)) * sy, (2 * (yz + wx)) * sy,     0,
+    (2 * (xz + wy)) * sz,     (2 * (yz - wx)) * sz,     (1 - 2 * (xx + yy)) * sz, 0,
+    lerp(m0[12], m1[12], t),  lerp(m0[13], m1[13], t),  lerp(m0[14], m1[14], t),  1,
+  ]);
+}
+
 function buildCamera(canvas) {
   const aspect = Math.max(0.2, canvas.clientWidth / Math.max(1, canvas.clientHeight));
   const inst = state.instances[0];
@@ -419,21 +519,43 @@ function syncReplayInstances(dtSec, playing) {
       }
     }
   }
-  const dtFrame = rec.dt || 0.05;
-  const idx = Math.max(0, Math.min(rec.frames.length - 1, Math.floor(state.replayTimeSec / dtFrame + 0.5)));
-  const fr = rec.frames[idx];
-  state.replayFrame = fr;
-  const scrubJump = state.lastReplayIdx >= 0 && Math.abs(idx - state.lastReplayIdx) > 3;
-  state.lastReplayIdx = idx;
+  const dtFrame = rec.dt || 0.025;
+  const maxIdx = rec.frames.length - 1;
+  const fPos = Math.max(0, Math.min(maxIdx, state.replayTimeSec / dtFrame));
+  const i0 = Math.min(maxIdx, Math.floor(fPos));
+  const i1 = Math.min(maxIdx, i0 + 1);
+  const alpha = Math.max(0, Math.min(1, fPos - i0));
+  const f0 = rec.frames[i0];
+  const f1 = rec.frames[i1];
+  const scrubJump = state.lastReplayIdx >= 0 && Math.abs(i0 - state.lastReplayIdx) > 3;
+  state.lastReplayIdx = i0;
+
+  const f1Units = new Map((f1.units || []).map((u) => [u.id, u]));
+  const f1Effects = new Map((f1.effects || []).map((e) => [e.id, e]));
+  const f1Texts = new Map((f1.floatTexts || []).map((t) => [t.id, t]));
+
+  const interpUnits = [];
+  const interpEffects = [];
+  const interpAimLines = [];
+  const interpTexts = [];
 
   const activeKeys = new Set();
   const out = [];
 
-  // 1. Caster & any custom-model units
-  for (const u of fr.units || []) {
-    const rt = state.runtimeCache.get(u.modelPath);
+  // 1. Caster & any custom-model units (sub-frame 60fps interpolated)
+  for (const u0 of f0.units || []) {
+    const u1 = f1Units.get(u0.id) || u0;
+    const ux = lerp(u0.x, u1.x, alpha);
+    const uy = lerp(u0.y, u1.y, alpha);
+    const uz = lerp(u0.z, u1.z, alpha);
+    const uFly = lerp(u0.flyHeight || 0, u1.flyHeight || 0, alpha);
+    const uTerZ = lerp(u0.terrainZ || 0, u1.terrainZ || 0, alpha);
+    const uFace = lerpAngleDeg(u0.facingDeg || 0, u1.facingDeg || 0, alpha);
+    interpUnits.push({ ...u0, x: ux, y: uy, z: uz, flyHeight: uFly, terrainZ: uTerZ, facingDeg: uFace });
+
+    const rt = state.runtimeCache.get(u0.modelPath);
     if (!rt) continue;
-    const key = `u:${u.id}`;
+    const key = `u:${u0.id}`;
     activeKeys.add(key);
     let inst = state.replayPool.get(key);
     if (!inst) {
@@ -441,17 +563,37 @@ function syncReplayInstances(dtSec, playing) {
       inst.loop = true;
       state.replayPool.set(key, inst);
     }
-    inst.worldMatrix = makeUnitMat4(u.x, u.y, u.z, u.facingDeg);
-    selectAnimOnInstance(inst, u.anim);
+    inst.worldMatrix = makeUnitMat4(ux, uy, uz, uFace);
+    selectAnimOnInstance(inst, u0.anim);
     inst.step(playing ? dtSec : 0, playing);
     out.push(inst);
   }
 
-  // 2. Active custom VFX models
-  for (const e of fr.effects || []) {
-    const rt = state.runtimeCache.get(e.modelPath);
+  // 2. Active custom VFX models (sub-frame 60fps interpolated)
+  for (const e0 of f0.effects || []) {
+    const e1 = f1Effects.get(e0.id) || e0;
+    const ex = lerp(e0.x, e1.x, alpha);
+    const ey = lerp(e0.y, e1.y, alpha);
+    const ez = lerp(e0.z, e1.z, alpha);
+    const eAge = lerp(e0.ageSec || 0, e1.ageSec || 0, alpha);
+
+    let worldMat;
+    if (e0.yawDeg != null && e1.yawDeg != null && (e0.pitchDeg != null || e0.scaleX != null)) {
+      const yaw = lerpAngleDeg(e0.yawDeg, e1.yawDeg, alpha);
+      const pitch = lerp(e0.pitchDeg ?? 0, e1.pitchDeg ?? 0, alpha);
+      const sx = lerp(e0.scaleX ?? 1, e1.scaleX ?? 1, alpha);
+      const sy = lerp(e0.scaleY ?? 1, e1.scaleY ?? 1, alpha);
+      const sz = lerp(e0.scaleZ ?? 1, e1.scaleZ ?? 1, alpha);
+      const size = lerp(e0.size ?? 1, e1.size ?? 1, alpha);
+      worldMat = buildKkweMat4(ex, ey, ez, yaw, pitch, sx, sy, sz, size);
+    } else if (e0.mat4 && e0.mat4.length === 16) {
+      worldMat = interpMat4(e0.mat4, e1.mat4, alpha);
+    }
+    interpEffects.push({ ...e0, x: ex, y: ey, z: ez, ageSec: eAge });
+
+    const rt = state.runtimeCache.get(e0.modelPath);
     if (!rt) continue;
-    const key = `fx:${e.id}`;
+    const key = `fx:${e0.id}`;
     activeKeys.add(key);
     let inst = state.replayPool.get(key);
     if (!inst) {
@@ -463,25 +605,48 @@ function syncReplayInstances(dtSec, playing) {
       inst.selectSequence(bIdx >= 0 ? bIdx : (sIdx >= 0 ? sIdx : 0), true);
       state.replayPool.set(key, inst);
     }
-    if (e.mat4 && e.mat4.length === 16) {
-      inst.worldMatrix = new Float32Array(e.mat4);
-    }
+    if (worldMat) inst.worldMatrix = worldMat;
     // Transition Birth -> Stand naturally by ageSec
     const seqs = rt.data.seqs || [];
     const bIdx = seqs.findIndex((s) => s.name.toLowerCase().startsWith("birth"));
     const sIdx = seqs.findIndex((s) => s.name.toLowerCase().startsWith("stand"));
-    if (bIdx >= 0 && sIdx >= 0 && e.ageSec * 1000 > (seqs[bIdx].duration || 180) && inst.seqIndex === bIdx) {
+    if (bIdx >= 0 && sIdx >= 0 && eAge * 1000 > (seqs[bIdx].duration || 180) && inst.seqIndex === bIdx) {
       inst.selectSequence(sIdx, false);
     }
     if (scrubJump || !playing) {
       const seq = inst.currentSeq();
-      const tMs = seq.start + ((e.ageSec * 1000) % Math.max(1, seq.duration || 1000));
+      const tMs = seq.start + ((eAge * 1000) % Math.max(1, seq.duration || 1000));
       inst.seekTo(tMs);
     } else {
       inst.step(dtSec, true);
     }
     out.push(inst);
   }
+
+  // 3. Interpolate aimLines & floatTexts so 2D overlay & debug lines never stutter
+  const al0List = f0.aimLines || [];
+  const al1List = f1.aimLines || [];
+  for (let ai = 0; ai < al0List.length; ai++) {
+    const a0 = al0List[ai];
+    const a1 = al1List[ai] || a0;
+    interpAimLines.push({
+      ...a0,
+      origin: [lerp(a0.origin[0], a1.origin[0], alpha), lerp(a0.origin[1], a1.origin[1], alpha), lerp(a0.origin[2], a1.origin[2], alpha)],
+      tip: [lerp(a0.tip[0], a1.tip[0], alpha), lerp(a0.tip[1], a1.tip[1], alpha), lerp(a0.tip[2], a1.tip[2], alpha)],
+    });
+  }
+  for (const t0 of f0.floatTexts || []) {
+    const t1 = f1Texts.get(t0.id) || t0;
+    interpTexts.push({ ...t0, x: lerp(t0.x, t1.x, alpha), y: lerp(t0.y, t1.y, alpha), z: lerp(t0.z, t1.z, alpha) });
+  }
+  state.replayFrame = {
+    ...f0,
+    t: lerp(f0.t || 0, f1.t || 0, alpha),
+    units: interpUnits,
+    effects: interpEffects,
+    aimLines: interpAimLines,
+    floatTexts: interpTexts,
+  };
 
   // Prune ended FX instances from pool
   for (const k of Array.from(state.replayPool.keys())) {

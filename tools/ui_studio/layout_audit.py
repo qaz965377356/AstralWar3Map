@@ -74,14 +74,26 @@ def audit_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     visible = [f for f in frames if f.get("effectiveVisible")]
     modal_open = any(f.get("name") == "ui_pool_scrim" for f in visible)
+    native_hidden = bool((snapshot.get("meta") or {}).get("nativeInterfaceHidden"))
 
     # Identify hero_status_root and its descendants (intentionally docks over unit_detail)
     hero_root_ids: Set[int] = {int(f["id"]) for f in frames if f.get("name") == "hero_status_root"}
+    overhead_ids: Set[int] = {
+        int(f["id"]) for f in frames
+        if str(f.get("name") or "").startswith("overhead_bar_")
+    }
+    custom_console_names = {
+        "spire_console_minimap",
+        "spire_console_left_tools",
+        "spire_console_inventory",
+        "spire_console_command",
+        "hero_status_root",
+    }
 
     def under_hero_status(fid: int) -> bool:
-        if fid in hero_root_ids:
+        if fid in hero_root_ids or fid in overhead_ids:
             return True
-        for hid in hero_root_ids:
+        for hid in hero_root_ids | overhead_ids:
             if _is_ancestor(hid, fid, parent_map):
                 return True
         return False
@@ -121,6 +133,8 @@ def audit_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
             and f.get("tag") != "BUTTON"
         ]
         for f in top_hud_frames:
+            if native_hidden and f.get("name") in custom_console_names:
+                continue
             fr = f["rect"]
             fa = max(1e-9, fr["w"] * fr["h"])
             for nf in guarded_native:
@@ -135,6 +149,36 @@ def audit_snapshot(snapshot: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "frameName": f["name"],
                         "sourceTag": f.get("sourceTag", ""),
                         "message": f"与原生 {nf['name']}({nf['id']}) 重叠 {inter / min(fa, na) * 100:.0f}%",
+                    })
+
+    # 2B) NATIVE_OCCLUDED: GameUI opaque backdrops must NEVER occlude native skill/item/minimap/tooltip slots
+    if not modal_open:
+        guarded_slots = [
+            nf for nf in native_frames
+            if nf.get("visible") and nf.get("kind") in ("minimap", "inventory_slot", "command_slot", "tooltip_zone")
+        ]
+        game_backdrops = [
+            f for f in visible
+            if f.get("layer", "game") != "lower"
+            and f.get("tag") == "BACKDROP"
+            and f.get("name") != "ui_pool_scrim"
+            and int(f.get("effectiveAlpha", 255)) >= 40
+            and int(f.get("parentId") or 0) != -1
+        ]
+        for f in game_backdrops:
+            fr = f["rect"]
+            for nf in guarded_slots:
+                nr = nf["rect"]
+                na = max(1e-9, nr["w"] * nr["h"])
+                inter = _rect_intersection_area(fr, nr)
+                if inter / na > 0.10:
+                    issues.append({
+                        "code": "NATIVE_OCCLUDED",
+                        "severity": "error",
+                        "frameId": f["id"],
+                        "frameName": f["name"],
+                        "sourceTag": f.get("sourceTag", ""),
+                        "message": f"顶层 GameUI 遮挡物 {f['name']} 盖住了原生控件 {nf['name']} ({inter / na * 100:.0f}%)",
                     })
 
     # 3) BUTTON_OVERLAP (clickable visible non-ancestor frames)

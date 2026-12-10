@@ -600,6 +600,62 @@ function unitExt.getBaseDamage(u)
     return XG.Unit.getState(u, Bridge.Unit.baseDamageState())
 end
 
+---读取单位实时攻击间隔（ConvertUnitState(0x25)）
+function unitExt.getAttackInterval(u)
+    if type(XG.Unit.getAttackInterval) == "function" then
+        return XG.Unit.getAttackInterval(u)
+    end
+    return nil
+end
+
+---实时设置单位攻击间隔（ConvertUnitState(0x25)）
+function unitExt.setAttackInterval(u, interval)
+    if type(XG.Unit.setAttackInterval) == "function" then
+        XG.Unit.setAttackInterval(u, interval)
+    end
+end
+
+---读取单位实时攻击速度倍率（ConvertUnitState(0x51)）
+function unitExt.getAttackSpeed(u)
+    if type(XG.Unit.getAttackSpeed) == "function" then
+        return XG.Unit.getAttackSpeed(u)
+    end
+    return nil
+end
+
+---实时设置单位攻击速度倍率（ConvertUnitState(0x51)）
+function unitExt.setAttackSpeed(u, speedFactor)
+    if type(XG.Unit.setAttackSpeed) == "function" then
+        XG.Unit.setAttackSpeed(u, speedFactor)
+    end
+end
+
+---解除引擎攻速上下限（需在开局调用一次）
+function unitExt.unlockAttackSpeedLimit(minFactor, maxFactor)
+    if type(XG.Unit.unlockAttackSpeedLimit) == "function" then
+        XG.Unit.unlockAttackSpeedLimit(minFactor, maxFactor)
+    end
+end
+
+---设置单位原生鼠标指向 UI 与原版血条显隐
+function unitExt.setPreselectUIVisible(u, visible)
+    if type(XG.Unit.setPreselectUIVisible) == "function" then
+        XG.Unit.setPreselectUIVisible(u, visible)
+    end
+end
+
+---在 EVENT_UNIT_DAMAGED 栈内直接改写本次即将扣血伤害（依赖 EXSetEventDamage；不可用时返回 false）
+---@param amount number
+---@return boolean
+function unitExt.setEventDamage(amount)
+    local fn = japiFn("EXSetEventDamage")
+    if fn == nil or type(amount) ~= "number" then
+        return false
+    end
+    local ok = pcall(fn, math.max(0, amount))
+    return ok == true
+end
+
 ---单位是否被某玩家选中（标准原生 IsUnitSelected；只读，可在本机 UI 刷新中使用）
 ---@param u unit|nil
 ---@param p player|nil
@@ -1299,6 +1355,278 @@ function Bridge.UI.setPortraitVisible(show)
     end
     local ok = pcall(fn, portrait, show == true)
     return ok
+end
+
+local _nativeInterfaceHidden = false
+
+---隐藏原版 War3 顶栏/底栏/黑边等全套原生边框（纯本地视觉，供全自定义 UI 模式调用一次）
+---@return boolean
+function Bridge.UI.hideNativeInterface()
+    if _nativeInterfaceHidden then
+        return true
+    end
+    local hideFn = japiFn("DzFrameHideInterface")
+    if hideFn == nil then
+        return false
+    end
+    local ok = pcall(hideFn)
+    if not ok then
+        return false
+    end
+    local borderFn = japiFn("DzFrameEditBlackBorders")
+    if borderFn ~= nil then
+        pcall(borderFn, 0.0, 0.0)
+    end
+    local unlockFn = japiFn("DzFrameUnlockMouseRectLimit")
+    if unlockFn ~= nil then
+        pcall(unlockFn, true)
+    end
+    _nativeInterfaceHidden = true
+    return true
+end
+
+---原生界面是否已被 hideNativeInterface 隐藏
+---@return boolean
+function Bridge.UI.isNativeInterfaceHidden()
+    return _nativeInterfaceHidden == true
+end
+
+---获取原生小地图控件
+---@return any|nil
+function Bridge.UI.getMinimap()
+    local fn = japiFn("DzFrameGetMinimap")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取原生技能命令卡按钮 (row: 0..2, col: 0..3)
+---@param row integer
+---@param col integer
+---@return any|nil
+function Bridge.UI.getCommandBarButton(row, col)
+    local fn = japiFn("DzFrameGetCommandBarButton")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn, row, col)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取原生物品栏按钮（优先 DzFrameGetItemBarButton，回退 DzGetInventoryBarButton）
+---@param slot integer
+---@return any|nil
+function Bridge.UI.getItemBarButton(slot)
+    local fn = japiFn("DzFrameGetItemBarButton") or japiFn("DzGetInventoryBarButton")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn, slot)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取原生左上角英雄头像按钮
+---@param index integer
+---@return any|nil
+function Bridge.UI.getHeroBarButton(index)
+    local fn = japiFn("DzFrameGetHeroBarButton")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn, index)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取原生 Tooltip 框架
+---@return any|nil
+function Bridge.UI.getTooltip()
+    local fn = japiFn("DzFrameGetTooltip")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取原生单位提示消息框
+---@return any|nil
+function Bridge.UI.getUnitMessage()
+    local fn = japiFn("DzFrameGetUnitMessage")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取原生聊天消息框
+---@return any|nil
+function Bridge.UI.getChatMessage()
+    local fn = japiFn("DzFrameGetChatMessage")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---当前环境是否拥有独立于 GameUI 之下的 LowerLevelFrame（供控制台底板垫在原生技能栏下层）
+---@return boolean
+function Bridge.UI.hasLowerLevelFrame()
+    local fn = japiFn("DzFrameGetLowerLevelFrame")
+    if fn == nil then
+        return false
+    end
+    local ok, frame = pcall(fn)
+    local gameUI = Bridge.UI.getGameUI()
+    return ok and validFrame(frame) and frame ~= gameUI
+end
+
+---获取低于控制台的底层 Frame（供头顶血条/底层控制台挂载；不可用时回退 GameUI）
+---@return any|nil
+function Bridge.UI.getLowerLevelFrame()
+    local fn = japiFn("DzFrameGetLowerLevelFrame")
+    if fn ~= nil then
+        local ok, frame = pcall(fn)
+        if ok and validFrame(frame) then
+            return frame
+        end
+    end
+    return Bridge.UI.getGameUI()
+end
+
+---设置控件层级
+---@param frame any
+---@param level integer
+function Bridge.UI.setFrameLevel(frame, level)
+    local fn = japiFn("DzFrameSetLevel")
+    if fn ~= nil and validFrame(frame) and type(level) == "number" then
+        pcall(fn, frame, level)
+    end
+end
+
+---重定位并显示原生控件（常用于隐藏原生黑底后将小地图/物品格/技能格搬入自绘框架）
+---@param frame any
+---@param anchor integer
+---@param x number
+---@param y number
+---@param w number|nil
+---@param h number|nil
+---@param showFlag boolean|nil 默认 true；传 false 时跳过强制显隐
+---@return boolean
+function Bridge.UI.repositionNativeFrame(frame, anchor, x, y, w, h, showFlag)
+    if not validFrame(frame) then
+        return false
+    end
+    local clearFn = japiFn("DzFrameClearAllPoints")
+    local absFn = japiFn("DzFrameSetAbsolutePoint")
+    local sizeFn = japiFn("DzFrameSetSize")
+    local showFn = japiFn("DzFrameShow")
+    if clearFn ~= nil then
+        pcall(clearFn, frame)
+    end
+    if absFn ~= nil then
+        pcall(absFn, frame, anchor, x, y)
+    end
+    if sizeFn ~= nil and w ~= nil and h ~= nil then
+        pcall(sizeFn, frame, w, h)
+    end
+    if showFlag ~= false and showFn ~= nil then
+        pcall(showFn, frame, true)
+    end
+    return absFn ~= nil
+end
+
+---将 Frame 绑定到单位实时 3D 世界坐标（KKWE DzFrameBindWidget，用于零抖动头顶血条）
+---@param frame any
+---@param unit any
+---@param wx number|nil
+---@param wy number|nil
+---@param wz number|nil
+---@param sx number|nil
+---@param sy number|nil
+---@param fogVis boolean|nil
+---@param unitVis boolean|nil
+---@param deadVis boolean|nil
+---@return boolean
+function Bridge.UI.bindToUnit(frame, unit, wx, wy, wz, sx, sy, fogVis, unitVis, deadVis)
+    local fn = japiFn("DzFrameBindWidget")
+    if fn == nil or not validFrame(frame) or not validFrame(unit) then
+        return false
+    end
+    local ok = pcall(fn, frame, unit, wx or 0, wy or 0, wz or 0, sx or 0, sy or 0,
+        fogVis == true, unitVis ~= false, deadVis == true)
+    return ok == true
+end
+
+---解除 Frame 的世界坐标/单位绑定
+---@param frame any
+function Bridge.UI.unbindFrame(frame)
+    local fn = japiFn("DzFrameUnBind")
+    if fn ~= nil and validFrame(frame) then
+        pcall(fn, frame)
+    end
+end
+
+---为绑定的世界坐标 Frame 添加屏幕隐藏区域（防止头顶血条压盖底部控制台）
+---@param frame any
+---@param left number
+---@param bottom number
+---@param right number
+---@param top number
+---@param w number
+---@param h number
+function Bridge.UI.addBindHideRect(frame, left, bottom, right, top, w, h)
+    local fn = japiFn("DzFrameBindAddHideRect")
+    if fn ~= nil and validFrame(frame) then
+        pcall(fn, frame, left, bottom, right, top, w, h)
+    end
+end
+
+---设置文本控件对齐方式
+---@param frame any
+---@param align integer
+function Bridge.UI.setTextAlignment(frame, align)
+    local fn = japiFn("DzFrameSetTextAlignment")
+    if fn ~= nil and validFrame(frame) and type(align) == "number" then
+        pcall(fn, frame, align)
+    end
+end
+
+---设置文本控件字体与字号
+---@param frame any
+---@param fontPath string|nil
+---@param size number
+---@param flags integer|nil
+function Bridge.UI.setFont(frame, fontPath, size, flags)
+    local fn = japiFn("DzFrameSetFont")
+    if fn ~= nil and validFrame(frame) and type(size) == "number" then
+        local fp = fontPath or (XG.UI ~= nil and XG.UI.DEFAULT_FONT) or [[Fonts\dfst-m3u.ttf]]
+        pcall(fn, frame, fp, size, flags or 0)
+    end
 end
 
 ---安全设置文本控件内容

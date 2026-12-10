@@ -109,6 +109,8 @@ function StatApplier.registerUnit(unit, opts)
         primaryDmgMult = opts.primaryDmgMult ~= nil and opts.primaryDmgMult or (prev.primaryDmgMult or 2),
         maxMoveSpeed = opts.maxMoveSpeed or prev.maxMoveSpeed or 522,
         maxArmorBonus = opts.maxArmorBonus or prev.maxArmorBonus or 30,
+        minAtkInterval = opts.minAtkInterval or prev.minAtkInterval or 0.25,
+        maxAtkInterval = opts.maxAtkInterval or prev.maxAtkInterval or 3.00,
     }
     if _baseline[unit] == nil or opts.resetBaseline then
         local spd = type(Bridge.Unit.getMoveSpeed) == "function" and Bridge.Unit.getMoveSpeed(unit) or 280
@@ -117,7 +119,18 @@ function StatApplier.registerUnit(unit, opts)
             dmg = Bridge.Unit.getState(unit, Bridge.Unit.baseDamageState()) or 0
         end
         local maxHp = type(Bridge.Unit.getMaxHp) == "function" and Bridge.Unit.getMaxHp(unit) or 0
-        _baseline[unit] = { spd = spd or 280, dmg = dmg or 0, maxHp = maxHp or 0 }
+        local atkIv = type(Bridge.Unit.getAttackInterval) == "function" and Bridge.Unit.getAttackInterval(unit) or nil
+        if atkIv == nil then
+            atkIv = opts.baseAtkInterval
+        end
+        local atkSpd = type(Bridge.Unit.getAttackSpeed) == "function" and Bridge.Unit.getAttackSpeed(unit) or nil
+        _baseline[unit] = {
+            spd = spd or 280,
+            dmg = dmg or 0,
+            maxHp = maxHp or 0,
+            atkInterval = atkIv,
+            atkSpeed = atkSpd,
+        }
         _appliedHp[unit] = nil
         _appliedAttrs[unit] = nil
     end
@@ -211,6 +224,27 @@ function StatApplier.apply(unit, s)
     if baseline ~= nil and type(Bridge.Unit.setMoveSpeed) == "function" then
         local maxSpd = cfg.maxMoveSpeed or 522
         Bridge.Unit.setMoveSpeed(unit, math.min(maxSpd, baseline.spd + (s.spd or 0)))
+    end
+
+    -- 6. 实时攻击间隔（ConvertUnitState(0x25)，支持 atkIntervalReduce 缩减并钳制在 [minAtkInterval, maxAtkInterval]）
+    if baseline ~= nil and baseline.atkInterval ~= nil and type(Bridge.Unit.setAttackInterval) == "function" then
+        local targetIv = math.max(cfg.minAtkInterval or 0.25,
+            math.min(cfg.maxAtkInterval or 3.00, baseline.atkInterval - (s.atkIntervalReduce or 0)))
+        Bridge.Unit.setAttackInterval(unit, targetIv)
+    end
+
+    -- 7. 实时攻击速度（ConvertUnitState(0x51)，仅当读到引擎基线且存在增量时写入，防空值覆盖成慢动作）
+    if baseline ~= nil and baseline.atkSpeed ~= nil and type(Bridge.Unit.setAttackSpeed) == "function" then
+        local aspdVal = s.aspd or 0
+        if aspdVal ~= 0 then
+            local targetAs = baseline.atkSpeed + aspdVal / 100.0
+            if baseline.atkSpeed >= 0.5 then
+                targetAs = math.max(0.25, targetAs)
+            else
+                targetAs = math.max(-0.60, targetAs)
+            end
+            Bridge.Unit.setAttackSpeed(unit, targetAs)
+        end
     end
 end
 

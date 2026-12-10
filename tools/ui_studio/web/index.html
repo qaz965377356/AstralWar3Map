@@ -62,6 +62,7 @@
         <button data-tab="scenes" class="active">场景 (12)</button>
         <button data-tab="tree">Frame 树</button>
         <button data-tab="audit">体检 <span id="auditCountBadge" class="count-badge">0</span></button>
+        <button data-tab="theme">主题/血条</button>
       </div>
 
       <section id="tab-scenes" class="tab-panel active">
@@ -78,6 +79,48 @@
 
       <section id="tab-audit" class="tab-panel">
         <div id="auditList" class="audit-list"></div>
+      </section>
+
+      <section id="tab-theme" class="tab-panel">
+        <div class="insp-section">
+          <div class="section-label">HUD 模式</div>
+          <label class="chk-inline">
+            <input type="checkbox" id="cfgFullCustomHud" checked />
+            全自定义界面 (HideNativeInterface)
+          </label>
+        </div>
+
+        <div class="insp-section">
+          <div class="section-label">英雄头顶自定义血条</div>
+          <div class="chk-grid">
+            <label class="chk-inline"><input type="checkbox" id="ohEnabled" /> 启用</label>
+            <label class="chk-inline"><input type="checkbox" id="ohShowName" /> 英雄名</label>
+            <label class="chk-inline"><input type="checkbox" id="ohShowMp" /> 法力条</label>
+            <label class="chk-inline"><input type="checkbox" id="ohShowShield" /> 护盾层</label>
+            <label class="chk-inline"><input type="checkbox" id="ohShowResist" /> 物/魔抗</label>
+            <label class="chk-inline"><input type="checkbox" id="ohHideNative" /> 隐原血条</label>
+          </div>
+          <div class="num-grid" style="margin-top:6px">
+            <label><span>总宽 W</span><input type="number" step="0.002" id="ohW" /></label>
+            <label><span>总高 H</span><input type="number" step="0.002" id="ohH" /></label>
+            <label><span>血条高</span><input type="number" step="0.001" id="ohHpH" /></label>
+            <label><span>蓝条高</span><input type="number" step="0.001" id="ohMpH" /></label>
+            <label><span>世界高度Z</span><input type="number" step="5" id="ohZOffset" /></label>
+            <label><span>屏幕偏Y</span><input type="number" step="0.002" id="ohScreenOy" /></label>
+          </div>
+        </div>
+
+        <div class="insp-section">
+          <div class="section-label">主题色板 (Design Tokens)</div>
+          <div class="color-grid" id="themeColorsGrid"></div>
+        </div>
+
+        <div class="insp-section">
+          <div class="section-label">全局字号阶梯</div>
+          <div class="num-grid" id="themeFontsGrid"></div>
+        </div>
+
+        <button id="btnSaveTheme" class="btn-gold full-w">保存主题与头顶血条到配置</button>
       </section>
     </aside>
 
@@ -138,6 +181,7 @@
             <label><span>字号</span><input type="number" step="0.0005" id="inFont" /></label>
           </div>
           <div class="quick-align">
+            <label class="chk-inline"><input type="checkbox" id="inVisible" /> 可见</label>
             <button id="btnCenterX" class="btn-mini">水平居中</button>
             <button id="btnCenterY" class="btn-mini">垂直居中</button>
             <button id="btnSelectParent" class="btn-mini">选父容器</button>
@@ -145,21 +189,38 @@
         </div>
 
         <div class="insp-section" id="inspTexSection">
-          <div class="section-label">贴图资源</div>
+          <div class="section-label">贴图资源（实时替换）</div>
           <div class="tex-preview-row">
             <img id="inspTexImg" class="tex-thumb" alt="" />
             <div class="tex-path" id="inspTexPath">—</div>
           </div>
+          <select id="inTexSelect" class="full-select" style="margin-top:6px"></select>
         </div>
 
         <div class="insp-section" id="inspTextSection">
-          <div class="section-label">原始文本</div>
-          <pre class="raw-text" id="inspTextRaw"></pre>
+          <div class="section-label">文本与对齐（实时预览）</div>
+          <textarea class="raw-text-edit" id="inTextEdit" rows="3"></textarea>
+          <select id="inAlignSelect" class="full-select" style="margin-top:5px">
+            <option value="2">左对齐 (LEFT)</option>
+            <option value="18">居中 (CENTER)</option>
+            <option value="34">右对齐 (RIGHT)</option>
+            <option value="0">左上 (LEFT_TOP)</option>
+            <option value="16">顶中 (TOP)</option>
+            <option value="32">右上 (RIGHT_TOP)</option>
+          </select>
         </div>
 
         <div class="insp-actions">
-          <button id="btnSaveCfg" class="btn-gold full-w">保存写回 ui_layout_cfg.lua</button>
+          <button id="btnSaveCfg" class="btn-gold full-w">保存本控件写回 ui_layout_cfg.lua</button>
+          <button id="btnSaveAllLayouts" class="btn-subtle full-w">保存全部已改配置项</button>
           <button id="btnCopyLua" class="btn-subtle full-w">复制 Lua 定位补丁</button>
+          <div class="quick-align">
+            <button id="btnExportPreset" class="btn-mini">导出预设 JSON</button>
+            <label class="btn-mini file-pill" style="justify-content:center">
+              <span>导入预设</span>
+              <input type="file" id="presetFileInput" accept=".json,application/json" hidden />
+            </label>
+          </div>
           <button id="btnRevertFrame" class="btn-danger full-w">撤销本帧临时修改</button>
         </div>
       </div>

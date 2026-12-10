@@ -30,16 +30,7 @@ from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
-try:
-    from scipy.ndimage import gaussian_filter
-except ImportError:
-    def gaussian_filter(arr: np.ndarray, sigma: float = 1.0, **_kw) -> np.ndarray:
-        a = np.asarray(arr, dtype=np.float32)
-        mn, mx = float(a.min()), float(a.max())
-        span = max(1e-6, mx - mn)
-        norm = np.clip((a - mn) / span * 255.0, 0, 255).astype(np.uint8)
-        blurred = Image.fromarray(norm).filter(ImageFilter.GaussianBlur(radius=float(sigma)))
-        return mn + (np.asarray(blurred, dtype=np.float32) / 255.0) * span
+from scipy.ndimage import gaussian_filter
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docs" / "py"))
@@ -235,22 +226,108 @@ def make_quad_panel(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, uv_box=(0.0, 0.0, 1.
     return [p0, p1, p2, p3], [(0, 1, 2, 3)], [[(u0, v1), (u1, v1), (u1, v0), (u0, v0)]]
 
 
-def make_beam_tube_x(x0: float, x1: float, r0: float, r1: float, segs: int = 16, twist_deg: float = 0.0, u_reps: float = 2.0) -> Mesh:
-    """沿 +X 轴延伸的 3D 激光束管体（供头部扫射光波与 Q 穿透光束使用，x=0 为发射源点）。"""
+def make_beam_tube_x(
+    x0: float,
+    x1: float,
+    r0: float,
+    r1: float,
+    segs: int = 20,
+    twist_deg: float = 0.0,
+    u_reps: float = 2.0,
+    length_segs: int = 10,
+) -> Mesh:
+    """沿 +X 轴分段延伸的 3D 激光束管体（多段细分彻底消除大角度扭转折角与勒腰，x=0 为发射源点）。"""
     verts: List[Vec3] = []
     faces: List[Tuple[int, ...]] = []
     fuvs: List[List[Tuple[float, float]]] = []
+    lsegs = max(1, int(length_segs))
     twist = math.radians(twist_deg)
+    ring_stride = segs + 1
+    for li in range(lsegs + 1):
+        lu = li / lsegs
+        xx = x0 + (x1 - x0) * lu
+        rr = r0 + (r1 - r0) * lu
+        tw = twist * lu
+        for si in range(segs + 1):
+            a = (si / segs) * math.tau + tw
+            verts.append((xx, math.cos(a) * rr, math.sin(a) * rr))
+    for li in range(lsegs):
+        u0 = 0.02 + (li / lsegs) * max(0.05, u_reps - 0.02)
+        u1 = 0.02 + ((li + 1) / lsegs) * max(0.05, u_reps - 0.02)
+        for si in range(segs):
+            i0 = li * ring_stride + si
+            i1 = i0 + 1
+            i2 = i0 + ring_stride + 1
+            i3 = i0 + ring_stride
+            faces.append((i0, i1, i2, i3))
+            v0, v1 = si / segs, (si + 1) / segs
+            fuvs.append([(u0, v0), (u0, v1), (u1, v1), (u1, v0)])
+    return verts, faces, fuvs
+
+
+def make_profiled_tube_x(
+    x0: float,
+    x1: float,
+    radius_fn,
+    segs: int = 24,
+    length_segs: int = 16,
+    twist_deg: float = 0.0,
+    u_reps: float = 2.0,
+    v_reps: float = 1.0,
+) -> Mesh:
+    """沿 +X 轴按连续光滑半径函数 radius_fn(u) 生成一体成形无缝流光管体（彻底消除多段拼接台阶）。"""
+    verts: List[Vec3] = []
+    faces: List[Tuple[int, ...]] = []
+    fuvs: List[List[Tuple[float, float]]] = []
+    lsegs = max(2, int(length_segs))
+    twist = math.radians(twist_deg)
+    ring_stride = segs + 1
+    for li in range(lsegs + 1):
+        lu = li / lsegs
+        xx = x0 + (x1 - x0) * lu
+        rr = max(0.25, float(radius_fn(lu)))
+        tw = twist * lu
+        for si in range(segs + 1):
+            a = (si / segs) * math.tau + tw
+            verts.append((xx, math.cos(a) * rr, math.sin(a) * rr))
+    for li in range(lsegs):
+        u0 = (li / lsegs) * u_reps
+        u1 = ((li + 1) / lsegs) * u_reps
+        for si in range(segs):
+            i0 = li * ring_stride + si
+            i1 = i0 + 1
+            i2 = i0 + ring_stride + 1
+            i3 = i0 + ring_stride
+            faces.append((i0, i1, i2, i3))
+            v0 = (si / segs) * v_reps
+            v1 = ((si + 1) / segs) * v_reps
+            fuvs.append([(u0, v0), (u0, v1), (u1, v1), (u1, v0)])
+    return verts, faces, fuvs
+
+
+def make_crystal_gem(
+    r_xy: float,
+    h_top: float,
+    h_bot: float,
+    z_center: float = 0.0,
+    segs: int = 8,
+) -> Mesh:
+    """立体多面八角菱晶网格（取代粗糙交叉纸片球核心）。"""
+    verts: List[Vec3] = [(0.0, 0.0, z_center + h_top), (0.0, 0.0, z_center - h_bot)]
+    faces: List[Tuple[int, ...]] = []
+    fuvs: List[List[Tuple[float, float]]] = []
     for i in range(segs + 1):
-        a0 = (i / segs) * math.tau
-        a1 = a0 + twist
-        verts.append((x0, math.cos(a0) * r0, math.sin(a0) * r0))
-        verts.append((x1, math.cos(a1) * r1, math.sin(a1) * r1))
+        a = (i / segs) * math.tau
+        verts.append((math.cos(a) * r_xy, math.sin(a) * r_xy, z_center))
     for i in range(segs):
-        i0 = i * 2
-        faces.append((i0, i0 + 2, i0 + 3, i0 + 1))
-        v0, v1 = i / segs, (i + 1) / segs
-        fuvs.append([(0.02, v0), (0.02, v1), (u_reps, v1), (u_reps, v0)])
+        i0 = 2 + i
+        i1 = 2 + i + 1
+        u0 = 0.15 + 0.70 * (i / segs)
+        u1 = 0.15 + 0.70 * ((i + 1) / segs)
+        faces.append((0, i0, i1))
+        fuvs.append([(0.5, 0.12), (u0, 0.50), (u1, 0.50)])
+        faces.append((1, i1, i0))
+        fuvs.append([(0.5, 0.88), (u1, 0.50), (u0, 0.50)])
     return verts, faces, fuvs
 
 
@@ -353,7 +430,7 @@ def make_orbit_keys(t0: int, t1: int, radius: float, z0: float, z1: float, turns
 
 
 def make_beam_helix_keys(t0: int, t1: int, x0: float, x1: float, radius: float, turns: float = 2.0, phase_deg: float = 0.0) -> List[Tuple[int, float, float, float]]:
-    steps = max(28, int(round(max(1.0, abs(turns)) * 20)))
+    steps = max(48, int(round(max(1.0, abs(turns)) * 24)))
     p0 = math.radians(phase_deg)
     keys = []
     for i in range(steps + 1):
@@ -362,6 +439,28 @@ def make_beam_helix_keys(t0: int, t1: int, x0: float, x1: float, radius: float, 
         x = x0 + (x1 - x0) * u
         a = p0 + u * turns * math.tau
         keys.append((ms, x, math.cos(a) * radius, math.sin(a) * radius))
+    return keys
+
+
+def make_spin_keys_x(t0: int, t1: int, turns: float = 1.0) -> List[Tuple[int, float, float, float]]:
+    """按 <=90 度步进生成绕 X 轴顺滑旋转关键帧，杜绝 180 度四元数 SLERP 奇异抖动。"""
+    steps = max(4, int(round(abs(turns) * 4)))
+    keys = []
+    for i in range(steps + 1):
+        u = i / steps
+        ms = int(round(t0 + (t1 - t0) * u))
+        keys.append((ms, u * turns * 360.0, 0.0, 0.0))
+    return keys
+
+
+def make_spin_keys_z(t0: int, t1: int, turns: float = 1.0) -> List[Tuple[int, float, float, float]]:
+    """按 <=90 度步进生成绕 Z 轴顺滑旋转关键帧，杜绝 180 度四元数 SLERP 奇异抖动。"""
+    steps = max(4, int(round(abs(turns) * 4)))
+    keys = []
+    for i in range(steps + 1):
+        u = i / steps
+        ms = int(round(t0 + (t1 - t0) * u))
+        keys.append((ms, 0.0, 0.0, u * turns * 360.0))
     return keys
 
 
@@ -553,78 +652,132 @@ def build_wings_tex(size: int = 256) -> Image.Image:
     return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
-def build_halo_tex(size: int = 256) -> Image.Image:
-    """二次元星穹八芒星光环（青金双环 + 清晰星芒射线）。"""
+def build_halo_tex(size: int = 512) -> Image.Image:
+    """高精细星穹八芒星魔法阵（极细锐利星轨环 + 八芒星棱线 + 24 星象刻度，冰白/天青/细金星丝，彻底剔除廉价绿黄粗圈！）。"""
     c = np.linspace(-1.0, 1.0, size, dtype=np.float32)
     x, y = np.meshgrid(c, c)
     r = np.sqrt(x * x + y * y)
     ang = np.arctan2(y, x)
-    outer = np.exp(-(((r - 0.80) / 0.045) ** 2.0))
-    inner = np.exp(-(((r - 0.56) / 0.035) ** 2.0)) * 0.85
-    star4 = (np.abs(np.cos(ang * 2.0)) ** 14.0) * (1.0 - np.clip((r - 0.10) / 0.84, 0, 1))
-    star8 = (np.abs(np.cos(ang * 4.0 + math.pi / 4.0)) ** 10.0) * (1.0 - np.clip((r - 0.10) / 0.64, 0, 1)) * 0.72
-    ticks = (np.cos(ang * 12.0) > 0.78).astype(np.float32) * np.exp(-(((r - 0.68) / 0.06) ** 2.0)) * 0.85
-    ticks = gaussian_filter(ticks, sigma=0.9)
-    core = np.exp(-((r / 0.22) ** 2.2))
-    edge = 1.0 - np.clip((r - 0.88) / 0.11, 0, 1)
-    alpha = np.clip((outer + inner + star4 * 0.95 + star8 + ticks + core * 0.85) * edge, 0.0, 1.0)
-    gold = np.clip(outer * 0.85 + ticks, 0.0, 1.0)
-    cyan = np.clip(inner + star4 + star8 + core, 0.0, 1.0)
-    rr = np.clip(0.32 * cyan + 1.00 * gold + 0.55 * core, 0.0, 1.0)
-    gg = np.clip(0.88 * cyan + 0.82 * gold + 0.45 * core, 0.0, 1.0)
-    bb = np.clip(1.00 * cyan + 0.28 * gold + 0.40 * core, 0.0, 1.0)
+
+    # 双层极细高精度法阵星轨环
+    outer = np.exp(-(((r - 0.84) / 0.015) ** 2.0))
+    outer_halo = np.exp(-(((r - 0.84) / 0.042) ** 2.0)) * 0.30
+    mid_ring = np.exp(-(((r - 0.68) / 0.012) ** 2.0)) * 0.90
+    inner = np.exp(-(((r - 0.46) / 0.014) ** 2.0)) * 0.88
+
+    # 24 星象细刻度 + 8 道主星芒棱线
+    ticks = (np.cos(ang * 24.0) > 0.86).astype(np.float32) * np.exp(-(((r - 0.76) / 0.036) ** 2.0)) * 0.78
+    ticks = gaussian_filter(ticks, sigma=0.7)
+    star4 = (np.abs(np.cos(ang * 2.0)) ** 26.0) * (1.0 - np.clip((r - 0.08) / 0.78, 0, 1))
+    star8 = (np.abs(np.cos(ang * 4.0 + math.pi / 4.0)) ** 22.0) * (1.0 - np.clip((r - 0.08) / 0.58, 0, 1)) * 0.78
+    # 中心细十字星芒
+    cross = (np.exp(-((np.abs(x) / 0.018) ** 2.0)) * np.exp(-((np.abs(y) / 0.34) ** 2.0))
+             + np.exp(-((np.abs(y) / 0.018) ** 2.0)) * np.exp(-((np.abs(x) / 0.34) ** 2.0))) * 0.90
+    core = np.exp(-((r / 0.13) ** 2.4)) * 0.85
+    edge = 1.0 - np.clip((r - 0.91) / 0.08, 0, 1)
+
+    cyan_band = np.clip(outer + outer_halo + mid_ring + star4 * 0.95 + star8 + cross + core, 0.0, 1.0)
+    gold_trim = np.clip(inner * 0.85 + ticks * 0.75, 0.0, 1.0)
+    alpha = np.clip((cyan_band + gold_trim * 0.85) * edge, 0.0, 1.0)
+
+    # 统一冷冽冰白 -> 晶莹天青 -> 精致星辉淡金细线（绝无浑浊黄绿）
+    rr = np.clip(0.46 * cyan_band + 0.98 * gold_trim + 0.65 * (core + cross * 0.6), 0.0, 1.0)
+    gg = np.clip(0.92 * cyan_band + 0.84 * gold_trim + 0.98 * (core + cross * 0.6), 0.0, 1.0)
+    bb = np.clip(1.00 * cyan_band + 0.42 * gold_trim + 1.00 * (core + cross * 0.6), 0.0, 1.0)
     arr = np.stack([rr, gg, bb, alpha], axis=-1)
     return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
-def build_beam_tex(size: int = 256) -> Image.Image:
-    """参考图级高冲击力动漫激光贴图（U 轴 100% 无缝周期滚动无断截！）：
-    中心炽白过曝核 -> 电青星芒 -> 绚丽电浆紫红边缘，配高速纵向能量流纹，在亮色草地/石地同样极度醒目！"""
+def build_beam_tex(size: int = 512) -> Image.Image:
+    """高能极光束贴图（U 轴 100% 无缝周期滚动！）：
+    收紧高锐度冰白核心（仅中心 16% 防止整柱糊白）-> 晶莹天青星芒 -> 霓虹紫罗兰电弧激流纹，边缘柔顺羽化。"""
     u = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    v = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    v = np.linspace(0.0, 1.0, size // 2, dtype=np.float32)
     U, V = np.meshgrid(u, v)
     dv = np.abs(V - 0.5) * 2.0
-    # 炽白核心（宽而刺眼）+ 绚丽紫青电浆中带 + 柔顺外晕
-    core = np.exp(-((dv / 0.28) ** 2.4))
-    inner_band = np.exp(-((dv / 0.56) ** 2.0))
-    outer_aura = np.exp(-((dv / 0.86) ** 1.8))
-    # 沿 U 轴 100% 周期无缝的高速能量激流纹（无首尾黑边断截！）
-    streak1 = (0.5 + 0.5 * np.sin(U * math.tau * 3.0 + V * math.tau * 2.0)) ** 2.0
-    streak2 = (0.5 + 0.5 * np.sin(U * math.tau * 5.0 - V * math.tau * 3.0)) ** 2.4
-    pulse = 0.86 + 0.14 * np.sin(U * math.tau * 4.0)
-    v_fade = 1.0 - np.clip((dv - 0.82) / 0.18, 0.0, 1.0)
-    alpha = np.clip((core * 1.0 + inner_band * 0.82 + outer_aura * 0.48 + (streak1 * 0.40 + streak2 * 0.30) * inner_band) * pulse * v_fade, 0.0, 1.0)
-    # 色彩层次：核心纯白(1,1,1) -> 过渡绚丽紫红/星青电浆 -> 外缘深紫罗兰发光
-    magenta_mix = np.clip((dv - 0.18) / 0.55, 0.0, 1.0)
-    rr = np.clip(core * 1.0 + inner_band * (0.52 + 0.46 * magenta_mix) + streak2 * 0.35 * inner_band, 0.0, 1.0)
-    gg = np.clip(core * 0.98 + inner_band * (0.76 - 0.48 * magenta_mix) + streak1 * 0.32 * inner_band, 0.0, 1.0)
-    bb = np.clip(core * 1.0 + outer_aura * 1.0, 0.0, 1.0)
+
+    # 极锐利冰白中脊 + 饱和天青中层 + 紫罗兰外焰
+    core = np.exp(-((dv / 0.14) ** 2.4))
+    cyan_band = np.exp(-((dv / 0.36) ** 2.0))
+    outer_aura = np.exp(-((dv / 0.76) ** 1.8))
+
+    # 沿 U 轴 100% 周期无缝的高速螺旋星光激流与闪电丝纹
+    arc_wave = np.sin(U * math.tau * 3.0 + np.sin(U * math.tau * 2.0) * 0.6)
+    filament1 = np.exp(-(((V - 0.5 - 0.16 * arc_wave) / 0.065) ** 2.0))
+    filament2 = (0.5 + 0.5 * np.sin(U * math.tau * 5.0 - V * math.tau * 3.0)) ** 3.0
+    streak = (0.5 + 0.5 * np.sin(U * math.tau * 4.0 + V * math.tau * 2.0)) ** 2.4
+    pulse = 0.88 + 0.12 * np.sin(U * math.tau * 4.0)
+    v_fade = 1.0 - np.clip((dv - 0.76) / 0.24, 0.0, 1.0)
+
+    energy = (
+        core * 1.00
+        + cyan_band * 0.68
+        + outer_aura * 0.36
+        + filament1 * 0.52
+        + (filament2 * 0.36 + streak * 0.28) * cyan_band
+    )
+    alpha = np.clip(energy * pulse * v_fade, 0.0, 1.0)
+
+    violet_mix = np.clip((dv - 0.16) / 0.48, 0.0, 1.0)
+    rr = np.clip(core * 1.00 + cyan_band * (0.28 + 0.64 * violet_mix) + filament1 * 0.45 + filament2 * 0.42 * cyan_band, 0.0, 1.0)
+    gg = np.clip(core * 1.00 + cyan_band * (0.90 - 0.58 * violet_mix) + filament1 * 0.85 + streak * 0.36 * cyan_band, 0.0, 1.0)
+    bb = np.clip(core * 1.00 + outer_aura * 1.00 + filament1 * 1.00, 0.0, 1.0)
+    arr = np.stack([rr, gg, bb, alpha], axis=-1)
+    return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
+
+
+def build_flow_tube_tex(size: int = 512) -> Image.Image:
+    """双轴(U/V) 100% 周期无缝流光等离子管体贴图（无 V 边暗缝、无斜条纹，专供 3D 圆柱/光矛管体使用）。"""
+    h = max(128, size // 2)
+    u = np.linspace(0.0, 1.0, size, endpoint=False, dtype=np.float32)
+    v = np.linspace(0.0, 1.0, h, endpoint=False, dtype=np.float32)
+    U, V = np.meshgrid(u, v)
+
+    rng = np.random.default_rng(9091)
+    fbm_sq = np.zeros((h, h), dtype=np.float32)
+    amp, tot = 1.0, 0.0
+    for oi in range(4):
+        sig = max(1.4, (h / 18.0) / (2.0 ** oi))
+        lay = gaussian_filter(rng.standard_normal((h, h)).astype(np.float32), sigma=sig, mode="wrap")
+        lay = (lay - float(lay.mean())) / (float(lay.std()) or 1.0)
+        fbm_sq += lay * amp
+        tot += amp
+        amp *= 0.55
+    fbm_sq = (fbm_sq - float(fbm_sq.min())) / max(1e-6, float(fbm_sq.max() - fbm_sq.min()))
+    fbm = np.concatenate([fbm_sq, fbm_sq], axis=1)
+
+    silk1 = 0.5 + 0.5 * np.sin(U * math.tau * 2.0 + V * math.tau * 1.0 + fbm * 2.8)
+    silk2 = 0.5 + 0.5 * np.cos(U * math.tau * 3.0 - V * math.tau * 2.0 + fbm * 2.2)
+    filament = (silk1 * 0.62 + silk2 * 0.38) ** 1.6
+    glow = 0.42 + 0.36 * fbm + 0.22 * filament
+    alpha = np.clip(0.56 + 0.42 * filament + 0.14 * fbm, 0.0, 1.0)
+
+    rr = np.clip(0.32 + 0.52 * filament + 0.22 * glow, 0.0, 1.0)
+    gg = np.clip(0.76 + 0.22 * filament + 0.14 * silk1, 0.0, 1.0)
+    bb = np.ones_like(U)
     arr = np.stack([rr, gg, bb, alpha], axis=-1)
     return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
 def build_plasma_plume_tex(size: int = 256) -> Image.Image:
-    """参考图级冲天沸腾白热紫红等离子喷焰贴图（底部宽大爆发 -> 顶部多股炽热火焰舌，边缘自然羽化无硬框！）。"""
+    """锐利星穹升腾等离子光焰与电弧舌贴图（内芯冰白青 -> 外焰星紫，分色清晰不糊白）。"""
     u = np.linspace(-1.0, 1.0, size, dtype=np.float32)
     v = np.linspace(0.0, 1.0, size, dtype=np.float32)  # v=0 顶部 -> v=1 底部地面
     X, V = np.meshgrid(u, v)
-    # 底部宽大、向上略微收束翻卷的火柱包络
-    h_frac = 1.0 - V  # 0=地面, 1=顶焰
-    width_env = 0.56 * (1.0 - 0.42 * (h_frac ** 1.15)) + 0.10 * np.sin(h_frac * math.pi * 2.5)
-    # 有机火焰湍流扭动（让火焰呈参考图般的沸腾云火形态，绝非规则几何！）
-    wobble = 0.14 * np.sin(h_frac * math.tau * 2.2 + X * 3.1) + 0.08 * np.cos(h_frac * math.tau * 3.8 - X * 5.2)
-    d_x = np.abs(X + wobble * (0.35 + 0.65 * h_frac)) / np.maximum(0.15, width_env)
-    turb = 0.76 + 0.24 * np.sin(X * 7.5 + h_frac * 9.0) * np.cos(X * 4.5 - h_frac * 6.5)
-    v_top_fade = np.clip((1.0 - h_frac) / 0.28, 0.0, 1.0)
+    h_frac = 1.0 - V
+    width_env = 0.42 * (1.0 - 0.48 * (h_frac ** 1.15)) + 0.08 * np.sin(h_frac * math.pi * 3.0)
+    wobble = 0.12 * np.sin(h_frac * math.tau * 2.5 + X * 3.6) + 0.07 * np.cos(h_frac * math.tau * 4.2 - X * 5.4)
+    d_x = np.abs(X + wobble * (0.30 + 0.70 * h_frac)) / np.maximum(0.12, width_env)
+    turb = 0.74 + 0.26 * np.sin(X * 9.0 + h_frac * 11.0) * np.cos(X * 5.0 - h_frac * 7.5)
+    v_top_fade = np.clip((1.0 - h_frac) / 0.32, 0.0, 1.0)
     v_bot_fade = np.clip(h_frac / 0.10, 0.0, 1.0)
-    x_edge_fade = 1.0 - np.clip((np.abs(X) - 0.80) / 0.19, 0.0, 1.0)
-    core = np.exp(-((d_x / 0.46) ** 2.2)) * np.exp(-(((h_frac - 0.34) / 0.46) ** 2.0))
-    plume = np.exp(-((d_x / 0.92) ** 2.0)) * turb * v_top_fade * v_bot_fade * x_edge_fade
-    alpha = np.clip(plume * 0.92 + core * 0.65, 0.0, 1.0)
-    # 炽白核心 -> 霓虹洋红/紫罗兰外焰 -> 极淡电青火尖
-    rr = np.clip(core * 1.0 + plume * 0.96, 0.0, 1.0)
-    gg = np.clip(core * 0.95 + plume * (0.28 + 0.32 * core), 0.0, 1.0)
-    bb = np.clip(core * 1.0 + plume * 1.00, 0.0, 1.0)
+    x_edge_fade = 1.0 - np.clip((np.abs(X) - 0.78) / 0.21, 0.0, 1.0)
+    core = np.exp(-((d_x / 0.34) ** 2.2)) * np.exp(-(((h_frac - 0.28) / 0.42) ** 2.0))
+    plume = np.exp(-((d_x / 0.84) ** 2.0)) * turb * v_top_fade * v_bot_fade * x_edge_fade
+    alpha = np.clip(plume * 0.86 + core * 0.60, 0.0, 1.0)
+    rr = np.clip(core * 0.88 + plume * 0.78, 0.0, 1.0)
+    gg = np.clip(core * 0.98 + plume * (0.36 + 0.38 * core), 0.0, 1.0)
+    bb = np.clip(core * 1.00 + plume * 1.00, 0.0, 1.0)
     arr = np.stack([rr, gg, bb, alpha], axis=-1)
     return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
@@ -635,36 +788,35 @@ def build_scorch_crater_tex(size: int = 256) -> Image.Image:
     X, Y = np.meshgrid(c, c)
     r = np.sqrt(X * X + Y * Y)
     ang = np.arctan2(Y, X)
-    # 有机不规则焦土边缘
     noise = 0.09 * np.sin(ang * 5.0 + r * 6.0) + 0.06 * np.cos(ang * 9.0 - r * 4.0)
     rn = np.maximum(0.0, r + noise)
-    soot = np.exp(-((rn / 0.65) ** 2.6)) * (1.0 - np.clip((r - 0.82) / 0.17, 0.0, 1.0))
-    # 中心细微紫红熔灼裂纹
+    soot = np.exp(-((rn / 0.62) ** 2.6)) * (1.0 - np.clip((r - 0.82) / 0.17, 0.0, 1.0))
     cracks = (np.abs(np.sin(ang * 7.0 + r * 4.5)) < 0.09).astype(np.float32) * np.exp(-((r / 0.42) ** 2.0))
     hot_core = np.exp(-((r / 0.24) ** 2.2)) * 0.45 + cracks * 0.55
-    alpha = np.clip(soot * 0.94, 0.0, 0.94)
-    rr = np.clip(0.06 + 0.58 * hot_core, 0.0, 1.0)
-    gg = np.clip(0.04 + 0.18 * hot_core, 0.0, 1.0)
-    bb = np.clip(0.09 + 0.68 * hot_core, 0.0, 1.0)
+    alpha = np.clip(soot * 0.88, 0.0, 1.0)
+    rr = np.clip(0.08 + 0.58 * hot_core, 0.0, 1.0)
+    gg = np.clip(0.05 + 0.18 * hot_core, 0.0, 1.0)
+    bb = np.clip(0.11 + 0.68 * hot_core, 0.0, 1.0)
     arr = np.stack([rr, gg, bb, alpha], axis=-1)
     return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
 
 def build_shock_ripple_tex(size: int = 256) -> Image.Image:
-    """高冲击力霓虹紫青同心冲击波纹贴图（用于地面扩张波动 WaveRing 与光束高速冲击环）。"""
+    """极细锐利的双重星穹冲击波纹 + 24 道清晰星芒放射射线。"""
     c = np.linspace(-1.0, 1.0, size, dtype=np.float32)
     X, Y = np.meshgrid(c, c)
     r = np.sqrt(X * X + Y * Y)
     ang = np.arctan2(Y, X)
-    crest = np.exp(-(((r - 0.78) / 0.095) ** 2.0))
-    trail = np.exp(-(((r - 0.63) / 0.15) ** 2.0)) * 0.60 * (r < 0.78)
-    rays = (0.74 + 0.26 * np.sin(ang * 16.0))
+    crest = np.exp(-(((r - 0.80) / 0.036) ** 2.0))
+    inner_crest = np.exp(-(((r - 0.64) / 0.024) ** 2.0)) * 0.70
+    trail = np.exp(-(((r - 0.70) / 0.09) ** 2.0)) * 0.36 * (r < 0.82)
+    rays = (0.76 + 0.24 * (np.cos(ang * 24.0) > 0.55).astype(np.float32))
+    rays = gaussian_filter(rays, sigma=0.6)
     edge = 1.0 - np.clip((r - 0.90) / 0.09, 0.0, 1.0)
-    alpha = np.clip((crest * 1.0 + trail) * rays * edge, 0.0, 1.0)
-    # 外波峰纯白电青，内拖尾霓虹洋红紫
-    rr = np.clip(0.96 * crest + 0.90 * trail, 0.0, 1.0)
-    gg = np.clip(0.93 * crest + 0.36 * trail, 0.0, 1.0)
-    bb = np.clip(1.00 * (crest + trail), 0.0, 1.0)
+    alpha = np.clip((crest * 1.0 + inner_crest + trail) * rays * edge, 0.0, 1.0)
+    rr = np.clip(0.62 * crest + 0.78 * inner_crest + 0.86 * trail, 0.0, 1.0)
+    gg = np.clip(0.96 * crest + 0.88 * inner_crest + 0.38 * trail, 0.0, 1.0)
+    bb = np.clip(1.00 * (crest + inner_crest + trail), 0.0, 1.0)
     arr = np.stack([rr, gg, bb, alpha], axis=-1)
     return Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
@@ -1156,7 +1308,7 @@ def build_maiden_portrait_spec() -> dict:
 # ---------------------------------------------------------------------------
 ASTRAL_TEXS = [
     r"common\textures\CommonScorch.blp",       # 0 Blend dark contrast
-    r"astral\textures\AstralBeamTex.blp",      # 1 High-energy anime beam
+    r"astral\textures\AstralBeamTex.blp",      # 1 High-energy anime beam (cross planes)
     r"astral\textures\AstralMaidenHalo.blp",   # 2 8-point astral seal
     r"astral\textures\AstralSpark.blp",        # 3 4-point star spark
     r"common\textures\CommonRibbonTrail.blp",  # 4 Smooth ribbon
@@ -1165,6 +1317,7 @@ ASTRAL_TEXS = [
     r"astral\textures\AstralPlasmaPlume.blp",  # 7 Billowing vertical white-magenta plasma geyser
     r"astral\textures\AstralScorchCrater.blp", # 8 Dark charred scorch crater + violet magma fissures
     r"astral\textures\AstralShockRipple.blp",  # 9 Bold electric magenta-cyan shockwave ripple
+    r"astral\textures\AstralFlowTube.blp",     # 10 Dual-axis seamless plasma tube flow
 ]
 
 
@@ -1172,26 +1325,43 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
     specs: List[Tuple[str, dict, float]] = []
 
     def make_pulse_ring_tracks(phase_idx: int) -> Tuple[List[Tuple[int, float, float, float]], List[Tuple[int, float]], List[Tuple[int, float]]]:
-        """构造沿光束 +X 轴从额心 (x=18) 高速冲向地面落点 (x=720) 的动态冲击波环轨迹（3 环错峰接力，视觉冲击力拉满！）。"""
+        """构造沿光束 +X 轴从额心 (x=22) 高速冲向地面落点 (x=730) 的动态冲击波环轨迹（紧邻 1ms 隐身复位，彻底消除回飞闪帧！）。"""
         t0, t1 = 200, 1800
-        dur = t1 - t0
-        cycle = dur // 2  # 每 800ms 完成一次从头到地的高速冲刺
+        cycle = 800  # 每 800ms 完成一次单程高速冲刺
         offset = int((phase_idx / 3.0) * cycle)
-        trn_keys: List[Tuple[int, float, float, float]] = [(0, 18.0, 0.0, 0.0)]
-        scl_keys: List[Tuple[int, float]] = [(0, 0.25)]
+        trn_keys: List[Tuple[int, float, float, float]] = [(0, 22.0, 0.0, 0.0)]
+        scl_keys: List[Tuple[int, float]] = [(0, 0.35)]
         alp_keys: List[Tuple[int, float]] = [(0, 0.0)]
-        steps = 24
-        for i in range(steps + 1):
-            t = t0 + int(round(dur * i / steps))
-            p = ((t - t0 + offset) % cycle) / float(cycle)
-            # p in [0, 1): 快速加速冲向地面，末端瞬间消隐复位避免回飞穿帮
-            x = 18.0 + 702.0 * (p ** 0.85)
-            sc = 0.42 + 1.18 * p
-            al = 0.0 if (p < 0.05 or p > 0.88) else (0.96 * math.sin(min(1.0, (p - 0.05) / 0.83) * math.pi))
-            trn_keys.append((t, x, 0.0, 0.0))
-            scl_keys.append((t, sc))
-            alp_keys.append((t, al))
-        trn_keys.append((2140, 720.0, 0.0, 0.0))
+        # 在 [t0, t1] 内按每个局部周期切分，周期末使用 t_end - 1ms -> t_end 瞬间在 alpha=0 时跳回起点
+        t_cur = t0 - offset
+        samples: List[Tuple[int, float, float, float]] = []
+        while t_cur < t1:
+            c_start = t_cur
+            c_end = t_cur + cycle
+            for si in range(9):
+                p = min(0.99, si / 8.0)
+                tt = c_start + int(round(cycle * p))
+                if tt < t0 or tt > t1:
+                    continue
+                x = 22.0 + 708.0 * (p ** 0.82)
+                sc = 0.42 + 0.68 * p
+                al = 0.0 if (p < 0.05 or p > 0.90) else (0.94 * math.sin(min(1.0, (p - 0.05) / 0.85) * math.pi))
+                samples.append((tt, x, sc, al))
+            # 周期衔接瞬间：c_end - 2ms 落点消隐，c_end - 1ms 起点蓄能
+            if t0 < c_end - 2 < t1:
+                samples.append((c_end - 2, 730.0, 1.10, 0.0))
+            if t0 < c_end - 1 < t1:
+                samples.append((c_end - 1, 22.0, 0.42, 0.0))
+            t_cur = c_end
+        samples.sort(key=lambda it: it[0])
+        seen_t = {0}
+        for tt, x, sc, al in samples:
+            if tt not in seen_t:
+                seen_t.add(tt)
+                trn_keys.append((tt, x, 0.0, 0.0))
+                scl_keys.append((tt, sc))
+                alp_keys.append((tt, al))
+        trn_keys.append((2140, 730.0, 0.0, 0.0))
         scl_keys.append((2140, 0.2))
         alp_keys.append((2140, 0.0))
         return trn_keys, scl_keys, alp_keys
@@ -1200,7 +1370,7 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
     pr2_trn, pr2_scl, pr2_alp = make_pulse_ring_tracks(1)
     pr3_trn, pr3_scl, pr3_alp = make_pulse_ring_tracks(2)
 
-    # 1) AstralBeamRay (参考图级：窄额心聚束 -> 粗壮白热紫青锥形巨炮 + 单轨高对比暗紫底鞘 + 3 道高速冲击环，沿 +X 轴 0..760!)
+    # 1) AstralBeamRay (修长高能聚束极光柱：10 段细分扭转无折角 + 暗靛紫对比鞘 + 冰白细芯 + 电青螺旋外套 + 顺滑双螺旋丝带，沿 +X 轴严格 0..760!)
     specs.append(("astral/models/AstralBeamRay.mdx", {
         "name": "AstralBeamRay",
         "bounds_radius": 860.0,
@@ -1209,71 +1379,69 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
         "textures": ASTRAL_TEXS,
         "tex_anims": [[(0, 0.0, 0.0, 0.0), (200, -0.75, 0.0, 0.0), (1800, -6.75, 0.0, 0.0), (2140, -7.8, 0.0, 0.0)]],
         "materials": [
-            # 0: Blend 深紫罗兰对比底晕外鞘（亮色草地/石地上衬出刀刻般白热激光轮廓！单轨KGAO防二次压暗）
-            {"tex_id": 1, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": 1.0},
-            # 1: AddAlpha 真线性高能白热/紫青光柱
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": 1.0},
-            # 2: AddAlpha 额心聚能法阵
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            # 0: Blend 深靛紫交叉底晕外鞘（亮色草地/石地上衬出锋利极光边界）
+            {"tex_id": 1,  "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.44), (1800, 0.44), (2140, 0.0)]},
+            # 1: AddAlpha 线性高亮冰白/电青星穹交叉极光脊
+            {"tex_id": 1,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.96), (1800, 0.96), (2140, 0.0)]},
+            # 2: AddAlpha 额心聚能八芒星阵
+            {"tex_id": 2,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.96), (1800, 0.96), (2140, 0.0)]},
             # 3: AddAlpha 螺旋能量丝带
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.96},
-            # 4: AddAlpha 粗壮霓虹冲击波环（沿光束高速冲向地面！）
-            {"tex_id": 9, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 4,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.88},
+            # 4: AddAlpha 沿光束飞驰的精致加速光环
+            {"tex_id": 9,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.96), (1800, 0.96), (2140, 0.0)]},
+            # 5: Blend 双轴无缝深靛紫流光管鞘（0 V-边黑缝！）
+            {"tex_id": 10, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.42), (1800, 0.42), (2140, 0.0)]},
+            # 6: AddAlpha 双轴无缝高能等离子丝绸流光管（0 黑白斜条纹！）
+            {"tex_id": 10, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.86), (1800, 0.86), (2140, 0.0)]},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
             {"name": "BeamCore", "parent": 0, "pivot": (0, 0, 0),
-             "rot": [(200, 0, 0, 0), (1000, 180, 0, 0), (1800, 360, 0, 0)],
-             "scl": [(0, 0.25, 0.45, 0.45), (80, 1.0, 1.12, 1.12), (200, 1.0, 1.08, 1.08), (600, 1.0, 0.96, 0.96), (1000, 1.0, 1.10, 1.10), (1400, 1.0, 0.97, 0.97), (1800, 1.0, 1.08, 1.08), (2140, 0.85, 0.08, 0.08)]},
+             "rot": make_spin_keys_x(200, 1800, 1.0),
+             "scl": [(0, 0.18, 0.30, 0.30), (160, 1.0, 1.04, 1.04), (200, 1.0, 1.03, 1.03), (600, 1.0, 0.96, 0.96), (1000, 1.0, 1.04, 1.04), (1400, 1.0, 0.96, 0.96), (1800, 1.0, 1.03, 1.03), (2140, 0.85, 0.08, 0.08)]},
             {"name": "MuzzleSeal", "parent": 0, "pivot": (12, 0, 0),
-             "rot": [(200, 0, 0, 0), (1000, -180, 0, 0), (1800, -360, 0, 0)],
-             "scl": [(0, 0.35), (80, 1.30), (200, 1.28), (1000, 1.15), (1800, 1.28), (2140, 0.1)]},
-            {"name": "HelixA", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(200, 1740, 20.0, 720.0, 62.0, turns=2.5, phase_deg=0.0)},
-            {"name": "HelixB", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(200, 1740, 20.0, 720.0, 62.0, turns=2.5, phase_deg=180.0)},
+             "rot": make_spin_keys_x(200, 1800, -1.0),
+             "scl": [(0, 0.25), (180, 1.05), (200, 1.05), (1000, 0.96), (1800, 1.05), (2140, 0.1)]},
+            {"name": "HelixA", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(200, 1740, 16.0, 742.0, 34.0, turns=3.0, phase_deg=0.0)},
+            {"name": "HelixB", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(200, 1740, 16.0, 742.0, 34.0, turns=3.0, phase_deg=180.0)},
             {"name": "PulseRing1", "parent": 0, "pivot": (0, 0, 0), "trn": pr1_trn, "scl": pr1_scl},
             {"name": "PulseRing2", "parent": 0, "pivot": (0, 0, 0), "trn": pr2_trn, "scl": pr2_scl},
             {"name": "PulseRing3", "parent": 0, "pivot": (0, 0, 0), "trn": pr3_trn, "scl": pr3_scl},
         ],
         "geosets": [
-            # 0: Blend 深紫罗兰宽大对比底鞘（从额心 r=28 喇叭状扩张至落点 r=104！）
-            {"geo": merge_meshes([
-                make_beam_cross_x(0.0, 760.0, 32.0, 104.0, planes=3),
-                make_beam_tube_x(0.0, 760.0, 24.0, 88.0, segs=16, twist_deg=-90.0, u_reps=2.0),
-            ]), "material_id": 0, "bone_id": 1},
-            # 1: AddAlpha 炽白高压核心锥（额心 r=18 锐利聚焦 -> 落点 r=58 咆哮巨炮！）
-            {"geo": merge_meshes([
-                make_beam_cross_x(0.0, 760.0, 18.0, 58.0, planes=4),
-                make_beam_tube_x(0.0, 760.0, 14.0, 44.0, segs=16, twist_deg=120.0, u_reps=2.0),
-            ]), "material_id": 1, "bone_id": 1},
-            # 2: AddAlpha 绚丽紫青电浆外鞘（包裹白热核的咆哮能量气流）
-            {"geo": make_beam_tube_x(8.0, 756.0, 28.0, 82.0, segs=18, twist_deg=-160.0, u_reps=2.5), "material_id": 1, "bone_id": 1},
-            # 3: AddAlpha 额心聚能法阵环
-            {"geo": make_ring_yz(12.0, 14.0, 82.0, segs=24), "material_id": 2, "bone_id": 2},
-            # 4/5/6: 3 道粗壮发光高速冲击波环（面片式整圆冲击波，清晰醒目无细线感！）
-            {"geo": make_quad_panel((0.0, -104.0, -104.0), (0.0, 104.0, -104.0), (0.0, 104.0, 104.0), (0.0, -104.0, 104.0)), "material_id": 4, "bone_id": 5},
-            {"geo": make_quad_panel((0.0, -104.0, -104.0), (0.0, 104.0, -104.0), (0.0, 104.0, 104.0), (0.0, -104.0, 104.0)), "material_id": 4, "bone_id": 6},
-            {"geo": make_quad_panel((0.0, -104.0, -104.0), (0.0, 104.0, -104.0), (0.0, 104.0, 104.0), (0.0, -104.0, 104.0)), "material_id": 4, "bone_id": 7},
+            # 0: Blend 深靛紫无缝对比底鞘（24 环向细分丝滑管体，严格 0..760）
+            {"geo": make_beam_tube_x(0.0, 760.0, 20.0, 44.0, segs=24, twist_deg=-90.0, u_reps=2.0, length_segs=12), "material_id": 5, "bone_id": 1},
+            # 1: AddAlpha 炽白冰青高压细芯十字脊（严格 0..760）
+            {"geo": make_beam_cross_x(0.0, 760.0, 11.0, 22.0, planes=4), "material_id": 1, "bone_id": 1},
+            # 2: AddAlpha 霓虹紫青无缝丝绸电浆外套（24 环向细分流光管）
+            {"geo": make_beam_tube_x(4.0, 758.0, 16.0, 35.0, segs=24, twist_deg=-150.0, u_reps=2.5, length_segs=12), "material_id": 6, "bone_id": 1},
+            # 3: AddAlpha 精致额心聚能八芒星法阵环（r=10..54）
+            {"geo": make_ring_yz(12.0, 10.0, 54.0, segs=32), "material_id": 2, "bone_id": 2},
+            # 4/5/6: 3 道沿光束高速飞驰的精致星芒加速环
+            {"geo": make_quad_panel((0.0, -64.0, -64.0), (0.0, 64.0, -64.0), (0.0, 64.0, 64.0), (0.0, -64.0, 64.0)), "material_id": 4, "bone_id": 5},
+            {"geo": make_quad_panel((0.0, -64.0, -64.0), (0.0, 64.0, -64.0), (0.0, 64.0, 64.0), (0.0, -64.0, 64.0)), "material_id": 4, "bone_id": 6},
+            {"geo": make_quad_panel((0.0, -64.0, -64.0), (0.0, 64.0, -64.0), (0.0, 64.0, 64.0), (0.0, -64.0, 64.0)), "material_id": 4, "bone_id": 7},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.42, 0.12, 0.78), "alpha": [(0, 0.0), (60, 0.84), (1800, 0.84), (2140, 0.0)]},
-            {"geoset_id": 1, "color": (1.00, 0.96, 1.00), "alpha": [(0, 0.0), (60, 1.00), (1800, 1.00), (2140, 0.0)]},
-            {"geoset_id": 2, "color": (0.94, 0.44, 1.00), "alpha": [(0, 0.0), (60, 0.98), (1800, 0.98), (2140, 0.0)]},
-            {"geoset_id": 3, "color": (0.58, 0.94, 1.00), "alpha": [(0, 0.0), (60, 0.98), (1800, 0.98), (2140, 0.0)]},
-            {"geoset_id": 4, "color": (0.96, 0.58, 1.00), "alpha": pr1_alp},
-            {"geoset_id": 5, "color": (0.52, 0.96, 1.00), "alpha": pr2_alp},
-            {"geoset_id": 6, "color": (1.00, 0.88, 0.58), "alpha": pr3_alp},
+            {"geoset_id": 0, "color": (0.36, 0.14, 0.78), "alpha": [(0, 0.0), (140, 0.56), (1800, 0.56), (2140, 0.0)]},
+            {"geoset_id": 1, "color": (0.94, 0.99, 1.00), "alpha": [(0, 0.0), (140, 0.96), (1800, 0.96), (2140, 0.0)]},
+            {"geoset_id": 2, "color": (0.76, 0.46, 1.00), "alpha": [(0, 0.0), (140, 0.84), (1800, 0.84), (2140, 0.0)]},
+            {"geoset_id": 3, "color": (0.64, 0.95, 1.00), "alpha": [(0, 0.0), (140, 0.94), (1800, 0.94), (2140, 0.0)]},
+            {"geoset_id": 4, "color": (0.64, 0.94, 1.00), "alpha": pr1_alp},
+            {"geoset_id": 5, "color": (0.92, 0.54, 1.00), "alpha": pr2_alp},
+            {"geoset_id": 6, "color": (1.00, 0.88, 0.62), "alpha": pr3_alp},
         ],
         "ribbons": [
-            {"name": "BeamHelixA", "parent": 3, "pivot": (0, 0, 0), "height_above": 20, "height_below": 20, "alpha": 0.94, "life": 0.25, "rate": 32, "material_id": 3, "color": (0.96, 0.50, 1.0), "visibility": [(0, 0), (160, 1), (1680, 1), (1700, 0)]},
-            {"name": "BeamHelixB", "parent": 4, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.25, "rate": 32, "material_id": 3, "color": (0.46, 0.94, 1.0), "visibility": [(0, 0), (160, 1), (1680, 1), (1700, 0)]},
+            {"name": "BeamHelixA", "parent": 3, "pivot": (0, 0, 0), "height_above": 10, "height_below": 10, "alpha": 0.88, "life": 0.22, "rate": 42, "material_id": 3, "color": (0.50, 0.94, 1.0), "visibility": [(0, 0), (220, 1), (1680, 1), (1700, 0)]},
+            {"name": "BeamHelixB", "parent": 4, "pivot": (0, 0, 0), "height_above": 9,  "height_below": 9,  "alpha": 0.86, "life": 0.22, "rate": 42, "material_id": 3, "color": (0.92, 0.50, 1.0), "visibility": [(0, 0), (220, 1), (1680, 1), (1700, 0)]},
         ],
         "emitters": [
-            {"name": "MuzzleSparks", "parent": 0, "pivot": (14, 0, 0), "rot": [(0, 0, 90, 0)], "tex_id": 3, "head_or_tail": "Tail", "tail_length": 1.15, "speed": 780, "lat": 22, "grav": 0, "life": 0.62, "rate": [(0, 0), (100, 50), (1800, 50), (1860, 0)], "l": 30, "w": 30, "c1": (1.0, 1.0, 1.0), "c2": (0.96, 0.44, 1.0), "c3": (0.38, 0.90, 1.0), "alpha": (255, 225, 0), "scale": (28, 19, 7)},
-            {"name": "MuzzleHaloCloud", "parent": 0, "pivot": (12, 0, 0), "tex_id": 5, "rows": 4, "cols": 4, "speed": 85, "lat": 180, "grav": 0, "life": 0.42, "rate": [(0, 0), (100, 28), (1800, 28), (1860, 0)], "l": 34, "w": 34, "c1": (1.0, 0.96, 1.0), "c2": (0.90, 0.42, 1.0), "c3": (0.42, 0.88, 1.0), "alpha": (225, 165, 0), "scale": (56, 88, 112)},
+            {"name": "MuzzleSparks", "parent": 0, "pivot": (14, 0, 0), "rot": [(0, 0, 90, 0)], "tex_id": 3, "head_or_tail": "Tail", "tail_length": 1.15, "speed": 780, "lat": 18, "grav": 0, "life": 0.58, "rate": [(0, 0), (160, 42), (1800, 42), (1860, 0)], "l": 24, "w": 24, "c1": (1.0, 1.0, 1.0), "c2": (0.50, 0.94, 1.0), "c3": (0.86, 0.46, 1.0), "alpha": (255, 210, 0), "scale": (18, 12, 4)},
+            {"name": "MuzzleHaloCloud", "parent": 0, "pivot": (12, 0, 0), "tex_id": 5, "rows": 4, "cols": 4, "speed": 70, "lat": 180, "grav": 0, "life": 0.36, "rate": [(0, 0), (160, 14), (1800, 14), (1860, 0)], "l": 24, "w": 24, "c1": (0.90, 0.98, 1.0), "c2": (0.56, 0.86, 1.0), "c3": (0.68, 0.36, 0.96), "alpha": (145, 95, 0), "scale": (30, 48, 64)},
         ],
     }, 950.0))
 
-    # 2) AstralBeamImpact (冲天白热紫红等离子喷焰柱 + 焦黑裂地底坑 + 双重扩张霓虹地面波纹！单轨高对比)
+    # 2) AstralBeamImpact (清晰分色落点爆裂：深黑紫焦土坑 + 收窄增高冰青/星紫喷焰双层柱 + 极细脉冲扩散波纹 + 锐利星芒碎屑，彻底告别糊白块！)
     specs.append(("astral/models/AstralBeamImpact.mdx", {
         "name": "AstralBeamImpact",
         "bounds_radius": 420.0,
@@ -1281,46 +1449,55 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 150, True), ("Stand", 180, 1500, False), ("Death", 1540, 1840, True)],
         "textures": ASTRAL_TEXS,
         "materials": [
-            {"tex_id": 8, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 9, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 7, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            # 0: Blend 焦黑裂地深坑 + 暗紫余烬底盘
+            {"tex_id": 8, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (120, 0.92), (1500, 0.92), (1840, 0.0)]},
+            # 1: AddAlpha 极细星穹地面扩张冲击波纹
+            {"tex_id": 9, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (120, 0.96), (1500, 0.96), (1840, 0.0)]},
+            # 2: AddAlpha 锐利星穹升腾光焰柱
+            {"tex_id": 7, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (120, 0.92), (1500, 0.92), (1840, 0.0)]},
+            # 3: AddAlpha 地面爆心精致十字星耀闪光
+            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (120, 0.95), (1500, 0.95), (1840, 0.0)]},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
             {"name": "PlumePulse", "parent": 0, "pivot": (0, 0, 12),
-             "rot": [(180, 0, 0, 0), (840, 0, 0, 180), (1500, 0, 0, 360)],
-             "scl": [(0, 0.40, 0.40, 0.30), (90, 1.18, 1.18, 1.24), (510, 1.06, 1.06, 1.00), (840, 1.24, 1.24, 1.28), (1170, 1.08, 1.08, 1.02), (1500, 1.18, 1.18, 1.22), (1840, 0.15, 0.15, 0.10)]},
+             "rot": make_spin_keys_z(180, 1500, 1.0),
+             "scl": [(0, 0.30, 0.30, 0.25), (160, 1.05, 1.05, 1.15), (510, 0.96, 0.96, 0.95), (840, 1.10, 1.10, 1.22), (1170, 0.96, 0.96, 0.98), (1500, 1.05, 1.05, 1.15), (1840, 0.15, 0.15, 0.10)]},
+            # 双相交替扩张的地面冲击波纹 A / B（紧邻 2ms 在 alpha=0 时跳回起点，彻底无回缩跳帧！）
             {"name": "WaveRingA", "parent": 0, "pivot": (0, 0, 12),
-             "scl": [(0, 0.30), (180, 0.32), (820, 2.02), (840, 0.32), (1480, 2.02), (1500, 0.32), (1840, 2.15)]},
+             "scl": [(0, 0.25), (180, 0.28), (820, 1.75), (822, 0.28), (840, 0.28), (1480, 1.75), (1482, 0.28), (1500, 0.28), (1840, 1.85)]},
             {"name": "WaveRingB", "parent": 0, "pivot": (0, 0, 12),
-             "scl": [(0, 0.30), (180, 1.15), (500, 2.02), (520, 0.32), (1160, 2.02), (1180, 0.32), (1500, 1.15), (1840, 2.15)]},
+             "scl": [(0, 0.25), (180, 1.00), (500, 1.75), (502, 0.28), (520, 0.28), (1160, 1.75), (1162, 0.28), (1180, 0.28), (1500, 1.00), (1840, 1.85)]},
         ],
         "geosets": [
-            {"geo": make_quad_panel((-205, -205, 6), (205, -205, 6), (205, 205, 6), (-205, 205, 6)), "material_id": 0, "bone_id": 0},
+            # 0: Blend 焦黑灼烧深坑底盘（340x340）
+            {"geo": make_quad_panel((-170, -170, 6), (170, -170, 6), (170, 170, 6), (-170, 170, 6)), "material_id": 0, "bone_id": 0},
+            # 1: AddAlpha 收窄增高双层升腾极光焰（高耸纤细不糊白）
             {"geo": merge_meshes([
-                make_crossed_planes(255.0, 285.0, 138.0, planes=4),
-                make_crossed_planes(200.0, 180.0, 74.0, planes=3),
+                make_crossed_planes(140.0, 260.0, 134.0, planes=4),
+                make_crossed_planes(105.0, 180.0, 76.0, planes=3),
             ]), "material_id": 2, "bone_id": 1},
-            {"geo": make_quad_panel((-145, -145, 16), (145, -145, 16), (145, 145, 16), (-145, 145, 16)), "material_id": 3, "bone_id": 1},
-            {"geo": make_quad_panel((-172, -172, 12), (172, -172, 12), (172, 172, 12), (-172, 172, 12)), "material_id": 1, "bone_id": 2},
-            {"geo": make_quad_panel((-172, -172, 13), (172, -172, 13), (172, 172, 13), (-172, 172, 13)), "material_id": 1, "bone_id": 3},
+            # 2: AddAlpha 地面爆心精致星耀光核
+            {"geo": make_quad_panel((-95, -95, 16), (95, -95, 16), (95, 95, 16), (-95, 95, 16)), "material_id": 3, "bone_id": 1},
+            # 3 & 4: AddAlpha 双相交替扩散的极细星穹冲击波纹
+            {"geo": make_quad_panel((-148, -148, 12), (148, -148, 12), (148, 148, 12), (-148, 148, 12)), "material_id": 1, "bone_id": 2},
+            {"geo": make_quad_panel((-148, -148, 13), (148, -148, 13), (148, 148, 13), (-148, 148, 13)), "material_id": 1, "bone_id": 3},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (60, 0.96), (1500, 0.94), (1840, 0.0)]},
-            {"geoset_id": 1, "color": (1.00, 0.90, 1.00), "alpha": [(0, 0.0), (60, 1.00), (1500, 1.00), (1840, 0.0)]},
-            {"geoset_id": 2, "color": (1.00, 0.94, 1.00), "alpha": [(0, 0.0), (60, 0.98), (1500, 0.98), (1840, 0.0)]},
-            {"geoset_id": 3, "color": (0.98, 0.58, 1.00), "alpha": [(0, 0.0), (80, 1.00), (760, 0.22), (820, 0.0), (840, 1.00), (1420, 0.22), (1480, 0.0), (1840, 0.0)]},
-            {"geoset_id": 4, "color": (0.54, 0.95, 1.00), "alpha": [(0, 0.0), (80, 0.65), (480, 0.0), (520, 1.00), (1100, 0.22), (1160, 0.0), (1180, 1.00), (1500, 0.65), (1840, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (120, 0.92), (1500, 0.92), (1840, 0.0)]},
+            {"geoset_id": 1, "color": (0.84, 0.72, 1.00), "alpha": [(0, 0.0), (120, 0.86), (1500, 0.86), (1840, 0.0)]},
+            {"geoset_id": 2, "color": (0.76, 0.96, 1.00), "alpha": [(0, 0.0), (120, 0.92), (1500, 0.92), (1840, 0.0)]},
+            {"geoset_id": 3, "color": (0.60, 0.95, 1.00), "alpha": [(0, 0.0), (180, 0.95), (760, 0.16), (820, 0.0), (840, 0.95), (1420, 0.16), (1480, 0.0), (1840, 0.0)]},
+            {"geoset_id": 4, "color": (0.94, 0.56, 1.00), "alpha": [(0, 0.0), (180, 0.52), (480, 0.0), (520, 0.95), (1100, 0.16), (1160, 0.0), (1180, 0.95), (1500, 0.52), (1840, 0.0)]},
         ],
         "emitters": [
-            {"name": "ImpWaveQuad", "parent": 0, "pivot": (0, 0, 15), "tex_id": 9, "xy_quad": True, "speed": 10, "lat": 20, "grav": 0, "life": 0.52, "rate": [(0, 0), (75, 6), (1500, 6), (1560, 0)], "l": 16, "w": 16, "c1": (1.0, 0.98, 1.0), "c2": (0.96, 0.44, 1.0), "c3": (0.42, 0.92, 1.0), "alpha": (255, 205, 0), "scale": (105, 265, 360)},
-            {"name": "ImpSparks", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 1.05, "speed": 460, "lat": 72, "grav": 260, "life": 0.50, "rate": [(0, 0), (75, 48), (1500, 48), (1560, 0)], "l": 68, "w": 68, "c1": (1.0, 1.0, 1.0), "c2": (0.98, 0.48, 1.0), "c3": (0.44, 0.94, 1.0), "alpha": (255, 235, 0), "scale": (24, 16, 6)},
-            {"name": "ImpPlasmaCloud", "parent": 0, "pivot": (0, 0, 32), "tex_id": 5, "rows": 4, "cols": 4, "speed": 210, "lat": 55, "grav": -120, "life": 0.58, "rate": [(0, 0), (75, 36), (1500, 36), (1560, 0)], "l": 66, "w": 66, "c1": (1.0, 0.96, 1.0), "c2": (0.96, 0.36, 1.0), "c3": (0.52, 0.16, 0.88), "alpha": (245, 190, 0), "scale": (76, 134, 180)},
+            {"name": "ImpWaveQuad", "parent": 0, "pivot": (0, 0, 15), "tex_id": 9, "xy_quad": True, "speed": 10, "lat": 20, "grav": 0, "life": 0.50, "rate": [(0, 0), (120, 5), (1500, 5), (1560, 0)], "l": 16, "w": 16, "c1": (0.95, 1.0, 1.0), "c2": (0.52, 0.92, 1.0), "c3": (0.86, 0.44, 1.0), "alpha": (220, 145, 0), "scale": (85, 220, 300)},
+            {"name": "ImpSparks", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 1.25, "speed": 490, "lat": 68, "grav": 250, "life": 0.48, "rate": [(0, 0), (120, 58), (1500, 58), (1560, 0)], "l": 44, "w": 44, "c1": (1.0, 1.0, 1.0), "c2": (0.56, 0.94, 1.0), "c3": (0.94, 0.48, 1.0), "alpha": (255, 225, 0), "scale": (15, 10, 3)},
+            {"name": "ImpPlasmaCloud", "parent": 0, "pivot": (0, 0, 28), "tex_id": 5, "rows": 4, "cols": 4, "speed": 180, "lat": 48, "grav": -130, "life": 0.46, "rate": [(0, 0), (120, 18), (1500, 18), (1560, 0)], "l": 38, "w": 38, "c1": (0.88, 0.96, 1.0), "c2": (0.72, 0.46, 1.0), "c3": (0.42, 0.16, 0.82), "alpha": (155, 95, 0), "scale": (36, 68, 92)},
         ],
     }, 760.0))
 
-    # 2.5) AstralBeamWake (贴地焦黑沟壑灼痕 + 滚滚黑烟紫烬 + 低矮扩张地面波纹，单轨 45ms 瞬达)
+    # 2.5) AstralBeamWake (贴地焦黑沟壑灼痕 + 低矮紫烟星屑 + 极细冰青扩张地面波纹)
     specs.append(("astral/models/AstralBeamWake.mdx", {
         "name": "AstralBeamWake",
         "bounds_radius": 280.0,
@@ -1328,32 +1505,32 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 110, True), ("Stand", 130, 460, False), ("Death", 480, 720, True)],
         "textures": ASTRAL_TEXS,
         "materials": [
-            {"tex_id": 8, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 7, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 9, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 8, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (80, 0.88), (460, 0.70), (720, 0.0)]},
+            {"tex_id": 7, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (70, 0.82), (340, 0.36), (720, 0.0)]},
+            {"tex_id": 9, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (70, 0.92), (420, 0.22), (720, 0.0)]},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "WakeFlare", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.45, 0.45, 0.35), (65, 1.15, 1.15, 1.20), (460, 0.90, 0.90, 0.78), (720, 0.20, 0.20, 0.12)]},
-            {"name": "WakeRipple", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.40), (130, 1.02), (500, 1.68), (720, 1.90)]},
+            {"name": "WakeFlare", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.35, 0.35, 0.30), (110, 1.00, 1.00, 1.05), (460, 0.78, 0.78, 0.65), (720, 0.20, 0.20, 0.12)]},
+            {"name": "WakeRipple", "parent": 0, "pivot": (0, 0, 10), "scl": [(0, 0.32), (160, 0.95), (500, 1.56), (720, 1.75)]},
         ],
         "geosets": [
-            {"geo": make_quad_panel((-165, -165, 5), (165, -165, 5), (165, 165, 5), (-165, 165, 5)), "material_id": 0, "bone_id": 0},
-            {"geo": make_crossed_planes(148.0, 138.0, 62.0, planes=3), "material_id": 1, "bone_id": 1},
-            {"geo": make_quad_panel((-145, -145, 10), (145, -145, 10), (145, 145, 10), (-145, 145, 10)), "material_id": 2, "bone_id": 2},
+            {"geo": make_quad_panel((-145, -145, 5), (145, -145, 5), (145, 145, 5), (-145, 145, 5)), "material_id": 0, "bone_id": 0},
+            {"geo": make_crossed_planes(92.0, 118.0, 56.0, planes=3), "material_id": 1, "bone_id": 1},
+            {"geo": make_quad_panel((-125, -125, 10), (125, -125, 10), (125, 125, 10), (-125, 125, 10)), "material_id": 2, "bone_id": 2},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (45, 0.92), (460, 0.78), (720, 0.0)]},
-            {"geoset_id": 1, "color": (0.98, 0.58, 1.00), "alpha": [(0, 0.0), (45, 0.98), (360, 0.62), (720, 0.0)]},
-            {"geoset_id": 2, "color": (0.96, 0.54, 1.00), "alpha": [(0, 0.0), (45, 0.98), (440, 0.45), (720, 0.0)]},
+            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (80, 0.88), (460, 0.70), (720, 0.0)]},
+            {"geoset_id": 1, "color": (0.86, 0.60, 1.00), "alpha": [(0, 0.0), (70, 0.82), (360, 0.34), (720, 0.0)]},
+            {"geoset_id": 2, "color": (0.58, 0.94, 1.00), "alpha": [(0, 0.0), (70, 0.92), (440, 0.20), (720, 0.0)]},
         ],
         "emitters": [
-            {"name": "WakeAshSmoke", "parent": 0, "pivot": (0, 0, 18), "tex_id": 5, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 75, "lat": 65, "grav": -40, "life": 0.62, "squirt": True, "rate": [(0, 8), (80, 0)], "l": 72, "w": 72, "c1": (0.24, 0.16, 0.28), "c2": (0.14, 0.12, 0.16), "c3": (0.08, 0.08, 0.10), "alpha": (200, 135, 0), "scale": (64, 105, 140)},
-            {"name": "WakeEmbers", "parent": 0, "pivot": (0, 0, 18), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.85, "speed": 260, "lat": 65, "grav": 180, "life": 0.42, "squirt": True, "rate": [(0, 16), (80, 0)], "l": 56, "w": 56, "c1": (1.0, 1.0, 1.0), "c2": (0.98, 0.44, 1.0), "c3": (0.44, 0.92, 1.0), "alpha": (255, 220, 0), "scale": (18, 12, 4)},
+            {"name": "WakeAshSmoke", "parent": 0, "pivot": (0, 0, 18), "tex_id": 5, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 65, "lat": 65, "grav": -40, "life": 0.56, "squirt": True, "rate": [(0, 6), (80, 0)], "l": 56, "w": 56, "c1": (0.24, 0.16, 0.28), "c2": (0.14, 0.12, 0.16), "c3": (0.08, 0.08, 0.10), "alpha": (145, 95, 0), "scale": (44, 72, 98)},
+            {"name": "WakeEmbers", "parent": 0, "pivot": (0, 0, 18), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.95, "speed": 290, "lat": 65, "grav": 180, "life": 0.42, "squirt": True, "rate": [(0, 16), (80, 0)], "l": 44, "w": 44, "c1": (1.0, 1.0, 1.0), "c2": (0.54, 0.94, 1.0), "c3": (0.94, 0.48, 1.0), "alpha": (255, 200, 0), "scale": (13, 9, 3)},
         ],
     }, 240.0))
 
-    # 3) AstralPrismLance (Q 星芒折射穿透棱晶光矛：加宽暗紫对比底鞘 0.82->0.70 + 单轨炽白青紫光矛 + 45ms 瞬达峰值)
+    # 3) AstralPrismLance (彻底重做 Q 星芒折射穿透棱晶光矛：一体成形曲线流光矛体 + 0 拼接台阶 + 0 塑料垫片 + 双螺旋金青丝带)
     specs.append(("astral/models/AstralPrismLance.mdx", {
         "name": "AstralPrismLance",
         "bounds_radius": 620.0,
@@ -1362,43 +1539,43 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
         "textures": ASTRAL_TEXS,
         "tex_anims": [[(0, 0.0, 0.0, 0.0), (720, -3.2, 0.0, 0.0)]],
         "materials": [
-            {"tex_id": 1, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": 1.0},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": 1.0},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.94},
+            {"tex_id": 10, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.44), (440, 0.34), (720, 0.0)]},
+            {"tex_id": 10, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.94), (440, 0.80), (720, 0.0)]},
+            {"tex_id": 1,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "tex_anim_id": 0, "alpha": [(0, 0.0), (80, 0.96), (440, 0.78), (720, 0.0)]},
+            {"tex_id": 4,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.90},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "LanceAxis", "parent": 0, "pivot": (0, 0, 0), "scl": [(0, 0.35, 1.15, 1.15), (70, 1.0, 1.04, 1.04), (460, 1.04, 0.85, 0.85), (720, 1.08, 0.1, 0.1)]},
-            {"name": "LanceTrail", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(0, 260, 30.0, 520.0, 30.0, turns=1.6, phase_deg=0.0)},
+            {"name": "LanceAxis", "parent": 0, "pivot": (0, 0, 0),
+             "rot": make_spin_keys_x(0, 720, 1.0),
+             "scl": [(0, 0.30, 1.10, 1.10), (110, 1.0, 1.0, 1.0), (460, 1.02, 0.84, 0.84), (720, 1.05, 0.10, 0.10)]},
+            {"name": "LanceTrailA", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(0, 280, 24.0, 535.0, 24.0, turns=1.8, phase_deg=0.0)},
+            {"name": "LanceTrailB", "parent": 0, "pivot": (0, 0, 0), "trn": make_beam_helix_keys(0, 280, 24.0, 535.0, 24.0, turns=1.8, phase_deg=180.0)},
         ],
         "geosets": [
-            {"geo": make_beam_cross_x(20.0, 540.0, 28.0, 44.0, planes=2), "material_id": 0, "bone_id": 1},
-            {"geo": merge_meshes([
-                make_beam_tube_x(0.0, 80.0, 6.0, 26.0, segs=12, twist_deg=30.0, u_reps=0.4),
-                make_beam_tube_x(80.0, 420.0, 26.0, 32.0, segs=14, twist_deg=70.0, u_reps=1.5),
-                make_beam_tube_x(420.0, 555.0, 36.0, 2.0, segs=8, twist_deg=0.0, u_reps=0.6),
-                make_beam_cross_x(30.0, 520.0, 24.0, 32.0, planes=3),
-            ]), "material_id": 1, "bone_id": 1},
-            {"geo": merge_meshes([
-                make_ring_yz(90.0, 14.0, 58.0, segs=20),
-                make_ring_yz(415.0, 18.0, 64.0, segs=20),
-            ]), "material_id": 2, "bone_id": 1},
+            # 0: Blend 深靛紫曲线外鞘（一体成形 16 轴向细分，两端丝滑收尖）
+            {"geo": make_profiled_tube_x(0.0, 555.0, lambda u: 1.5 + 25.0 * (math.sin(u * math.pi) ** 0.52), segs=24, length_segs=16, twist_deg=-90.0, u_reps=2.0), "material_id": 0, "bone_id": 1},
+            # 1: AddAlpha 晶莹星蓝双轴无缝流光光矛主体
+            {"geo": make_profiled_tube_x(4.0, 552.0, lambda u: 1.2 + 17.5 * (math.sin(u * math.pi) ** 0.48), segs=24, length_segs=16, twist_deg=120.0, u_reps=2.5), "material_id": 1, "bone_id": 1},
+            # 2: AddAlpha 内嵌炽白高光脊（柔和收敛于管内不露棱片）
+            {"geo": make_beam_cross_x(16.0, 536.0, 6.5, 9.5, planes=3), "material_id": 2, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.38, 0.14, 0.76), "alpha": [(0, 0.0), (45, 0.82), (460, 0.70), (720, 0.0)]},
-            {"geoset_id": 1, "color": (0.82, 0.98, 1.00), "alpha": [(0, 0.0), (45, 1.00), (460, 0.92), (720, 0.0)]},
-            {"geoset_id": 2, "color": (1.00, 0.88, 0.44), "alpha": [(0, 0.0), (45, 0.98), (460, 0.88), (720, 0.0)]},
+            {"geoset_id": 0, "color": (0.36, 0.14, 0.78), "alpha": [(0, 0.0), (80, 0.44), (460, 0.34), (720, 0.0)]},
+            {"geoset_id": 1, "color": (0.64, 0.94, 1.00), "alpha": [(0, 0.0), (80, 0.94), (460, 0.80), (720, 0.0)]},
+            {"geoset_id": 2, "color": (0.94, 0.99, 1.00), "alpha": [(0, 0.0), (80, 0.96), (460, 0.78), (720, 0.0)]},
         ],
         "ribbons": [
-            {"name": "PrismRib", "parent": 2, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.94, "life": 0.22, "rate": 32, "material_id": 3, "color": (1.0, 0.86, 0.44), "visibility": [(0, 1), (250, 1), (280, 0)]},
+            {"name": "PrismRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 12, "height_below": 12, "alpha": 0.88, "life": 0.22, "rate": 38, "material_id": 3, "color": (1.00, 0.86, 0.46), "visibility": [(0, 1), (260, 1), (290, 0)]},
+            {"name": "PrismRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 11, "height_below": 11, "alpha": 0.86, "life": 0.22, "rate": 38, "material_id": 3, "color": (0.48, 0.94, 1.00), "visibility": [(0, 1), (260, 1), (290, 0)]},
         ],
         "emitters": [
-            {"name": "PrismSparks", "parent": 2, "pivot": (0, 0, 0), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.95, "speed": 280, "lat": 65, "grav": 80, "life": 0.42, "rate": [(0, 44), (220, 24), (280, 0)], "l": 18, "w": 18, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.92, 1.0), "c3": (0.92, 0.48, 1.0), "alpha": (255, 225, 0), "scale": (22, 14, 5)},
+            {"name": "PrismMuzzleGlow", "parent": 0, "pivot": (20, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 30, "lat": 60, "grav": 0, "life": 0.35, "squirt": True, "rate": [(0, 3), (40, 0)], "l": 10, "w": 10, "c1": (1.0, 1.0, 1.0), "c2": (0.56, 0.95, 1.0), "c3": (0.88, 0.48, 1.0), "alpha": (225, 140, 0), "scale": (58, 92, 118)},
+            {"name": "PrismSparks", "parent": 2, "pivot": (0, 0, 0), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.95, "speed": 260, "lat": 65, "grav": 70, "life": 0.40, "rate": [(0, 38), (220, 18), (280, 0)], "l": 18, "w": 18, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.92, 1.0), "c3": (0.92, 0.48, 1.0), "alpha": (255, 210, 0), "scale": (14, 9, 3)},
         ],
     }, 220.0))
 
-    # 4) AstralGravityRing (W 星穹引力聚怪环 & E 光翼星环 & R 脚下 5s 无缝循环星穹法阵，单轨 60ms 瞬达)
+    # 4) AstralGravityRing (W 星穹引力聚怪环 & E 光翼星环 & R 脚下 5s 无缝循环星穹法阵，90 度步进顺滑旋转，统一冰青/淡紫/细星金)
     specs.append(("astral/models/AstralGravityRing.mdx", {
         "name": "AstralGravityRing",
         "bounds_radius": 380.0,
@@ -1406,36 +1583,38 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 180, True), ("Stand", 200, 1000, False), ("Death", 1040, 1340, True)],
         "textures": ASTRAL_TEXS,
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.94},
+            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.68), (1000, 0.68), (1340, 0.0)]},
+            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (140, 0.96), (1000, 0.96), (1340, 0.0)]},
+            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.88},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "SealSpin", "parent": 0, "pivot": (0, 0, 14), "rot": [(200, 0, 0, 0), (600, 0, 0, 180), (1000, 0, 0, 360)], "scl": [(0, 0.35), (80, 1.02), (200, 1.02), (600, 1.10), (1000, 1.02), (1340, 1.28)]},
-            {"name": "PullOrbA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1000, 175.0, 22.0, 56.0, turns=1.0, phase_deg=0.0)},
-            {"name": "PullOrbB", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1000, 175.0, 22.0, 56.0, turns=1.0, phase_deg=180.0)},
+            {"name": "SealSpin", "parent": 0, "pivot": (0, 0, 14),
+             "rot": make_spin_keys_z(200, 1000, 1.0),
+             "scl": [(0, 0.25), (180, 1.0), (200, 1.0), (600, 1.05), (1000, 1.0), (1340, 1.25)]},
+            {"name": "PullOrbA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1000, 172.0, 22.0, 56.0, turns=1.0, phase_deg=0.0)},
+            {"name": "PullOrbB", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(200, 1000, 172.0, 22.0, 56.0, turns=1.0, phase_deg=180.0)},
         ],
         "geosets": [
-            {"geo": make_quad_panel((-205, -205, 6), (205, -205, 6), (205, 205, 6), (-205, 205, 6)), "material_id": 0, "bone_id": 0},
-            {"geo": make_quad_panel((-198, -198, 14), (198, -198, 14), (198, 198, 14), (-198, 198, 14)), "material_id": 1, "bone_id": 1},
-            {"geo": make_ring_xy(98.0, 192.0, 16.0, 46.0, segs=32), "material_id": 1, "bone_id": 1},
+            {"geo": make_quad_panel((-195, -195, 6), (195, -195, 6), (195, 195, 6), (-195, 195, 6)), "material_id": 0, "bone_id": 0},
+            {"geo": make_quad_panel((-192, -192, 14), (192, -192, 14), (192, 192, 14), (-192, 192, 14)), "material_id": 1, "bone_id": 1},
+            {"geo": make_ring_xy(105.0, 186.0, 16.0, 36.0, segs=32), "material_id": 1, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.32, 0.14, 0.62), "alpha": [(0, 0.0), (60, 0.88), (1000, 0.88), (1340, 0.0)]},
-            {"geoset_id": 1, "color": (0.58, 0.94, 1.00), "alpha": [(0, 0.0), (60, 1.00), (1000, 1.00), (1340, 0.0)]},
-            {"geoset_id": 2, "color": (0.94, 0.54, 1.00), "alpha": [(0, 0.0), (60, 0.98), (1000, 0.98), (1340, 0.0)]},
+            {"geoset_id": 0, "color": (0.28, 0.16, 0.56), "alpha": [(0, 0.0), (140, 0.68), (1000, 0.68), (1340, 0.0)]},
+            {"geoset_id": 1, "color": (0.64, 0.95, 1.00), "alpha": [(0, 0.0), (140, 0.96), (1000, 0.96), (1340, 0.0)]},
+            {"geoset_id": 2, "color": (0.86, 0.58, 1.00), "alpha": [(0, 0.0), (140, 0.88), (1000, 0.88), (1340, 0.0)]},
         ],
         "ribbons": [
-            {"name": "GravRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 19, "height_below": 19, "alpha": 0.94, "life": 0.28, "rate": 32, "material_id": 2, "color": (0.46, 0.94, 1.0), "visibility": [(0, 0), (160, 1), (920, 1), (940, 0)]},
-            {"name": "GravRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 19, "height_below": 19, "alpha": 0.94, "life": 0.28, "rate": 32, "material_id": 2, "color": (0.96, 0.50, 1.0), "visibility": [(0, 0), (160, 1), (920, 1), (940, 0)]},
+            {"name": "GravRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 12, "height_below": 12, "alpha": 0.88, "life": 0.28, "rate": 38, "material_id": 2, "color": (0.48, 0.94, 1.0), "visibility": [(0, 0), (220, 1), (920, 1), (940, 0)]},
+            {"name": "GravRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 12, "height_below": 12, "alpha": 0.88, "life": 0.28, "rate": 38, "material_id": 2, "color": (0.90, 0.52, 1.0), "visibility": [(0, 0), (220, 1), (920, 1), (940, 0)]},
         ],
         "emitters": [
-            {"name": "GravSparks", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.85, "speed": 260, "lat": 72, "grav": -55, "life": 0.58, "rate": [(0, 44), (1000, 40), (1060, 0)], "l": 120, "w": 120, "c1": (1.0, 1.0, 1.0), "c2": (0.48, 0.92, 1.0), "c3": (0.92, 0.48, 1.0), "alpha": (255, 225, 0), "scale": (22, 15, 6)},
+            {"name": "GravSparks", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.85, "speed": 260, "lat": 72, "grav": -55, "life": 0.58, "rate": [(0, 38), (1000, 36), (1060, 0)], "l": 120, "w": 120, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.94, 1.0), "c3": (0.90, 0.52, 1.0), "alpha": (245, 200, 0), "scale": (15, 10, 4)},
         ],
     }, 520.0))
 
-    # 5) AstralBolt (高辨识度星辉彗星飞弹，新增暗紫 Blend(2) 核心对比底 + AddAlpha 全亮 + 45ms 瞬达)
+    # 5) AstralBolt (立体星辉菱晶飞弹 + 连续曲线无缝彗尾 + 柔和星晕，彻底消除交叉纸片)
     specs.append(("astral/models/AstralBolt.mdx", {
         "name": "AstralBolt",
         "bounds_radius": 180.0,
@@ -1443,38 +1622,31 @@ def build_astral_vfx_specs() -> List[Tuple[str, dict, float]]:
         "sequences": [("Birth", 0, 120, True), ("Stand", 150, 950, False), ("Death", 980, 1220, True)],
         "textures": ASTRAL_TEXS,
         "materials": [
-            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.95},
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 1.0},
+            {"tex_id": 3,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 1.0), (950, 1.0), (1220, 0.0)]},
+            {"tex_id": 10, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.94), (950, 0.94), (1220, 0.0)]},
+            {"tex_id": 2,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.90), (950, 0.90), (1220, 0.0)]},
+            {"tex_id": 4,  "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.92},
         ],
         "bones": [
             {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "StarSpin", "parent": 0, "pivot": (0, 0, 0), "rot": [(0, 0, 0, 0), (550, 180, 0, 180), (1100, 360, 0, 360)]},
+            {"name": "StarSpin", "parent": 0, "pivot": (0, 0, 0), "rot": make_spin_keys_x(0, 1100, 1.0)},
         ],
         "geosets": [
-            {"geo": make_crossed_planes(92.0, 92.0, 0.0, planes=3), "material_id": 0, "bone_id": 1},
-            # 流线型水滴彗尾（前端在 x=+28 尖锐收口入星核，彻底消除直立平切硬边！）
-            {"geo": merge_meshes([
-                make_beam_tube_x(-122.0, -4.0, 2.0, 26.0, segs=12, twist_deg=45.0, u_reps=0.8),
-                make_beam_tube_x(-4.0, 30.0, 26.0, 1.0, segs=12, twist_deg=15.0, u_reps=0.3),
-            ]), "material_id": 1, "bone_id": 0},
-            {"geo": make_ring_yz(0.0, 14.0, 40.0, segs=20), "material_id": 2, "bone_id": 1},
-            # 暗紫 Blend(2) 核心对比底，确保在白昼草地上飞弹轮廓锐利可见
-            {"geo": make_ellipsoid((4.0, 0.0, 0.0), (26.0, 22.0, 22.0), (0.15, 0.15, 0.85, 0.85), stacks=8, slices=10), "material_id": 4, "bone_id": 0},
+            {"geo": make_crystal_gem(18.0, 22.0, 22.0, 0.0, segs=8), "material_id": 0, "bone_id": 1},
+            {"geo": make_profiled_tube_x(-115.0, 26.0, lambda u: 1.5 + 21.0 * (math.sin(u * math.pi) ** 0.55), segs=20, length_segs=14, twist_deg=55.0, u_reps=1.2), "material_id": 1, "bone_id": 0},
+            {"geo": make_ring_yz(0.0, 15.0, 34.0, segs=28), "material_id": 2, "bone_id": 1},
         ],
         "geoset_anims": [
-            {"geoset_id": 0, "color": (0.88, 0.99, 1.00), "alpha": [(0, 0.0), (45, 1.00), (950, 1.00), (1220, 0.0)]},
-            {"geoset_id": 1, "color": (0.96, 0.54, 1.00), "alpha": [(0, 0.0), (45, 0.98), (950, 0.98), (1220, 0.0)]},
-            {"geoset_id": 2, "color": (1.00, 0.88, 0.44), "alpha": [(0, 0.0), (45, 0.96), (950, 0.96), (1220, 0.0)]},
-            {"geoset_id": 3, "color": (0.34, 0.12, 0.68), "alpha": [(0, 0.0), (45, 0.86), (950, 0.86), (1220, 0.0)]},
+            {"geoset_id": 0, "color": (0.86, 0.98, 1.0), "alpha": [(0, 0.0), (100, 1.0), (950, 1.0), (1220, 0.0)]},
+            {"geoset_id": 1, "color": (0.86, 0.56, 1.0), "alpha": [(0, 0.0), (100, 0.94), (950, 0.94), (1220, 0.0)]},
+            {"geoset_id": 2, "color": (1.0, 0.88, 0.52), "alpha": [(0, 0.0), (100, 0.90), (950, 0.90), (1220, 0.0)]},
         ],
         "ribbons": [
-            {"name": "BoltTail", "parent": 0, "pivot": (0, 0, 0), "height_above": 16, "height_below": 16, "alpha": 0.94, "life": 0.24, "rate": 28, "material_id": 3, "color": (0.50, 0.94, 1.0), "visibility": [(0, 1), (950, 1), (980, 0)]},
+            {"name": "BoltTail", "parent": 0, "pivot": (0, 0, 0), "height_above": 12, "height_below": 12, "alpha": 0.90, "life": 0.22, "rate": 28, "material_id": 3, "color": (0.48, 0.92, 1.0), "visibility": [(0, 1), (950, 1), (980, 0)]},
         ],
         "emitters": [
-            {"name": "BoltSpark", "parent": 0, "pivot": (-10, 0, 0), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.80, "speed": 90, "lat": 120, "grav": 0, "life": 0.38, "rate": [(0, 30), (950, 30), (980, 0)], "l": 18, "w": 18, "c1": (1.0, 1.0, 1.0), "c2": (0.94, 0.50, 1.0), "c3": (0.48, 0.92, 1.0), "alpha": (255, 220, 0), "scale": (20, 14, 5)},
+            {"name": "BoltSoftAura", "parent": 0, "pivot": (0, 0, 0), "tex_id": 3, "head_or_tail": "Head", "speed": 10, "lat": 180, "grav": 0, "life": 0.28, "rate": [(0, 8), (950, 8), (980, 0)], "l": 6, "w": 6, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.94, 1.0), "c3": (0.88, 0.48, 1.0), "alpha": (190, 130, 0), "scale": (44, 62, 72)},
+            {"name": "BoltSpark", "parent": 0, "pivot": (-10, 0, 0), "tex_id": 3, "head_or_tail": "Tail", "tail_length": 0.80, "speed": 90, "lat": 120, "grav": 0, "life": 0.38, "rate": [(0, 26), (950, 26), (980, 0)], "l": 18, "w": 18, "c1": (1.0, 1.0, 1.0), "c2": (0.94, 0.50, 1.0), "c3": (0.48, 0.92, 1.0), "alpha": (255, 195, 0), "scale": (15, 10, 3)},
         ],
     }, 520.0))
 
@@ -1547,34 +1719,17 @@ def render_preview_sheet(hero_spec: dict, vfx_specs: List[Tuple[str, dict, float
 
 
 def validate_with_war3_model(mdx_paths: List[Path]) -> None:
-    war3_model_dir = ROOT / "tools" / "vfx_toolkit" / "node_modules" / "war3-model"
-    if war3_model_dir.is_dir():
-        node_check = (
-            "const fs=require('fs');"
-            "const {parseMDX}=require('./tools/vfx_toolkit/node_modules/war3-model');"
-            "for (const p of process.argv.slice(1)) {"
-            "  const b=fs.readFileSync(p);"
-            "  const m=parseMDX(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));"
-            "  if (m.Version !== 800) throw new Error('Bad version in '+p);"
-            "}"
-            "console.log('[OK] war3-model verified', process.argv.length - 1, 'AstralMaiden MDX800 files.');"
-        )
-        subprocess.run(["node", "-e", node_check, *[str(p) for p in mdx_paths]], cwd=ROOT, check=True)
-        return
-    studio_dir = str(ROOT / "tools" / "vfx_studio")
-    if studio_dir not in sys.path:
-        sys.path.insert(0, studio_dir)
-    from blp_cache import BlpCache  # noqa: E402
-    from mdx_parser import parse_mdx_file  # noqa: E402
-    from vfx_audit import audit_parsed_model  # noqa: E402
-
-    cache = BlpCache(RES_DIR)
-    for p in mdx_paths:
-        parsed = parse_mdx_file(p, RES_DIR)
-        assert parsed["version"] == 800, f"Bad version in {p}"
-        rep = audit_parsed_model(parsed, cache, strict_vfx=True, resource_root=RES_DIR)
-        assert rep["errors"] == 0, f"Audit error in {p.name}: {rep['issues']}"
-    print(f"[OK] vfx_studio verified {len(mdx_paths)} AstralMaiden MDX800 files.")
+    node_check = (
+        "const fs=require('fs');"
+        "const {parseMDX}=require('./tools/vfx_toolkit/node_modules/war3-model');"
+        "for (const p of process.argv.slice(1)) {"
+        "  const b=fs.readFileSync(p);"
+        "  const m=parseMDX(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));"
+        "  if (m.Version !== 800) throw new Error('Bad version in '+p);"
+        "}"
+        "console.log('[OK] war3-model verified', process.argv.length - 1, 'AstralMaiden MDX800 files.');"
+    )
+    subprocess.run(["node", "-e", node_check, *[str(p) for p in mdx_paths]], cwd=ROOT, check=True)
 
 
 def main() -> int:
@@ -1582,7 +1737,9 @@ def main() -> int:
     vfx_specs = build_astral_vfx_specs()
 
     if vfx_only:
-        save_blp(build_beam_tex(256), "astral/textures/AstralBeamTex.blp", opaque=False, quality=94)
+        save_blp(build_halo_tex(512), "astral/textures/AstralMaidenHalo.blp", opaque=False, quality=94)
+        save_blp(build_beam_tex(512), "astral/textures/AstralBeamTex.blp", opaque=False, quality=94)
+        save_blp(build_flow_tube_tex(512), "astral/textures/AstralFlowTube.blp", opaque=False, quality=94)
         save_blp(build_plasma_plume_tex(256), "astral/textures/AstralPlasmaPlume.blp", opaque=False, quality=94)
         save_blp(build_scorch_crater_tex(256), "astral/textures/AstralScorchCrater.blp", opaque=False, quality=94)
         save_blp(build_shock_ripple_tex(256), "astral/textures/AstralShockRipple.blp", opaque=False, quality=94)
@@ -1620,8 +1777,9 @@ def main() -> int:
     # 1) 生成 6 张高清贴图
     save_blp(build_body_atlas(512), "astral/textures/AstralMaidenBody.blp", opaque=True, quality=92)
     save_blp(build_wings_tex(256), "astral/textures/AstralMaidenWings.blp", opaque=False, quality=92)
-    save_blp(build_halo_tex(256), "astral/textures/AstralMaidenHalo.blp", opaque=False, quality=92)
-    save_blp(build_beam_tex(256), "astral/textures/AstralBeamTex.blp", opaque=False, quality=92)
+    save_blp(build_halo_tex(512), "astral/textures/AstralMaidenHalo.blp", opaque=False, quality=92)
+    save_blp(build_beam_tex(512), "astral/textures/AstralBeamTex.blp", opaque=False, quality=92)
+    save_blp(build_flow_tube_tex(512), "astral/textures/AstralFlowTube.blp", opaque=False, quality=94)
     save_blp(build_spark_tex(128), "astral/textures/AstralSpark.blp", opaque=False, quality=92)
     save_blp(build_portrait_bg(256), "astral/textures/AstralPortraitBg.blp", opaque=True, quality=90)
     print("[OK] Generated 6 AstralMaiden BLP1 textures.")

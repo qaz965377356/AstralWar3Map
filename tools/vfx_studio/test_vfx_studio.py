@@ -23,7 +23,7 @@ if str(STUDIO_DIR) not in sys.path:
 
 from blp_cache import BlpCache  # noqa: E402
 from mdx_parser import parse_mdx_bytes, parse_mdx_file, serialize_for_web  # noqa: E402
-from render_preview import blend_dx9_pixels, render_asset_sheet, render_skill_storyboard  # noqa: E402
+from render_preview import blend_dx9_pixels, render_asset_sheet, render_skill_storyboard, render_vfx_sheet  # noqa: E402
 from server import create_server  # noqa: E402
 from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
 from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
@@ -157,13 +157,13 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
         cache = BlpCache(RESOURCE_DIR)
         with tempfile.TemporaryDirectory() as td:
             out_dir = Path(td)
-            for rel, ab in (
-                ("astral/models/AstralBeamRay.mdx", False),
-                ("astral/models/AstralMaiden.mdx", False),
-                ("astral/models/AstralMaiden_Portrait.mdx", False),
-                ("loot/models/LootBeamR5.mdx", False),
+            for rel in (
+                "astral/models/AstralBeamRay.mdx",
+                "astral/models/AstralMaiden.mdx",
+                "astral/models/AstralMaiden_Portrait.mdx",
+                "loot/models/LootBeamR5.mdx",
             ):
-                img, rep = render_asset_sheet(RESOURCE_DIR / rel, RESOURCE_DIR, cache, ab_addalpha=ab, cell=128)
+                img, rep = render_asset_sheet(RESOURCE_DIR / rel, RESOURCE_DIR, cache, ab_addalpha=False, cell=128)
                 self.assertEqual(rep["errors"], 0)
                 self.assertGreater(img.width, 200)
                 self.assertGreater(img.height, 150)
@@ -173,30 +173,15 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
                 img.save(out_p)
                 self.assertTrue(out_p.is_file() and out_p.stat().st_size > 2000)
 
-            # Build a temporary FM3 copy of LootBeamR5 in td to verify DX9 FM3 vs AddAlpha A/B pixel delta
-            fm3_bytes = bytearray((RESOURCE_DIR / "loot/models/LootBeamR5.mdx").read_bytes())
-            mtls_off = bytes(fm3_bytes).find(b"MTLS")
-            self.assertGreater(mtls_off, 0)
-            mtls_sz = struct.unpack_from("<I", fm3_bytes, mtls_off + 4)[0]
-            mpos = mtls_off + 8
-            mend_chunk = mpos + mtls_sz
-            while mpos < mend_chunk:
-                msz = struct.unpack_from("<I", fm3_bytes, mpos)[0]
-                lays = bytes(fm3_bytes).find(b"LAYS", mpos + 4, mpos + msz)
-                lcnt = struct.unpack_from("<I", fm3_bytes, lays + 4)[0]
-                lpos = lays + 8
-                for _ in range(lcnt):
-                    lsz = struct.unpack_from("<I", fm3_bytes, lpos)[0]
-                    if struct.unpack_from("<I", fm3_bytes, lpos + 4)[0] == 4:
-                        struct.pack_into("<I", fm3_bytes, lpos + 4, 3)
-                    lpos += lsz
-                mpos += msz
-            fm3_tmp = out_dir / "LootBeamR5_FM3_tmp.mdx"
-            fm3_tmp.write_bytes(bytes(fm3_bytes))
-
-            img_ab, rep_ab = render_asset_sheet(fm3_tmp, RESOURCE_DIR, cache, ab_addalpha=True, cell=128)
-            self.assertEqual(rep_ab["errors"], 0)
-            arr_ab = np.asarray(img_ab, dtype=np.float32)
+            # Synthetic FM3 degradation of LootBeamR5 verifies DX9 FM3 vs simulated AddAlpha A/B contrast
+            parsed_fm3 = copy.deepcopy(parse_mdx_file(RESOURCE_DIR / "loot/models/LootBeamR5.mdx", RESOURCE_DIR))
+            for mat in parsed_fm3["materials"]:
+                for layer in mat["layers"]:
+                    if int(layer["filterMode"]) == 4:
+                        layer["filterMode"] = 3
+            rep_fm3 = audit_parsed_model(parsed_fm3, cache, resource_root=RESOURCE_DIR)
+            ab_img = render_vfx_sheet(parsed_fm3, cache, rep_fm3, cell=128, ab_addalpha=True)
+            arr_ab = np.asarray(ab_img, dtype=np.float32)
             cell_h = 128
             top_row = arr_ab[52 : 52 + cell_h, :, :]
             bot_row = arr_ab[52 + cell_h + 30 : 52 + cell_h * 2 + 30, :, :]

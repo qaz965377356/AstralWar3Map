@@ -74,6 +74,8 @@ local function createWorld(users)
                     maxHp = 500,
                     dmg = 25,
                     spd = 300,
+                    atkInterval = 1.60,
+                    atkSpeed = 0,
                     x = x or 0,
                     y = y or 0,
                     facing = facing or 270,
@@ -117,6 +119,19 @@ local function createWorld(users)
             setBaseDamage = function(u, d) u.dmg = d end,
             getMoveSpeed = function(u) return u.spd end,
             setMoveSpeed = function(u, s) u.spd = s end,
+            getAttackInterval = function(u) return u.atkInterval end,
+            setAttackInterval = function(u, iv) u.atkInterval = iv end,
+            getAttackSpeed = function(u) return u.atkSpeed end,
+            setAttackSpeed = function(u, sp) u.atkSpeed = sp end,
+            damageTrue = function(src, dst, amt)
+                if dst.hp <= 0 then return end
+                if w.damaged[dst] then w.damaged[dst](amt, src, dst) end
+                dst.hp = dst.hp - amt
+                if dst.hp <= 0 then
+                    dst.hp = 0
+                    for i = 1, #w.deaths do w.deaths[i](dst, src) end
+                end
+            end,
             addAbility = function(u, id) u.abilities[id] = true end,
             removeAbility = function(u, id) u.abilities[id] = nil end,
             enumInRange = function(x, y, r, fn)
@@ -870,6 +885,53 @@ spec("DamagePipeline supports spell crit on skill true damage while keeping non-
     eq(skillTrue, 195, "isSkill true damage rolls spell crit with spellCritDmg")
     eq(rawTrue, 100, "non-skill true damage does not roll spell crit")
     eq(secTrue, 100, "secondary true damage does not roll spell crit")
+end)
+
+spec("DamagePipeline physRes (flat subtraction), magRes (percentage), and StatApplier real-time attack interval/speed", function()
+    local w = createWorld({ 0 })
+    local AttrManager = w.load("core.attr_manager")
+    local Damage = w.load("core.damage_pipeline")
+    local StatApplier = w.load("core.stat_applier")
+
+    -- 1) 纯计算正反例：物抗直接加减法 (120 - 100 = 20; 80 - 100 = 1 保底; 负抗增伤)
+    eq(Damage.applyPhysicalResist(120, 100, 1), 20, "physRes 100 vs 120 atk -> 20 dmg")
+    eq(Damage.applyPhysicalResist(80, 100, 1), 1, "physRes exceeding atk floors at 1")
+    eq(Damage.applyPhysicalResist(100, -25, 1), 125, "negative physRes amplifies physical dmg")
+
+    -- 2) 魔抗百分比减免 (magRes=10 -> 90%; 上限 75% 截断)
+    eq(Damage.applyMagicResist(100, 10, 75), 90, "magRes 10 -> 90% magic dmg taken")
+    eq(Damage.applyMagicResist(100, 90, 75), 25, "magRes clamped at 75% cap")
+    eq(Damage.applyMagicResist(100, -20, 75), 120, "negative magRes amplifies magic dmg")
+
+    -- 3) 管线集成：物理走物抗直减、魔法走魔抗百分比、真实伤害无视双抗
+    Damage.configure({ resist = { enabled = true, minPhysicalDamage = 1, maxMagicResist = 75 } })
+    local attacker = w.B.Unit.create(0, "H001", 0, 0)
+    local target = w.B.Unit.create(12, "m1", 100, 0)
+    target.hp = 2000; target.maxHp = 2000
+    AttrManager.setSource(target, "resist_test", { physRes = 100, physResPct = 0, magRes = 10 })
+
+    local hp0 = target.hp
+    Damage.fire({ source = attacker, target = target, amount = 120, type = Damage.TYPE_PHYSICAL, silent = true })
+    eq(hp0 - target.hp, 20, "Damage.fire physical applies flat physRes subtraction")
+
+    local hp1 = target.hp
+    Damage.fire({ source = attacker, target = target, amount = 100, type = Damage.TYPE_MAGIC, silent = true })
+    eq(hp1 - target.hp, 90, "Damage.fire magic applies percentage magRes mitigation")
+
+    local hp2 = target.hp
+    Damage.fire({ source = attacker, target = target, amount = 100, type = Damage.TYPE_TRUE, silent = true })
+    eq(hp2 - target.hp, 100, "Damage.fire true bypasses physRes and magRes")
+
+    -- 4) StatApplier 实时攻击间隔 (0x25) 与攻速 (0x51) 同步 + 上限钳制
+    local hero = w.B.Unit.create(0, "H008", 0, 0)
+    hero.atkInterval = 1.60
+    hero.atkSpeed = 0
+    StatApplier.registerUnit(hero, { minAtkInterval = 0.25, maxAtkInterval = 3.00 })
+    AttrManager.setApplier(function(t, total) StatApplier.apply(t, total) end)
+    AttrManager.setSource(hero, "gear", { atkIntervalReduce = 0.35, aspd = 120 })
+    AttrManager.recalc(hero)
+    assert(math.abs(hero.atkInterval - 1.25) < 1e-4, "atkInterval reduced in real time to 1.25s")
+    assert(math.abs(hero.atkSpeed - 1.20) < 1e-4, "atkSpeed updated in real time to +1.20")
 end)
 
 print(string.format("\nframework_core_spec: %d passed, %d failed", passed, failed))

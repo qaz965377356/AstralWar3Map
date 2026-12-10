@@ -395,4 +395,111 @@ function Unit.removeGuardPosition(u)
     end
 end
 
+local _stateAtkIntervalKey = nil
+local _stateAtkSpeedKey = nil
+
+local function atkIntervalStateKey()
+    if _stateAtkIntervalKey == nil and type(jass.ConvertUnitState) == "function" then
+        _stateAtkIntervalKey = jass.ConvertUnitState(0x25)
+    end
+    return _stateAtkIntervalKey
+end
+
+local function atkSpeedStateKey()
+    if _stateAtkSpeedKey == nil and type(jass.ConvertUnitState) == "function" then
+        _stateAtkSpeedKey = jass.ConvertUnitState(0x51)
+    end
+    return _stateAtkSpeedKey
+end
+
+---读取单位攻击间隔（ConvertUnitState(0x25)，yd_jass_api 扩展；不可用时返回 nil）
+---@param u unit|nil
+---@return number|nil
+function Unit.getAttackInterval(u)
+    if not isValidHandle(u) then
+        return nil
+    end
+    local key = atkIntervalStateKey()
+    if key == nil then
+        return nil
+    end
+    local ok, val = pcall(Unit.getState, u, key)
+    if ok and type(val) == "number" and val > 0 then
+        return val
+    end
+    return nil
+end
+
+---实时修改单位攻击间隔（ConvertUnitState(0x25)，安全区间 [0.15, 5.0]）
+---@param u unit|nil
+---@param interval number
+function Unit.setAttackInterval(u, interval)
+    if not isValidHandle(u) or type(interval) ~= "number" then
+        return
+    end
+    local key = atkIntervalStateKey()
+    if key == nil then
+        return
+    end
+    local clamped = Util.clamp(interval, 0.15, 5.0)
+    pcall(Unit.setState, u, key, clamped)
+end
+
+---读取单位当前攻击速度倍率（ConvertUnitState(0x51)，1.0=+100%攻速；不可用时返回 nil）
+---@param u unit|nil
+---@return number|nil
+function Unit.getAttackSpeed(u)
+    if not isValidHandle(u) then
+        return nil
+    end
+    local key = atkSpeedStateKey()
+    if key == nil then
+        return nil
+    end
+    local ok, val = pcall(Unit.getState, u, key)
+    if ok and type(val) == "number" then
+        return val
+    end
+    return nil
+end
+
+---实时修改单位攻击速度倍率（ConvertUnitState(0x51)，0=基础攻速，1.0=+100%攻速）
+---@param u unit|nil
+---@param speedFactor number
+function Unit.setAttackSpeed(u, speedFactor)
+    if not isValidHandle(u) or type(speedFactor) ~= "number" then
+        return
+    end
+    local key = atkSpeedStateKey()
+    if key == nil then
+        return
+    end
+    pcall(Unit.setState, u, key, speedFactor)
+end
+
+---解除 War3 原生攻速上下限（允许高攻速/自定义攻速实时生效）
+---@param minFactor number|nil 默认 0.20
+---@param maxFactor number|nil 默认 8.00
+function Unit.unlockAttackSpeedLimit(minFactor, maxFactor)
+    if japi == nil then
+        return
+    end
+    if type(japi.DzDisableAttackSpeedLimit) == "function" then
+        pcall(japi.DzDisableAttackSpeedLimit)
+    end
+    if type(japi.DzSetMinMaxAttackSpeedFactor) == "function" then
+        pcall(japi.DzSetMinMaxAttackSpeedFactor, minFactor or 0.20, maxFactor or 8.00)
+    end
+end
+
+---设置单位原生鼠标指向 UI 与原版血条显隐（配合头顶自定义血条防重影）
+---@param u unit|nil
+---@param visible boolean
+function Unit.setPreselectUIVisible(u, visible)
+    if not isValidHandle(u) or japi == nil or type(japi.DzSetUnitPreselectUIVisible) ~= "function" then
+        return
+    end
+    pcall(japi.DzSetUnitPreselectUIVisible, u, visible == true)
+end
+
 return Unit

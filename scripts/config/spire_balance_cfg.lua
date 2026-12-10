@@ -9,6 +9,9 @@ Balance.attrCaps = {
     cdr = 50,            -- 冷却缩减上限 (%)
     leech = 25,          -- 全能吸血上限 (%)
     dmgReduce = 65,      -- 伤害减免上限 (%)
+    magRes = 75,         -- 魔法抗性上限 (%)
+    aspd = 400,          -- 攻击速度上限 (%)
+    atkIntervalReduce = 1.00, -- 基础攻击间隔缩减上限 (秒)
 }
 
 ---伤害乘区基准常量
@@ -18,6 +21,10 @@ Balance.combat = {
     armorK = 0.06,             -- War3 护甲减伤系数
     minArmorMit = 0.22,        -- 最高护甲封顶减伤（不免疫）
     maxNegArmorMult = 1.30,    -- 负甲最高增伤 30%
+    useCustomResist = true,    -- 启用物抗直减 + 魔抗百分比双抗机制
+    minPhysicalDamage = 1,     -- 物理抗性直减后保底伤害
+    minAtkInterval = 0.25,     -- 实时基础攻击间隔下限 (秒)
+    maxAtkInterval = 3.00,     -- 实时基础攻击间隔上限 (秒)
     clearRoomHealPct = 0.25,   -- 清房回复最大生命比例
     clearRoomManaPct = 0.40,   -- 清房回复最大法力比例
     clearRoomRCdrPct = 0.60,   -- 清房缩短 R 冷却比例
@@ -99,8 +106,8 @@ Balance.heroes = {
         specWidget = "warlord",
         primary = "str",
         recommendedForAI = false,
-        base = { hp = 640, mp = 260, dmg = 36, armor = 4, spd = 305, str = 22, agi = 14, int = 12 },
-        perLevel = { hp = 98, mp = 16, dmg = 5.8, armor = 0.95, str = 4.8, agi = 2.0, int = 1.6 },
+        base = { hp = 640, mp = 260, dmg = 36, armor = 4, physRes = 16, magRes = 10, atkInterval = 1.50, spd = 305, str = 22, agi = 14, int = 12 },
+        perLevel = { hp = 98, mp = 16, dmg = 5.8, armor = 0.95, physRes = 11.0, magRes = 1.0, str = 4.8, agi = 2.0, int = 1.6 },
         aiScale = { hp = 0.78, dmg = 0.56, armor = 0.80, healPower = 0.55, floorGrowth = 0.05 },
         skills = {
             q = { id = "A005", name = "断岳蓄力斩", icon = [[warlord\icons\BTNWarlordChargeCleave.blp]], cd = 5.5, mp = 25, baseDmg = 92, radius = 340, element = "fire", tip = "Lv.3 附加烈焰波 · Lv.5 无视30%护甲" },
@@ -119,8 +126,8 @@ Balance.heroes = {
         specWidget = "hawke",
         primary = "str",
         recommendedForAI = true, -- 默认推荐给 AI 伙伴
-        base = { hp = 780, mp = 340, dmg = 26, armor = 6, spd = 300, str = 24, agi = 12, int = 18 },
-        perLevel = { hp = 122, mp = 24, dmg = 4.1, armor = 1.35, str = 5.0, agi = 1.6, int = 2.8 },
+        base = { hp = 780, mp = 340, dmg = 26, armor = 6, physRes = 18, magRes = 15, atkInterval = 1.65, spd = 300, str = 24, agi = 12, int = 18 },
+        perLevel = { hp = 122, mp = 24, dmg = 4.1, armor = 1.35, physRes = 13.0, magRes = 1.5, str = 5.0, agi = 1.6, int = 2.8 },
         ---专职抗伤辅助 AI：定位扎实前排但可被精英/Boss 击倒，需玩家配合走位与清场（不再是打不死的神坦）
         aiScale = { hp = 0.88, dmg = 0.72, armor = 0.85, healPower = 0.45, floorGrowth = 0.09 },
         skills = {
@@ -140,8 +147,8 @@ Balance.heroes = {
         specWidget = "dragonknight",
         primary = "int",
         recommendedForAI = false,
-        base = { hp = 590, mp = 360, dmg = 33, armor = 4, spd = 308, str = 16, agi = 14, int = 23 },
-        perLevel = { hp = 88, mp = 28, dmg = 5.2, armor = 0.85, str = 2.4, agi = 1.8, int = 5.0 },
+        base = { hp = 590, mp = 360, dmg = 33, armor = 4, physRes = 14, magRes = 12, atkInterval = 1.55, spd = 308, str = 16, agi = 14, int = 23 },
+        perLevel = { hp = 88, mp = 28, dmg = 5.2, armor = 0.85, physRes = 10.0, magRes = 1.2, str = 2.4, agi = 1.8, int = 5.0 },
         aiScale = { hp = 0.74, dmg = 0.56, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A029", name = "炎刃斩/龙息吐息", icon = [[dragonknight\icons\BTNDragonBreath.blp]], cd = 5.0, mp = 24, baseDmg = 88, radius = 330, element = "fire", dragonMult = 1.32, tip = "人态蓄蓝 · 龙态锥形烈焰轰炸" },
@@ -161,8 +168,8 @@ Balance.heroes = {
         specWidget = "ranger",
         primary = "agi",
         recommendedForAI = false,
-        base = { hp = 515, mp = 280, dmg = 38, armor = 2.5, spd = 325, str = 13, agi = 24, int = 14 },
-        perLevel = { hp = 74, mp = 18, dmg = 6.2, armor = 0.70, str = 1.8, agi = 5.2, int = 1.8 },
+        base = { hp = 515, mp = 280, dmg = 38, armor = 2.5, physRes = 12, magRes = 10, atkInterval = 1.35, spd = 325, str = 13, agi = 24, int = 14 },
+        perLevel = { hp = 74, mp = 18, dmg = 6.2, armor = 0.70, physRes = 9.0, magRes = 1.0, str = 1.8, agi = 5.2, int = 1.8 },
         aiScale = { hp = 0.72, dmg = 0.58, armor = 0.74, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A041", name = "穿云裂箭", icon = [[ReplaceableTextures\CommandButtons\BTNFlamingArrows.blp]], cd = 4.5, mp = 20, baseDmg = 84, radius = 260, markBonus = 0.35, tip = "Lv.3 副箭齐射 · Lv.5 必爆引印" },
@@ -181,8 +188,8 @@ Balance.heroes = {
         specWidget = "swordimmortal",
         primary = "agi",
         recommendedForAI = false,
-        base = { hp = 545, mp = 320, dmg = 36, armor = 3.0, spd = 318, str = 15, agi = 22, int = 20 },
-        perLevel = { hp = 80, mp = 22, dmg = 5.8, armor = 0.78, str = 2.1, agi = 4.6, int = 3.6 },
+        base = { hp = 545, mp = 320, dmg = 36, armor = 3.0, physRes = 14, magRes = 12, atkInterval = 1.40, spd = 318, str = 15, agi = 22, int = 20 },
+        perLevel = { hp = 80, mp = 22, dmg = 5.8, armor = 0.78, physRes = 9.5, magRes = 1.2, str = 2.1, agi = 4.6, int = 3.6 },
         aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A046", name = "青莲剑雨", icon = [[swordimmortal\icons\BTNSwordImmortalQ.blp]], cd = 5.2, mp = 26, baseDmg = 86, radius = 320, giantSwordBonus = 0.55, tip = "叠2层坠落太虚巨剑重创" },
@@ -201,8 +208,8 @@ Balance.heroes = {
         specWidget = "astral",
         primary = "int",
         recommendedForAI = false,
-        base = { hp = 520, mp = 380, dmg = 34, armor = 3.0, spd = 315, str = 14, agi = 16, int = 26 },
-        perLevel = { hp = 76, mp = 30, dmg = 5.4, armor = 0.72, str = 1.9, agi = 2.2, int = 5.4 },
+        base = { hp = 520, mp = 380, dmg = 34, armor = 3.0, physRes = 12, magRes = 16, atkInterval = 1.55, spd = 315, str = 14, agi = 16, int = 26 },
+        perLevel = { hp = 76, mp = 30, dmg = 5.4, armor = 0.72, physRes = 9.0, magRes = 1.5, str = 1.9, agi = 2.2, int = 5.4 },
         aiScale = { hp = 0.72, dmg = 0.57, armor = 0.75, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A055", name = "星芒折射", icon = [[astral\icons\BTNAstralQ.blp]], cd = 4.8, mp = 24, baseDmg = 88, radius = 340, element = "light", tip = "穿透光束+折射2道 · Lv.3折射+2 · Lv.5挂星印大招+28%" },
@@ -221,8 +228,8 @@ Balance.heroes = {
         specWidget = "dafeiyu",
         primary = "int",
         recommendedForAI = false,
-        base = { hp = 540, mp = 400, dmg = 33, armor = 3.2, spd = 316, str = 15, agi = 15, int = 27 },
-        perLevel = { hp = 78, mp = 32, dmg = 5.3, armor = 0.76, str = 2.0, agi = 2.1, int = 5.5 },
+        base = { hp = 540, mp = 400, dmg = 33, armor = 3.2, physRes = 13, magRes = 16, atkInterval = 1.55, spd = 316, str = 15, agi = 15, int = 27 },
+        perLevel = { hp = 78, mp = 32, dmg = 5.3, armor = 0.76, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.1, int = 5.5 },
         aiScale = { hp = 0.74, dmg = 0.56, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A060", name = "涌泉激流", icon = [[dafeiyu\icons\BTNDeepSeekQ.blp]], cd = 4.6, mp = 22, baseDmg = 86, radius = 340, element = "water", tip = "高压深海激流穿透 · Lv.3潮湿减速+溅射2水泡 · Lv.5挂思维标记W/R+28%" },
@@ -241,8 +248,8 @@ Balance.heroes = {
         specWidget = "jinhsi",
         primary = "int",
         recommendedForAI = false,
-        base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, spd = 318, str = 15, agi = 17, int = 27 },
-        perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, str = 2.0, agi = 2.3, int = 5.5 },
+        base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, physRes = 13, magRes = 16, atkInterval = 1.50, spd = 318, str = 15, agi = 17, int = 27 },
+        perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.3, int = 5.5 },
         aiScale = { hp = 0.74, dmg = 0.58, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
         skills = {
             q = { id = "A065", name = "流光剑舞", icon = [[jinhsi\icons\BTNJinhsiQ.blp]], cd = 4.6, mp = 22, baseDmg = 84, radius = 340, element = "light", tip = "御宽刃横扫叠韶光 · 岁华态进化远程剑气 · Lv.3减速聚拢 · Lv.5韶光翻倍并返W/E冷却" },
@@ -343,6 +350,8 @@ function Balance.getFloorStats(floor, diffLevel, humanCount, hasAI)
             hp = math.max(100, math.floor(boss.hp * diff.hpMult * party.hp)),
             atk = math.max(10, math.floor(boss.atk * diff.atkMult * party.atk)),
             armor = boss.armor,
+            physRes = math.floor((boss.armor or 5) * 3.0),
+            magRes = math.min(45, math.floor((boss.armor or 5) * 1.8)),
             shockMult = boss.shockMult or 2.0,
             phaseShieldPct = boss.phaseShieldPct,
             shieldHpPct = boss.shieldHpPct,
@@ -356,6 +365,8 @@ function Balance.getFloorStats(floor, diffLevel, humanCount, hasAI)
         mobHp = math.max(50, math.floor(mobHp * diff.hpMult * party.hp)),
         mobAtk = math.max(5, math.floor(mobAtk * diff.atkMult * party.atk)),
         armor = armor,
+        physRes = math.floor(armor * 2.0),
+        magRes = math.min(35, math.floor(armor * 1.4)),
         count = math.min(32, math.max(3, math.floor(count * party.count + 0.5))),
         eliteHpMult = eliteHp,
         eliteAtkMult = eliteAtk,
@@ -375,25 +386,25 @@ Balance.equipTiers = {
 
 Balance.equipSlotStats = {
     weapon = {
-        [1] = { dmg = 10, primary = 3 },
-        [2] = { dmg = 18, primary = 6 },
-        [3] = { dmg = 28, primary = 9 },
-        [4] = { dmg = 42, primary = 13 },
-        [5] = { dmg = 56, primary = 18 },
+        [1] = { dmg = 10, primary = 3, atkIntervalReduce = 0.03 },
+        [2] = { dmg = 18, primary = 6, atkIntervalReduce = 0.06 },
+        [3] = { dmg = 28, primary = 9, atkIntervalReduce = 0.10 },
+        [4] = { dmg = 42, primary = 13, atkIntervalReduce = 0.14 },
+        [5] = { dmg = 56, primary = 18, atkIntervalReduce = 0.18 },
     },
     armor = {
-        [1] = { hp = 110, armor = 1.5 },
-        [2] = { hp = 200, armor = 2.8 },
-        [3] = { hp = 320, armor = 4.2 },
-        [4] = { hp = 460, armor = 5.8 },
-        [5] = { hp = 620, armor = 7.2 },
+        [1] = { hp = 110, armor = 1.5, physRes = 8,  magRes = 5 },
+        [2] = { hp = 200, armor = 2.8, physRes = 16, magRes = 9 },
+        [3] = { hp = 320, armor = 4.2, physRes = 28, magRes = 13 },
+        [4] = { hp = 460, armor = 5.8, physRes = 44, magRes = 18 },
+        [5] = { hp = 620, armor = 7.2, physRes = 65, magRes = 24 },
     },
     trinket = {
-        [1] = { spellAmp = 5,  primary = 3 },
-        [2] = { spellAmp = 9,  primary = 5,  crit = 2 },
-        [3] = { spellAmp = 13, primary = 7,  crit = 3 },
-        [4] = { spellAmp = 18, primary = 10, crit = 4 },
-        [5] = { spellAmp = 22, primary = 13, crit = 6 },
+        [1] = { spellAmp = 5,  primary = 3,  magRes = 3 },
+        [2] = { spellAmp = 9,  primary = 5,  crit = 2, magRes = 5 },
+        [3] = { spellAmp = 13, primary = 7,  crit = 3, magRes = 8 },
+        [4] = { spellAmp = 18, primary = 10, crit = 4, magRes = 11 },
+        [5] = { spellAmp = 22, primary = 13, crit = 6, magRes = 15 },
     },
     boots = {
         [1] = { spd = 15, aspd = 5 },

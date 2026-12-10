@@ -145,6 +145,7 @@ local function createWorld(opts)
         everyTimers = {},
         afterTimers = {},
         hoveredId = nil,
+        nativeInterfaceHidden = false,
         overrides = {},
         -- Frame graph
         framesById = {},
@@ -159,7 +160,23 @@ local function createWorld(opts)
         w.goldByPid[humanPids[i]] = 0
     end
 
-    -- Root GameUI frame (id = 0)
+    -- Root LowerLevelUI frame (id = -1, renders BELOW ConsoleUI) and GameUI frame (id = 0, renders ABOVE ConsoleUI)
+    local lowerLevelUI = {
+        id = -1,
+        name = "LowerLevelFrame",
+        parentId = nil,
+        tag = "ROOT",
+        visible = true,
+        alpha = 255,
+        ignoreTrack = true,
+        level = 0,
+        w = 0.80,
+        h = 0.60,
+        point = { kind = "abs", anchor = ANCHOR.BOTTOM_LEFT, x = 0.0, y = 0.0 },
+        events = {},
+        isNative = true,
+        creationOrder = -1,
+    }
     local gameUI = {
         id = 0,
         name = "GameUI",
@@ -177,7 +194,9 @@ local function createWorld(opts)
         creationOrder = 0,
     }
     w.rootFrame = gameUI
+    w.framesById[-1] = lowerLevelUI
     w.framesById[0] = gameUI
+    w.childrenByParent[-1] = {}
     w.childrenByParent[0] = {}
 
     local function registerChild(parentId, frame)
@@ -306,10 +325,10 @@ local function createWorld(opts)
             end
             resolving[f.id] = true
 
-            if f.id == 0 then
+            if f.id == 0 or f.id == -1 then
                 local r = { x = 0.0, y = 0.0, w = 0.80, h = 0.60 }
-                rects[0] = r
-                resolving[0] = nil
+                rects[f.id] = r
+                resolving[f.id] = nil
                 return r
             end
 
@@ -336,6 +355,21 @@ local function createWorld(opts)
             if ov and ov.x ~= nil and ov.y ~= nil then
                 left = tonumber(ov.x)
                 bottom = tonumber(ov.y)
+            elseif f.boundUnit ~= nil then
+                -- 沙箱模拟头顶血条实时挂接位置（槽位 1 居中主英雄，其余槽位分散在竞技场周边）
+                local idx = tonumber(tostring(f.name):match("(%d+)$")) or 1
+                local anchors = {
+                    [1] = { x = 0.400, y = 0.340 },
+                    [2] = { x = 0.280, y = 0.360 },
+                    [3] = { x = 0.520, y = 0.360 },
+                    [4] = { x = 0.280, y = 0.255 },
+                    [5] = { x = 0.520, y = 0.255 },
+                }
+                local a = anchors[idx] or { x = 0.400, y = 0.340 }
+                local ox = f.bindOffset and f.bindOffset.sx or 0
+                local oy = f.bindOffset and f.bindOffset.sy or 0
+                left = (a.x + ox) - fw * 0.5
+                bottom = (a.y + oy)
             else
                 local pt = f.point or { kind = "abs", anchor = ANCHOR.BOTTOM_LEFT, x = 0, y = 0 }
                 if pt.kind == "all" then
@@ -490,6 +524,67 @@ local function createWorld(opts)
 
     function japi.DzFrameGetPortrait()
         return w.nativeFrames.portrait
+    end
+
+    function japi.DzFrameHideInterface()
+        w.nativeInterfaceHidden = true
+        if w.nativeFrames.top_bar then w.nativeFrames.top_bar.visible = false end
+        if w.nativeFrames.unit_detail then w.nativeFrames.unit_detail.visible = false end
+        if w.nativeFrames.portrait then w.nativeFrames.portrait.visible = false end
+        if w.nativeFrames.inventory then w.nativeFrames.inventory.visible = false end
+        if w.nativeFrames.command_bar then w.nativeFrames.command_bar.visible = false end
+        return true
+    end
+
+    function japi.DzFrameEditBlackBorders(top, bot)
+        return true
+    end
+
+    function japi.DzFrameGetHeroBarButton(idx)
+        return nil
+    end
+
+    function japi.DzFrameGetTooltip()
+        return nil
+    end
+
+    function japi.DzFrameGetUnitMessage()
+        return nil
+    end
+
+    function japi.DzFrameGetChatMessage()
+        return nil
+    end
+
+    function japi.DzFrameGetLowerLevelFrame()
+        return lowerLevelUI
+    end
+
+    function japi.DzFrameBindWidget(frame, unit, wx, wy, wz, sx, sy, fogVis, unitVis, deadVis)
+        if type(frame) == "table" then
+            frame.boundUnit = unit
+            frame.bindOffset = { wx = wx or 0, wy = wy or 0, wz = wz or 0, sx = sx or 0, sy = sy or 0 }
+        end
+        return true
+    end
+
+    function japi.DzFrameUnBind(frame)
+        if type(frame) == "table" then
+            frame.boundUnit = nil
+            frame.bindOffset = nil
+        end
+    end
+
+    function japi.DzFrameBindAddHideRect(frame, l, b, r, t, rw, rh)
+        if type(frame) == "table" then
+            frame.hideRect = { l, b, r, t, rw, rh }
+        end
+    end
+
+    function japi.DzSetUnitPreselectUIVisible(u, vis)
+        if type(u) == "table" then
+            u.preselectVisible = (vis == true)
+        end
     end
 
     local UI = {
@@ -672,6 +767,85 @@ local function createWorld(opts)
         end
     end
 
+    function UI.hideNativeInterface()
+        return japi.DzFrameHideInterface()
+    end
+
+    function UI.isNativeInterfaceHidden()
+        return w.nativeInterfaceHidden == true
+    end
+
+    function UI.getMinimap()
+        return japi.DzFrameGetMinimap()
+    end
+
+    function UI.getCommandBarButton(row, col)
+        return japi.DzFrameGetCommandBarButton(row, col)
+    end
+
+    function UI.getItemBarButton(slot)
+        return japi.DzFrameGetItemBarButton(slot)
+    end
+
+    function UI.getHeroBarButton(idx)
+        return japi.DzFrameGetHeroBarButton(idx)
+    end
+
+    function UI.getTooltip()
+        return nil
+    end
+
+    function UI.getUnitMessage()
+        return nil
+    end
+
+    function UI.getChatMessage()
+        return nil
+    end
+
+    function UI.hasLowerLevelFrame()
+        return true
+    end
+
+    function UI.getLowerLevelFrame()
+        return lowerLevelUI
+    end
+
+    function UI.setFrameLevel(frame, level)
+        japi.DzFrameSetLevel(frame, level)
+    end
+
+    function UI.repositionNativeFrame(frame, anchor, x, y, fw, fh)
+        if type(frame) ~= "table" then return false end
+        japi.DzFrameClearAllPoints(frame)
+        japi.DzFrameSetAbsolutePoint(frame, anchor, x, y)
+        if fw ~= nil and fh ~= nil then
+            japi.DzFrameSetSize(frame, fw, fh)
+        end
+        japi.DzFrameShow(frame, true)
+        return true
+    end
+
+    function UI.bindToUnit(frame, unit, wx, wy, wz, sx, sy, fogVis, unitVis, deadVis)
+        return japi.DzFrameBindWidget(frame, unit, wx, wy, wz, sx, sy, fogVis, unitVis, deadVis)
+    end
+
+    function UI.unbindFrame(frame)
+        japi.DzFrameUnBind(frame)
+    end
+
+    function UI.addBindHideRect(frame, l, b, r, t, rw, rh)
+        japi.DzFrameBindAddHideRect(frame, l, b, r, t, rw, rh)
+    end
+
+    function UI.setTextAlignment(frame, align)
+        japi.DzFrameSetTextAlignment(frame, align)
+    end
+
+    function UI.setFont(frame, fontPath, size, flags)
+        japi.DzFrameSetFont(frame, fontPath or UI.DEFAULT_FONT, size, flags or 0)
+    end
+
     function UI.getFrameParent(frame)
         if type(frame) == "table" and frame.parentId ~= nil then
             return w.framesById[frame.parentId]
@@ -845,6 +1019,8 @@ local function createWorld(opts)
                     dmg = isHero and 85 or 35,
                     armor = isHero and 12 or 4,
                     spd = 320,
+                    atkInterval = 1.40,
+                    atkSpeed = 0,
                     level = 1,
                     x = x or 0,
                     y = y or 0,
@@ -902,6 +1078,23 @@ local function createWorld(opts)
             setBaseDamage = function(u, d) if u then u.dmg = d or 0 end end,
             getArmor = function(u) return u and u.armor or 0 end,
             setArmor = function(u, a) if u then u.armor = a or 0 end end,
+            getAttackInterval = function(u) return u and u.atkInterval or 1.40 end,
+            setAttackInterval = function(u, iv) if u then u.atkInterval = iv end end,
+            getAttackSpeed = function(u) return u and u.atkSpeed or 0 end,
+            setAttackSpeed = function(u, sp) if u then u.atkSpeed = sp end end,
+            unlockAttackSpeedLimit = noop,
+            setPreselectUIVisible = function(u, v) if u then u.preselectVisible = (v == true) end end,
+            setEventDamage = function() return false end,
+            damageTrue = function(src, tgt, amt)
+                if tgt and (tgt.hp or 0) > 0 then
+                    tgt.hp = math.max(0, tgt.hp - (amt or 0))
+                    if tgt.hp == 0 then
+                        for i = 1, #w.deaths do
+                            pcall(w.deaths[i], tgt, src)
+                        end
+                    end
+                end
+            end,
             getMoveSpeed = function(u) return u and u.spd or 300 end,
             setMoveSpeed = function(u, s) if u then u.spd = s or 300 end end,
             addAbility = function(u, a) if u then u.abilities[a] = true end end,
@@ -1075,14 +1268,92 @@ local function createWorld(opts)
                 nativeOut[#nativeOut + 1] = {
                     id = key,
                     name = nf.name,
+                    kind = key,
                     rect = { x = r.x, y = r.y, w = r.w, h = r.h },
                     visible = nf.visible == true,
                 }
             end
         end
 
+        local Mode = w.modules["modes.astral_spire"]
+        local Balance = w.modules["config.spire_balance_cfg"]
+        local st = Mode and Mode.getState and Mode.getState() or {}
+        local phase = Mode and Mode.procedure and Mode.procedure:current() or "hub"
+        local inCombatHud = (st.floor or 0) > 0 and phase ~= "hub"
+        local activeHid = (st.heroChoices and st.heroChoices[0]) or w.heroId or "H001"
+        local hcfgActive = Balance and Balance.heroes and Balance.heroes[activeHid] or nil
+
+        -- Export repositioned 6 inventory slots & 12 command bar slots (with real hero Q/W/E/R skill icons!)
+        local invKeys = { "7", "8", "4", "5", "1", "2" }
+        for slot = 0, 5 do
+            local ib = w.inventoryButtons[slot]
+            if ib then
+                local r = rects[ib.id] or { x = 0, y = 0, w = ib.w or 0.036, h = ib.h or 0.036 }
+                nativeOut[#nativeOut + 1] = {
+                    id = "inv_btn_" .. slot,
+                    name = ib.name,
+                    kind = "inventory_slot",
+                    hotkey = invKeys[slot + 1] or "",
+                    rect = { x = r.x, y = r.y, w = r.w, h = r.h },
+                    visible = (ib.visible == true) and inCombatHud,
+                }
+            end
+        end
+
+        local cmdHotkeys = {
+            [0] = { "A", "S", "H", "M" },
+            [1] = { "Z", "X", "C", "V" },
+            [2] = { "Q", "W", "E", "R" },
+        }
+        local cmdDefaultIcons = {
+            [0] = {
+                [[common\icons\BTNCommonLongsword.blp]],
+                [[common\icons\BTNCommonTowerShield.blp]],
+                [[common\icons\BTNCommonIronHelm.blp]],
+                [[common\icons\BTNCommonLeatherBoots.blp]],
+            },
+            [1] = {
+                [[common\icons\BTNCommonShadowCloak.blp]],
+                [[common\icons\BTNCommonHealthPotion.blp]],
+                nil,
+                nil,
+            },
+            [2] = {
+                hcfgActive and hcfgActive.skills and hcfgActive.skills.q and hcfgActive.skills.q.icon or nil,
+                hcfgActive and hcfgActive.skills and hcfgActive.skills.w and hcfgActive.skills.w.icon or nil,
+                hcfgActive and hcfgActive.skills and hcfgActive.skills.e and hcfgActive.skills.e.icon or nil,
+                hcfgActive and hcfgActive.skills and hcfgActive.skills.r and hcfgActive.skills.r.icon or nil,
+            },
+        }
+        for row = 0, 2 do
+            for col = 0, 3 do
+                local cb = w.commandButtons[row] and w.commandButtons[row][col]
+                if cb then
+                    local r = rects[cb.id] or { x = 0, y = 0, w = cb.w or 0.036, h = cb.h or 0.036 }
+                    nativeOut[#nativeOut + 1] = {
+                        id = string.format("cmd_btn_%d_%d", row, col),
+                        name = cb.name,
+                        kind = "command_slot",
+                        hotkey = cmdHotkeys[row][col + 1] or "",
+                        icon = cmdDefaultIcons[row][col + 1],
+                        rect = { x = r.x, y = r.y, w = r.w, h = r.h },
+                        visible = (cb.visible == true) and inCombatHud,
+                    }
+                end
+            end
+        end
+
+        -- Simulated native skill/item Tooltip safe corridor above inventory & command bar
+        nativeOut[#nativeOut + 1] = {
+            id = "tooltip_zone",
+            name = "NativeSkillTooltip",
+            kind = "tooltip_zone",
+            rect = { x = 0.522, y = 0.156, w = 0.270, h = 0.122 },
+            visible = inCombatHud,
+        }
+
         local framesOut = {}
-        local function walk(parentId, parentVis, parentAlpha)
+        local function walk(parentId, parentVis, parentAlpha, layerName)
             local list = w.childrenByParent[parentId]
             if not list then return end
             local sorted = {}
@@ -1100,18 +1371,23 @@ local function createWorld(opts)
                 local f = sorted[i]
                 if not f.destroyed and not f.isNative then
                     local ov = w.overrides[f.name]
-                    local effVis = parentVis and (f.visible == true)
+                    local localVis = (ov and ov.visible ~= nil) and (ov.visible == true) or (f.visible == true)
+                    local effVis = parentVis and localVis
                     local localAlpha = (ov and ov.alpha ~= nil) and clamp(math.floor(ov.alpha), 0, 255) or (f.alpha or 255)
                     local effAlpha = math.floor(localAlpha * parentAlpha / 255 + 0.5)
                     local r = rects[f.id] or { x = 0, y = 0, w = f.w or 0, h = f.h or 0 }
                     local fSize = (ov and ov.fontSize ~= nil) and tonumber(ov.fontSize) or f.fontSize
+                    local texVal = (ov and ov.texture ~= nil) and tostring(ov.texture) or f.texture
+                    local txtVal = (ov and ov.text ~= nil) and tostring(ov.text) or f.text
+                    local alignVal = (ov and ov.align ~= nil) and tonumber(ov.align) or f.align
 
                     framesOut[#framesOut + 1] = {
                         id = f.id,
                         name = f.name,
                         parentId = f.parentId,
+                        layer = layerName,
                         tag = f.tag,
-                        visible = f.visible == true,
+                        visible = localVis,
                         effectiveVisible = effVis,
                         alpha = localAlpha,
                         effectiveAlpha = effAlpha,
@@ -1119,26 +1395,23 @@ local function createWorld(opts)
                         level = f.level or 0,
                         rect = { x = r.x, y = r.y, w = r.w, h = r.h },
                         point = f.point,
-                        texture = f.texture,
-                        text = f.text,
+                        texture = texVal,
+                        text = txtVal,
                         fontSize = fSize,
-                        align = f.align,
+                        align = alignVal,
+                        boundToUnit = (f.boundUnit ~= nil),
                         hasClick = f.events[EVENT.CLICK] ~= nil,
                         hasHover = (f.events[EVENT.ENTER] ~= nil or f.events[EVENT.LEAVE] ~= nil),
                         sourceTag = f.sourceTag or "",
                         overridden = ov ~= nil,
                     }
-                    walk(f.id, effVis, effAlpha)
+                    walk(f.id, effVis, effAlpha, layerName)
                 end
             end
         end
 
-        walk(0, true, 255)
-
-        local Mode = w.modules["modes.astral_spire"]
-        local Balance = w.modules["config.spire_balance_cfg"]
-        local st = Mode and Mode.getState and Mode.getState() or {}
-        local phase = Mode and Mode.procedure and Mode.procedure:current() or "hub"
+        walk(-1, true, 255, "lower")
+        walk(0, true, 255, "game")
         local heroList = {}
         if Balance and Balance.heroOrder and Balance.heroes then
             for i = 1, #Balance.heroOrder do
@@ -1163,6 +1436,7 @@ local function createWorld(opts)
                 simTime = w.simTime,
                 luaErrors = w.errors,
                 chatCount = #w.chatLog,
+                nativeInterfaceHidden = w.nativeInterfaceHidden == true,
             },
             nativeFrames = nativeOut,
             frames = framesOut,
@@ -1185,6 +1459,10 @@ local function createWorld(opts)
         local PanelHeroStatus = w.modules["ui_core.panel_hero_status"]
         if PanelHeroStatus and type(PanelHeroStatus.refreshNow) == "function" then
             pcall(PanelHeroStatus.refreshNow)
+        end
+        local PanelOverheadBars = w.modules["ui_core.panel_overhead_bars"]
+        if PanelOverheadBars and type(PanelOverheadBars.refreshNow) == "function" then
+            pcall(PanelOverheadBars.refreshNow)
         end
         return true
     end
@@ -1548,6 +1826,10 @@ local function handleRequest(req)
             if req.h ~= nil then cur.h = tonumber(req.h) end
             if req.alpha ~= nil then cur.alpha = tonumber(req.alpha) end
             if req.fontSize ~= nil then cur.fontSize = tonumber(req.fontSize) end
+            if req.texture ~= nil then cur.texture = tostring(req.texture) end
+            if req.visible ~= nil then cur.visible = (req.visible == true) end
+            if req.text ~= nil then cur.text = tostring(req.text) end
+            if req.align ~= nil then cur.align = tonumber(req.align) end
             activeWorld.overrides[name] = cur
         end
         return activeWorld.snapshot()
