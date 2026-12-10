@@ -6,7 +6,7 @@
 
 1. **先读手册**：核心规范、事件清单与多类型玩法示例见 [通用框架规范与新图工作流](docs/通用框架规范与新图工作流.md)；涉及 **3D 模型 / 技能特效 / 贴图 / 3D 光束旋转** 必读 [特效与模型制作规范](docs/特效与模型制作规范.md)。
 2. **确认模式与层边界**：当前激活模式由 [mode_cfg.lua](scripts/config/mode_cfg.lua)（`active = "astral_spire"`）决定，模式入口位于 `scripts/modes/astral_spire.lua`。禁止反向跨层 `require`。
-3. **测试与收口**：修改后补齐 `tests/*_spec.lua` 正反例，并在根目录跑通 `python3 docs/py/check_gameplay.py`（自动含 `tools/ui_studio/test_ui_studio.py` 12 场景 UI 体检与 `tools/vfx_studio/test_vfx_studio.py` 78 模型 DX9/英雄体检）；涉及 UI 改动须用 `tools/ui_studio/render_preview.py --native-hud`、涉及特效/英雄模型改动须用 `tools/vfx_studio/render_preview.py` 离屏出图视觉复核，并运行 `python3 docs/py/build_map.py --sync-only` 同步镜像脚本。
+3. **测试与收口**：修改后补齐 `tests/*_spec.lua` 正反例，并在根目录跑通 `python3 docs/py/check_gameplay.py`（自动含 `tools/ui_studio/test_ui_studio.py` 12 场景 UI 体检、`tools/vfx_studio/test_vfx_studio.py` 78 模型 DX9/英雄体检与 `tools/damage_calc/test_damage_calc.py` 75 场景伤害验算）；涉及 UI 改动须用 `tools/ui_studio/render_preview.py --native-hud`、涉及特效/英雄模型改动须用 `tools/vfx_studio/render_preview.py` 离屏出图视觉复核，并运行 `python3 docs/py/build_map.py --sync-only` 同步镜像脚本。
 
 ## 五层单向架构与职责
 
@@ -34,6 +34,9 @@
 7. **UI 布局与伪实机验证红线**（工具位于 `tools/ui_studio/`）：
    - 所有常驻 HUD 根帧坐标须收口至 `scripts/config/ui_layout_cfg.lua` 并在 `tools/ui_studio/layout_writer.py` 登记绑定，禁止在 `spire_ui.lua` 散落不可维护的魔法坐标；弹窗开启时须通过 `UiPool.onModalStateChanged` 自动隐藏四周常驻 HUD，严禁战报/任务卡遮挡弹窗或 `[X]` 关闭按钮。
    - 改动任何 UI 后，先用 `python3 tools/ui_studio/server.py --open` 所见即所得交互/拖拽验证，或用 `python3 tools/ui_studio/render_preview.py --native-hud --out /tmp/ui_preview` 批量渲染 12 场景并确保 **0 越界 / 0 重叠 / 0 文本溢出**，禁止盲改 UI。
+
+8. **伤害体系与数值计算器验证红线**（工具位于 `tools/damage_calc/`）：
+   - 改动 `damage_pipeline.lua`、`element_system.lua`、`attr_manager.lua`、`spire_skills.lua`、`spire_synergy.lua`、`spire_equip.lua`、`spire_balance_cfg.lua`、`spire_content_cfg.lua` 或 `astral_spire.lua` 伤害钩子后，须运行 `python3 tools/damage_calc/cli.py verify` 与 `python3 tools/damage_calc/cli.py compare --floor 10 --target boss`（或启动 `python3 tools/damage_calc/server.py --open` 交互验算），确保 0 公式漂移、属性上限截断正确与全英雄平衡守线。
 
 ## 门禁与交接模板
 

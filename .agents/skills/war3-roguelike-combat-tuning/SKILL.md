@@ -43,4 +43,5 @@ To prevent unkillable AI teammates that solo the map:
 ## Verification
 
 1. Add headless unit tests covering: tactical draft rolling, mechanism hook execution, room mechanic activation/cleanup, Boss core phase spawn + stagger pause on destroy.
-2. Run `python docs/py/check_gameplay.py` and verify 1–25F TTK, anti-oneshot, equipment weight share, and AI EHP/DPS share bounds all pass.
+2. Run `python3 tools/damage_calc/cli.py verify` and `python3 tools/damage_calc/cli.py compare --floor 10 --target boss` to verify 0 formula drift across all 8 heroes, reactions, and damage hooks.
+3. Run `python3 docs/py/check_gameplay.py` and verify 1–25F TTK, anti-oneshot, equipment weight share, AI EHP/DPS share bounds, and `test_damage_calc.py` all pass.
