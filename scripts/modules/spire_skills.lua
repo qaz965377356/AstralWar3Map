@@ -1619,15 +1619,21 @@ function SpireSkills.cast(unit, slot, opts)
                             amt = math.floor(amt * (1.0 + vulnB.data.vulnPct))
                         end
                         local shredB = BuffManager.get(e, "astral_beam_shred")
-                        if shredB and shredB.data and shredB.data.stacks then
-                            amt = math.floor(amt * (1.0 + math.min(0.30, shredB.data.stacks * 0.06)))
+                        local shredStacks = shredB and ((shredB.data and shredB.data.stacks) or shredB.stacks) or 0
+                        if shredStacks > 0 then
+                            amt = math.floor(amt * (1.0 + math.min(0.30, shredStacks * 0.06)))
                         end
                         if st.flags.astral_r_eternal then
-                            local prev = shredB and shredB.data and shredB.data.stacks or 0
                             BuffManager.apply(e, {
                                 key = "astral_beam_shred",
                                 duration = 3.0,
-                                data = { stacks = math.min(5, prev + 1) },
+                                maxStacks = 5,
+                                stackDelta = 1,
+                                data = { stacks = 1 },
+                                onRefresh = function(handle)
+                                    handle.data = handle.data or {}
+                                    handle.data.stacks = handle.stacks
+                                end,
                             })
                         end
                         local res = Damage.fire({
@@ -2034,7 +2040,7 @@ function SpireSkills.cast(unit, slot, opts)
                     if markB and markB.data and markB.data.ampBonus then
                         amt = math.floor(amt * (1.0 + markB.data.ampBonus))
                     end
-                    local vulnB = BuffManager.get(wt, "dafeiyu_vuln") or BuffManager.get(wt, "hawke_vuln")
+                    local vulnB = BuffManager.get(wt, "dafeiyu_vuln") or BuffManager.get(wt, "hawke_vuln") or BuffManager.get(wt, "astral_vuln")
                     if vulnB and vulnB.data and vulnB.data.vulnPct then
                         amt = math.floor(amt * (1.0 + vulnB.data.vulnPct))
                     end
@@ -2422,7 +2428,7 @@ function SpireSkills.cast(unit, slot, opts)
                         BuffManager.apply(wt, { key = "jinhsi_vuln", duration = 4.0, data = { vulnPct = 0.25 } })
                     end
                     local amt = wAmt
-                    local vulnB = BuffManager.get(wt, "jinhsi_vuln") or BuffManager.get(wt, "hawke_vuln") or BuffManager.get(wt, "dafeiyu_vuln")
+                    local vulnB = BuffManager.get(wt, "jinhsi_vuln") or BuffManager.get(wt, "hawke_vuln") or BuffManager.get(wt, "dafeiyu_vuln") or BuffManager.get(wt, "astral_vuln")
                     if vulnB and vulnB.data and vulnB.data.vulnPct then
                         amt = math.floor(amt * (1.0 + vulnB.data.vulnPct))
                     end
@@ -2496,10 +2502,16 @@ function SpireSkills.cast(unit, slot, opts)
 
     if (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") and not (st.heroId == "H010" and slot == "r") and not (st.heroId == "H011" and slot == "r") then
         local rawDmg = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
+        local forcedCritMult = nil
+        if forceCrit then
+            local totals = AttrManager.getTotal(st.attrKey) or {}
+            local critBonus = math.max(totals.spellCritDmg or 0, totals.critDmg or 0)
+            forcedCritMult = (Balance.combat.baseCritMult * 100 + critBonus) / 100
+        end
         local killedInCast = 0
         for i = 1, #targets do
             local tgt = targets[i]
-            local vulnBuff = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln") or BuffManager.get(tgt, "jinhsi_vuln")
+            local vulnBuff = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln") or BuffManager.get(tgt, "jinhsi_vuln") or BuffManager.get(tgt, "astral_vuln")
             local sunderBuff = BuffManager.get(tgt, "warlord_sunder")
             local finalAmt = rawDmg
             if st.heroId == "H010" and slot == "w" then
@@ -2522,7 +2534,7 @@ function SpireSkills.cast(unit, slot, opts)
                 amount = finalAmt,
                 type = dmgType,
                 element = elem,
-                spellCritMult = forceCrit and Balance.combat.baseCritMult or nil,
+                spellCritMult = forcedCritMult,
                 isSkill = true,
                 skipPipelineSpellAmp = true,
             })

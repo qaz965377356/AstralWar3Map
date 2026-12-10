@@ -121,6 +121,14 @@ local function makeWorld(activeUsers)
                     end
                 end
             end,
+            damageTrue = function(src, tgt, amt)
+                if tgt and tgt.hp > 0 then
+                    tgt.hp = math.max(0, tgt.hp - amt)
+                    if tgt.hp == 0 then
+                        for i = 1, #w.deaths do w.deaths[i](tgt, src) end
+                    end
+                end
+            end,
         },
         Hero = {
             getAttr = function(u, k) return u[k] or 10 end,
@@ -1649,4 +1657,97 @@ do
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  astral_spire full gameplay & edge-case spec (14 suites)")
+-- 用例 15：伤害体系修复回归（永恒极光叠层 / astral_vuln 生效 / 必爆吃额外暴伤 / H001 Q5 真伤暴击）
+do
+    local w = makeWorld({ 0 })
+    w.B.Random = { int = function(lo) return lo end }
+    local Mode = w.load("modes.astral_spire")
+    local SpireSkills = w.load("modules.spire_skills")
+    local BuffManager = w.load("core.buff_manager")
+    local AttrManager = w.load("core.attr_manager")
+    local Entity = w.load("core.entity")
+
+    Mode.start()
+    Mode.configureLobby({ pid = 0, heroId = "H009", aiEnabled = false, difficulty = 1 })
+    Mode.beginClimb()
+    local hero = Entity.getHero(0)
+    SpireSkills.syncLevelTo(hero, 15)
+    local st = SpireSkills.getState(hero)
+    st.skills.q = 5; st.skills.w = 5; st.skills.r = 3
+    SpireSkills.setFlag(hero, "astral_r_eternal")
+    local hx, hy = w.B.Unit.getXY(hero)
+    local mob = w.B.Unit.create(12, "nska", hx + 160, hy)
+    mob.hp, mob.maxHp = 500000, 500000
+
+    -- 1) H009 R 觉醒【永恒极光】每段叠层应突破 1 层叠到 5 层 (+30%)
+    SpireSkills.cast(hero, "r", { tx = mob.x, ty = mob.y, enemies = { mob } })
+    local beamTimer = w.timers[#w.timers]
+    for _ = 1, 24 do
+        if beamTimer.cancelled then break end
+        beamTimer.fn()
+    end
+    local shred = BuffManager.get(mob, "astral_beam_shred")
+    assert(shred ~= nil and shred.stacks == 5, "H009 R astral_beam_shred stacks to 5, got=" .. tostring(shred and shred.stacks))
+    SpireSkills.clearActiveChannels()
+
+    -- 2) astral_vuln (+20%) 对后续非 R 通用技能生效
+    BuffManager.remove(mob, "astral_beam_shred")
+    st.astralStacks = 0
+    st.cooldowns.q = 0
+    local _, qNoVuln = SpireSkills.cast(hero, "q", { tx = mob.x, ty = mob.y, enemies = { mob } })
+    BuffManager.apply(mob, { key = "astral_vuln", duration = 5.0, data = { vulnPct = 0.20 } })
+    st.astralStacks = 0
+    st.cooldowns.q = 0
+    local _, qWithVuln = SpireSkills.cast(hero, "q", { tx = mob.x, ty = mob.y, enemies = { mob } })
+    assert(qWithVuln.dealt > qNoVuln.dealt, "astral_vuln increases subsequent skill damage")
+    Mode.finishMatch("defeat")
+
+    -- 3) H011 E Lv.5 必爆应吃满 spellCritDmg (+28% -> 1.93x) & H001 Q Lv.5 真伤可暴击
+    local w2 = makeWorld({ 0 })
+    w2.B.Random = { int = function(lo) return lo end }
+    local Mode2 = w2.load("modes.astral_spire")
+    local Skills2 = w2.load("modules.spire_skills")
+    local Attr2 = w2.load("core.attr_manager")
+    local Entity2 = w2.load("core.entity")
+    Mode2.start()
+    Mode2.configureLobby({ pid = 0, heroId = "H011", aiEnabled = false, difficulty = 1 })
+    Mode2.beginClimb()
+    local jinhsi = Entity2.getHero(0)
+    Skills2.syncLevelTo(jinhsi, 14)
+    local jst = Skills2.getState(jinhsi)
+    jst.skills.e = 5
+    jst.incandescence = 40
+    Attr2.setSource(0, "spire_blessings", { spellCritDmg = 28 })
+    Skills2.syncHeroBaseStats(jinhsi)
+    local jx, jy = w2.B.Unit.getXY(jinhsi)
+    local mobJ = w2.B.Unit.create(12, "nska", jx + 150, jy)
+    mobJ.hp, mobJ.maxHp = 500000, 500000
+    local _, eBase = Skills2.cast(jinhsi, "e", { tx = mobJ.x, ty = mobJ.y, enemies = { mobJ } })
+    local expectedNoBonus = math.floor(Skills2.computeSkillDamage(jinhsi, "e", 118, 1.0 + 40 * 0.045) * 1.65)
+    assert(eBase.dealt > expectedNoBonus, "H011 E forced crit scales with spellCritDmg bonus")
+    Mode2.finishMatch("defeat")
+
+    local w3 = makeWorld({ 0 })
+    w3.B.Random = { int = function(lo) return lo end }
+    local Mode3 = w3.load("modes.astral_spire")
+    local Skills3 = w3.load("modules.spire_skills")
+    local Attr3 = w3.load("core.attr_manager")
+    local Entity3 = w3.load("core.entity")
+    Mode3.start()
+    Mode3.configureLobby({ pid = 0, heroId = "H001", aiEnabled = false, difficulty = 1 })
+    Mode3.beginClimb()
+    local warlord = Entity3.getHero(0)
+    Skills3.syncLevelTo(warlord, 13)
+    Skills3.getState(warlord).skills.q = 5
+    Attr3.setSource(0, "spire_blessings", { crit = 50 })
+    Skills3.syncHeroBaseStats(warlord)
+    local wx, wy = w3.B.Unit.getXY(warlord)
+    local mobW = w3.B.Unit.create(12, "nska", wx + 120, wy)
+    mobW.hp, mobW.maxHp = 500000, 500000
+    local _, wRes = Skills3.cast(warlord, "q", { tx = mobW.x, ty = mobW.y, enemies = { mobW } })
+    local rawQ = Skills3.computeSkillDamage(warlord, "q", 92, 1.18 * 1.15)
+    assert(wRes.dealt >= math.floor(rawQ * 1.60), "H001 Q Lv.5 true damage triggers crit multiplier")
+    Mode3.finishMatch("defeat")
+end
+
+print("PASS  astral_spire full gameplay & edge-case spec (15 suites)")
