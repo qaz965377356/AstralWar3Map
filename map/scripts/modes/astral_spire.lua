@@ -64,6 +64,7 @@ local DEFAULT_SYNERGY_BY_HERO = {
     H008 = "thunder",
     H009 = "arcane",
     H010 = "arcane",
+    H011 = "arcane",
 }
 
 local function pickPreferredSynergy(pid)

@@ -710,11 +710,11 @@ local function buildSynergyDock()
     _frames.synergyDock = { box = box, rows = rows, btnToggle = btnToggle, state = state, cfg = sd }
 end
 
----构建塔底大厅面板（带头像图标的 7 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋/档案）
+---构建塔底大厅面板（带头像图标的 8 英雄 + AI 搭档/孤狼 + N1~N4 难度 + 起手流派 + 准备/天赋/档案）
 local function buildLobby()
     local panel = UiKit.CreatePanel({
         name = "spire_lobby",
-        w = 0.63,
+        w = 0.688,
         h = 0.425,
         pos = { anchor = Bridge.UI.Anchor.CENTER, x = 0.40, y = 0.315 },
         title = "碎渊高塔 · 启程整备（1-4人动作肉鸽爬塔）",
@@ -728,7 +728,7 @@ local function buildLobby()
         heroLabels[hid] = hcfg.name
         local btn = UiKit.CreateButton({
             name = "spire_lobby_h_" .. hid, parent = panel.root,
-            w = 0.082, h = 0.040, text = hcfg.name, icon = hcfg.icon, iconSize = 0.018,
+            w = 0.079, h = 0.040, text = hcfg.name, icon = hcfg.icon, iconSize = 0.016,
             style = "slate", active = (hid == Balance.defaultHeroId),
             onClick = function()
                 for id2, b2 in pairs(heroBtns) do
@@ -740,7 +740,7 @@ local function buildLobby()
             end,
         })
         Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, panel.root, Bridge.UI.Anchor.TOP_LEFT,
-            0.014 + (i - 1) * 0.086, -0.060)
+            0.014 + (i - 1) * 0.083, -0.060)
         heroBtns[hid] = btn
     end
 
@@ -752,6 +752,7 @@ local function buildLobby()
         { id = "H008", label = "AI:剑仙",     icon = Balance.heroes.H008.icon, aiEnabled = true },
         { id = "H009", label = "AI:露米娜",   icon = Balance.heroes.H009.icon, aiEnabled = true },
         { id = "H010", label = "AI:大肥鱼",   icon = Balance.heroes.H010.icon, aiEnabled = true },
+        { id = "H011", label = "AI:今汐",     icon = Balance.heroes.H011.icon, aiEnabled = true },
         { id = "SOLO", label = "孤狼(无AI)",  icon = [[common\icons\BTNCommonShadowCloak.blp]], aiEnabled = false },
     }
     local aiBtns, aiLabels = {}, {}
@@ -760,7 +761,7 @@ local function buildLobby()
         aiLabels[c.id] = c.label
         local btn = UiKit.CreateButton({
             name = "spire_lobby_ai_" .. c.id, parent = panel.root,
-            w = 0.072, h = 0.034, text = c.label, icon = c.icon, iconSize = 0.013,
+            w = 0.071, h = 0.034, text = c.label, icon = c.icon, iconSize = 0.012,
             style = "slate", active = (c.id == Balance.defaultAIPartnerId),
             onClick = function()
                 local snap = SpireUI.getSnapshot(localPid())
@@ -776,7 +777,7 @@ local function buildLobby()
             end,
         })
         Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, panel.root, Bridge.UI.Anchor.TOP_LEFT,
-            0.014 + (i - 1) * 0.0755, -0.126)
+            0.014 + (i - 1) * 0.074, -0.126)
         aiBtns[c.id] = btn
     end
 
@@ -805,7 +806,7 @@ local function buildLobby()
             end,
         })
         Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, panel.root, Bridge.UI.Anchor.TOP_LEFT,
-            0.028 + (d - 1) * 0.146, -0.184)
+            0.056 + (d - 1) * 0.146, -0.184)
         diffBtns[d] = btn
     end
 
@@ -830,7 +831,7 @@ local function buildLobby()
             end,
         })
         Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, panel.root, Bridge.UI.Anchor.TOP_LEFT,
-            0.022 + (i - 1) * 0.118, -0.232)
+            0.050 + (i - 1) * 0.118, -0.232)
         starterBtns[sid] = btn
     end
 

@@ -1488,8 +1488,8 @@ do
     local Balance = w.load("config.spire_balance_cfg")
     local Content = w.load("config.spire_content_cfg")
 
-    -- 1) 7 英雄序列与 3 枚 H010 专属觉醒祝福齐全
-    eq(#Balance.heroOrder, 7, "Balance.heroOrder contains all 7 heroes")
+    -- 1) 8 英雄序列与 3 枚 H010 专属觉醒祝福齐全
+    eq(#Balance.heroOrder, 8, "Balance.heroOrder contains all 8 heroes")
     local hasH010 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H010" then hasH010 = true end
@@ -1557,4 +1557,96 @@ do
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  astral_spire full gameplay & edge-case spec (13 suites)")
+-- ============================================================================
+-- 用例 14：H011 岁华令尹·今汐回归（8英雄名单 / 3觉醒祝福 / 队友协同叠韶光 / W浮空 / 一次性E龙息核爆 / R时停）
+-- ============================================================================
+do
+    local w = makeWorld({ 0 })
+    w.load("modules.main").start()
+    local Mode = w.load("modes.astral_spire")
+    local Entity = w.load("core.entity")
+    local EventBus = w.load("core.event_bus")
+    local BuffManager = w.load("core.buff_manager")
+    local SpireSkills = w.load("modules.spire_skills")
+    local Balance = w.load("config.spire_balance_cfg")
+    local Content = w.load("config.spire_content_cfg")
+
+    -- 1) 8 英雄序列含 H011，且有 3 枚专属觉醒祝福
+    eq(#Balance.heroOrder, 8, "Balance.heroOrder contains all 8 heroes")
+    local hasH011 = false
+    for i = 1, #Balance.heroOrder do
+        if Balance.heroOrder[i] == "H011" then hasH011 = true end
+    end
+    assert(hasH011, "H011 is present in Balance.heroOrder")
+    local h11Bless = 0
+    for i = 1, #Content.blessings do
+        if Content.blessings[i].hero == "H011" then h11Bless = h11Bless + 1 end
+    end
+    eq(h11Bless, 3, "H011 has 3 exclusive awakening blessings in Content.blessings")
+
+    -- 2) 选今汐开局（带霍克 AI），升级全技能
+    Mode.configureLobby({ pid = 0, heroId = "H011", aiEnabled = true, aiHeroId = "H004", difficulty = 1 })
+    assert(Mode.beginClimb())
+    local hero = Entity.getHero(0)
+    assert(hero ~= nil and hero.id == "H011", "beginClimb spawns H011 Jinhsi hero")
+    SpireSkills.syncLevelTo(hero, 10)
+    SpireSkills.grantSkillPoints(hero, 15)
+    SpireSkills.upgradeSkill(hero, "q")
+    SpireSkills.upgradeSkill(hero, "w")
+    SpireSkills.upgradeSkill(hero, "e")
+    SpireSkills.upgradeSkill(hero, "r")
+
+    local st = SpireSkills.getState(hero)
+    local hx, hy = hero.x, hero.y
+    local mob1 = w.B.Unit.create(12, "m1", hx + 320, hy)
+    local mob2 = w.B.Unit.create(12, "m2", hx + 560, hy + 20)
+    local mobOut = w.B.Unit.create(12, "m3", hx - 900, hy)
+    mob1.hp, mob1.maxHp = 50000, 50000
+    mob2.hp, mob2.maxHp = 50000, 50000
+    mobOut.hp, mobOut.maxHp = 50000, 50000
+    local pool = { mob1, mob2, mobOut }
+
+    -- 3) 队友/AI 施法联动叠「韶光」
+    local ally = w.B.Unit.create(1, "H004", hx - 120, hy)
+    EventBus.emit("ON_SPELL_CAST", { unit = ally, heroId = "H004", slot = "q" })
+    eq(st.incandescence, 4, "ally cast adds 4 Incandescence to H011")
+    SpireSkills.setFlag(hero, "jinhsi_co_incandescence")
+    EventBus.emit("ON_SPELL_CAST", { unit = ally, heroId = "H004", slot = "w" })
+    eq(st.incandescence, 10, "awakened co-incandescence adds 6 Incandescence")
+
+    -- 4) Q 流光剑舞命中前方并叠韶光
+    local okQ, resQ = SpireSkills.cast(hero, "q", { tx = mob1.x, ty = mob1.y, enemies = pool })
+    assert(okQ and resQ.targetsHit >= 1 and mob1.hp < 50000 and mobOut.hp == 50000, "H011 Q hits forward enemies")
+    assert(st.incandescence >= 20, "H011 Q accumulates Incandescence")
+
+    -- 5) W 岁华凌空：进入浮空态 + tick(dt) 稳步回复韶光并自动安全落地
+    local okW = SpireSkills.cast(hero, "w", { tx = hx, ty = hy, enemies = pool })
+    assert(okW and (st.incarnationRemain or 0) > 5.0, "H011 W enters Incarnation floating state")
+    local incBeforeTick = st.incandescence
+    SpireSkills.tick(1.0)
+    assert(st.incandescence >= incBeforeTick + 3, "H011 W tick grants +3 Incandescence/sec")
+    SpireSkills.tick(5.0)
+    eq(st.incarnationRemain, 0, "H011 W Incarnation ends cleanly after duration")
+
+    -- 6) 一次性 E 惊龙破空：消耗全部韶光打出大幅放大伤害
+    st.incandescence = 40
+    local hpBeforeE = mob1.hp
+    local okE, resE = SpireSkills.cast(hero, "e", { tx = mob2.x, ty = mob2.y, enemies = pool })
+    assert(okE and resE.targetsHit >= 2 and mob1.hp < hpBeforeE and mob2.hp < 50000, "H011 E hits corridor + endpoint targets")
+    eq(st.incandescence, 0, "H011 E consumes all Incandescence stacks for one-shot burst")
+
+    -- 7) R 移岁诛邪·岁主降临：回 50% 韶光 + 时停凝滞 + clearActiveChannels 零泄漏
+    local activeBefore = w.B.Effect._active
+    local okR, resR = SpireSkills.cast(hero, "r", { tx = mob1.x, ty = mob1.y, enemies = pool })
+    assert(okR and resR.dealt > 0, "H011 R deals multi-wave damage")
+    assert(st.incandescence >= 30, "H011 R restores 50% max Incandescence (30/60 awakened)")
+    assert(BuffManager.get(mob1, "jinhsi_time_stasis") ~= nil, "H011 R applies time stasis debuff")
+    SpireSkills.clearActiveChannels()
+    assert(not SpireSkills.isBeaming(hero) and w.B.Effect._active == activeBefore, "clearActiveChannels cleans H011 ult cleanly")
+
+    Mode.finishMatch("defeat")
+    eq(w.B.Effect._created, w.B.Effect._destroyed, "zero effect leaks across H011 suite")
+    eq(#w.errors, 0, w.errors[1])
+end
+
+print("PASS  astral_spire full gameplay & edge-case spec (14 suites)")

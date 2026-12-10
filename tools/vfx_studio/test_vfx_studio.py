@@ -1,6 +1,7 @@
 """Automated unit & integration test suite for tools/vfx_studio/."""
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 import struct
@@ -114,15 +115,21 @@ class TestDx9BlendingAndAudit(unittest.TestCase):
             self.assertEqual(rep["errors"], 0, rel)
             self.assertEqual(rep["warnings"], 0, f"Unexpected warnings in {rel}: {rep['issues']}")
 
-        # Legacy FM3 asset triggers warning by default and error under --strict-vfx
+        # Upgraded legacy assets must pass strict VFX audit with 0 errors and 0 warnings
         dk_parsed = parse_mdx_file(RESOURCE_DIR / "dragonknight/models/DragonBreathCone.mdx", RESOURCE_DIR)
-        rep_norm = audit_parsed_model(dk_parsed, cache, strict_vfx=False, resource_root=RESOURCE_DIR)
+        rep_clean = audit_parsed_model(dk_parsed, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        self.assertEqual(rep_clean["errors"], 0, rep_clean["issues"])
+        self.assertEqual(rep_clean["warnings"], 0, rep_clean["issues"])
+
+        # Synthetic FM3 negative sample must trigger warning by default and error under --strict-vfx
+        dk_fm3 = copy.deepcopy(dk_parsed)
+        dk_fm3["materials"][1]["layers"][0]["filterMode"] = 3
+        rep_norm = audit_parsed_model(dk_fm3, cache, strict_vfx=False, resource_root=RESOURCE_DIR)
         codes = {i["code"] for i in rep_norm["issues"]}
         self.assertIn("MTLS_ADDITIVE_DARKENING", codes)
-        self.assertIn("TXAN_U_SEAM_GAP", codes)
         self.assertEqual(rep_norm["errors"], 0)
 
-        rep_strict = audit_parsed_model(dk_parsed, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        rep_strict = audit_parsed_model(dk_fm3, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
         self.assertGreater(rep_strict["errors"], 0)
 
         # Synthetic hero missing CLID & portrait missing CAMS must fail with error
@@ -138,9 +145,10 @@ class TestDx9BlendingAndAudit(unittest.TestCase):
         self.assertIn("PORTRAIT_MISSING_CAMS", {i["code"] for i in rep_p["issues"]})
         self.assertGreater(rep_p["errors"], 0)
 
-        # Full directory audit completes cleanly with 0 blocking errors
+        # Full directory audit completes cleanly with 0 blocking errors and 0 legacy FM3 models
         summary = audit_directory(RESOURCE_DIR, strict_vfx=False)
         self.assertEqual(summary["totalErrors"], 0)
+        self.assertEqual(summary["additiveDarkeningCount"], 0)
         self.assertGreaterEqual(summary["totalModels"], 78)
 
 
@@ -153,7 +161,7 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
                 ("astral/models/AstralBeamRay.mdx", False),
                 ("astral/models/AstralMaiden.mdx", False),
                 ("astral/models/AstralMaiden_Portrait.mdx", False),
-                ("loot/models/LootBeamR5.mdx", True),
+                ("loot/models/LootBeamR5.mdx", False),
             ):
                 img, rep = render_asset_sheet(RESOURCE_DIR / rel, RESOURCE_DIR, cache, ab_addalpha=ab, cell=128)
                 self.assertEqual(rep["errors"], 0)
@@ -165,15 +173,37 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
                 img.save(out_p)
                 self.assertTrue(out_p.is_file() and out_p.stat().st_size > 2000)
 
-                if ab:
-                    # On LootBeamR5 (3 FM3 layers), real DX9 FM3 row and simulated AddAlpha row must differ measurably
-                    cell_h = 128
-                    top_row = arr[52 : 52 + cell_h, :, :]
-                    bot_row = arr[52 + cell_h + 30 : 52 + cell_h * 2 + 30, :, :]
-                    diff = float(np.abs(top_row - bot_row).mean())
-                    max_diff = float(np.abs(top_row - bot_row).max())
-                    self.assertGreater(diff, 0.05, f"FM3 vs AddAlpha A/B rows look identical (diff={diff})")
-                    self.assertGreater(max_diff, 15.0, f"FM3 vs AddAlpha peak pixel delta too small ({max_diff})")
+            # Build a temporary FM3 copy of LootBeamR5 in td to verify DX9 FM3 vs AddAlpha A/B pixel delta
+            fm3_bytes = bytearray((RESOURCE_DIR / "loot/models/LootBeamR5.mdx").read_bytes())
+            mtls_off = bytes(fm3_bytes).find(b"MTLS")
+            self.assertGreater(mtls_off, 0)
+            mtls_sz = struct.unpack_from("<I", fm3_bytes, mtls_off + 4)[0]
+            mpos = mtls_off + 8
+            mend_chunk = mpos + mtls_sz
+            while mpos < mend_chunk:
+                msz = struct.unpack_from("<I", fm3_bytes, mpos)[0]
+                lays = bytes(fm3_bytes).find(b"LAYS", mpos + 4, mpos + msz)
+                lcnt = struct.unpack_from("<I", fm3_bytes, lays + 4)[0]
+                lpos = lays + 8
+                for _ in range(lcnt):
+                    lsz = struct.unpack_from("<I", fm3_bytes, lpos)[0]
+                    if struct.unpack_from("<I", fm3_bytes, lpos + 4)[0] == 4:
+                        struct.pack_into("<I", fm3_bytes, lpos + 4, 3)
+                    lpos += lsz
+                mpos += msz
+            fm3_tmp = out_dir / "LootBeamR5_FM3_tmp.mdx"
+            fm3_tmp.write_bytes(bytes(fm3_bytes))
+
+            img_ab, rep_ab = render_asset_sheet(fm3_tmp, RESOURCE_DIR, cache, ab_addalpha=True, cell=128)
+            self.assertEqual(rep_ab["errors"], 0)
+            arr_ab = np.asarray(img_ab, dtype=np.float32)
+            cell_h = 128
+            top_row = arr_ab[52 : 52 + cell_h, :, :]
+            bot_row = arr_ab[52 + cell_h + 30 : 52 + cell_h * 2 + 30, :, :]
+            diff = float(np.abs(top_row - bot_row).mean())
+            max_diff = float(np.abs(top_row - bot_row).max())
+            self.assertGreater(diff, 0.05, f"FM3 vs AddAlpha A/B rows look identical (diff={diff})")
+            self.assertGreater(max_diff, 15.0, f"FM3 vs AddAlpha peak pixel delta too small ({max_diff})")
 
     def test_http_server_endpoints_and_security(self) -> None:
         httpd, _backend = create_server("127.0.0.1", 0, RESOURCE_DIR)
@@ -215,7 +245,7 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
             with urlopen(base + "/api/replay/skills") as r:
                 sk = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(sk["ok"])
-                self.assertGreaterEqual(len(sk["heroes"]), 7)
+                self.assertGreaterEqual(len(sk["heroes"]), 8)
 
             with urlopen(base + "/api/replay/run?hero=H009&slot=r&tx=480&ty=220&terrain=slope&dummy=single") as r:
                 rep = json.loads(r.read().decode("utf-8"))
@@ -246,13 +276,17 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 self.assertGreaterEqual(bm["samples"], 50, terrain)
                 self.assertLess(bm["maxTipErr"], 25.0, f"Beam drift on {terrain}: {bm}")
 
-            # H008:q/r and H010:q/w/r must execute cleanly with 0 leaks & 0 Lua errors
-            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r")):
+            # H008:q/r, H010:q/w/r, and H011:q/w/e/r must execute cleanly with 0 leaks & 0 Lua errors
+            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r"), ("H011", "q"), ("H011", "w"), ("H011", "e"), ("H011", "r")):
                 rec = client.record_skill(hero, slot, target_x=480, target_y=220, terrain_mode="slope", dummy_mode="single")
                 self.assertTrue(rec["castOk"], f"{hero}:{slot}")
                 self.assertEqual(rec["errors"], [], f"{hero}:{slot}")
                 self.assertEqual(rec["audit"]["errors"], 0, f"{hero}:{slot}: {rec['audit']['issues']}")
                 self.assertEqual(rec["telemetry"]["leakedEffects"], [], f"{hero}:{slot}")
+                if hero == "H011" and slot == "e":
+                    bm_jh = rec["audit"]["beamMetrics"]
+                    self.assertGreaterEqual(bm_jh["samples"], 10)
+                    self.assertLess(bm_jh["maxTipErr"], 25.0, f"H011:e beam drift: {bm_jh}")
 
             # Verify 5-frame 3D storyboard renders cleanly for H009:r
             rec_sb = client.record_skill("H009", "r", target_x=480, target_y=220, terrain_mode="slope", dummy_mode="pack")

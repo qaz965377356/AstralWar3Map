@@ -331,7 +331,7 @@ function AIPartner.step(dt, opts)
 
     local tx, ty = Bridge.Unit.getXY(target)
     local distToTarget = dist(px, py, tx, ty)
-    local isRanged = (_partner.heroId == "H007" or _partner.heroId == "H008" or _partner.heroId == "H009" or _partner.heroId == "H010")
+    local isRanged = (_partner.heroId == "H007" or _partner.heroId == "H008" or _partner.heroId == "H009" or _partner.heroId == "H010" or _partner.heroId == "H011")
     local castRange = isRanged and 650 or 380
 
     -- 若首选目标暂时超出射程，但 AI 自身射程内已有贴身敌人，则直接对最近贴身敌施法不发呆

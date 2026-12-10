@@ -18,6 +18,7 @@ local HERO_MODEL_BY_ID = {
     H008 = "swordimmortal/models/SwordImmortal.mdx",
     H009 = "astral/models/AstralMaiden.mdx",
     H010 = "dafeiyu/models/DeepSeekWhale.mdx",
+    H011 = "jinhsi/models/Jinhsi.mdx",
 }
 
 local DEFAULT_SLOT_DURATION = {
@@ -96,6 +97,9 @@ local function listSkills()
                         element = sc.element or "",
                         defaultDuration = (hid == "H009" and sl == "r") and 5.6
                             or ((hid == "H010" and sl == "r") and 4.2)
+                            or ((hid == "H011" and sl == "w") and 6.2)
+                            or ((hid == "H011" and sl == "e") and 2.8)
+                            or ((hid == "H011" and sl == "r") and 3.8)
                             or DEFAULT_SLOT_DURATION[sl] or 3.0,
                     }
                 end
@@ -123,6 +127,9 @@ local function recordSkill(req)
     if dt < 0.02 then dt = 0.02 end
     local defaultDur = (heroId == "H009" and slot == "r") and 5.6
         or ((heroId == "H010" and slot == "r") and 4.2)
+        or ((heroId == "H011" and slot == "w") and 6.2)
+        or ((heroId == "H011" and slot == "e") and 2.8)
+        or ((heroId == "H011" and slot == "r") and 3.8)
         or DEFAULT_SLOT_DURATION[slot] or 3.0
     local duration = tonumber(req.duration) or defaultDur
     if duration < 0.5 then duration = 0.5 end
@@ -695,6 +702,8 @@ local function recordSkill(req)
             actualReach = evt.actualReach,
             actualHalfW = evt.actualHalfW,
             castYaw = evt.castYaw,
+            jinhsiBeam = evt.jinhsiBeam,
+            jinhsiIncarnation = evt.jinhsiIncarnation,
         })
     end, 20)
 
