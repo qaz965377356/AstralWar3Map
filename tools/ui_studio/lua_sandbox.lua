@@ -1,6 +1,6 @@
 --- War3 1.27a / KKWE Live-Lua UI Studio Sandbox
 --- Executes real Astral Spire Lua UI modules inside an isolated Bridge.UI / japi mock,
---- resolves 0.80x0.60 War3 frame geometry, drives 12 scene presets, dispatches real
+--- resolves 0.80x0.60 War3 frame geometry, drives 13 scene presets, dispatches real
 --- CLICK/ENTER/LEAVE events, and serves JSON-line RPC over stdin/stdout.
 ---
 --- CLI quick usage:
@@ -59,6 +59,7 @@ local SCENE_LIST = {
     { id = "lobby",        label = "塔底大厅",        desc = "6 英雄选择 / AI 伙伴 / N1~N4 难度 / 起手流派" },
     { id = "combat",       label = "单人战斗 HUD",    desc = "1F 常规战斗 + 底部英雄状态栏 + 活跃 Buff + 右上战报" },
     { id = "combat_coop4", label = "4 人联机战报",    desc = "4 名玩家实时 DPS / 1 名倒地进度 / 精英悬赏 / 8 Buff 换行" },
+    { id = "unit_target",  label = "选中普通单位",    desc = "点击敌方小怪展示攻击/护甲/血量/魔法/攻间/移速" },
     { id = "draft",        label = "三选一构筑",      desc = "PanelDraft 三选一卡牌 + 重随按钮" },
     { id = "portals",      label = "路线选门",        desc = "3 扇下层能量门卡片抉择" },
     { id = "equip",        label = "2×2 装备面板",    desc = "武器/护甲/饰品/机动 4 槽不同阶位装备" },
@@ -1097,6 +1098,7 @@ local function createWorld(opts)
             end,
             getMoveSpeed = function(u) return u and u.spd or 300 end,
             setMoveSpeed = function(u, s) if u then u.spd = s or 300 end end,
+            getLevel = function(u) return u and (u.level or 1) or 1 end,
             addAbility = function(u, a) if u then u.abilities[a] = true end end,
             removeAbility = function(u, a) if u then u.abilities[a] = nil end end,
             resetAbilityCooldown = noop,
@@ -1550,29 +1552,24 @@ end
 
 local function seedSampleEquip(w, pid)
     local SpireEquip = w.load("modules.spire_equip")
-    local plan = {
-        { slot = "weapon",  tier = 5, attr = "agi" },
-        { slot = "armor",   tier = 4, attr = "str" },
-        { slot = "trinket", tier = 3, attr = "int" },
-        { slot = "boots",   tier = 2, attr = "agi" },
-    }
-    for i = 1, #plan do
-        local item = SpireEquip.generateItem(plan[i].slot, plan[i].tier, plan[i].attr)
-        SpireEquip.equip(pid, item)
-    end
+    SpireEquip.setLevel(pid, "weapon", 5)
+    SpireEquip.setLevel(pid, "aspd_glove", 3)
+    SpireEquip.setLevel(pid, "armor", 4)
+    SpireEquip.setLevel(pid, "vamp_mask", 2)
+    SpireEquip.setLevel(pid, "arcane_staff", 10)
+    -- boots 保留 Lv.0（演示未购买态，且可供测试点击购买）
 end
 
-local function seedSampleRelics(w, pid, relicIds)
-    local SpireSynergy = w.load("modules.spire_synergy")
-    local Entity = w.load("core.entity")
-    local SpireSkills = w.load("modules.spire_skills")
-    for i = 1, #(relicIds or {}) do
-        pcall(SpireSynergy.grantRelic, pid, relicIds[i])
-    end
-    local hero = Entity.getHero(pid)
-    if hero then
-        pcall(SpireSkills.syncHeroBaseStats, hero)
-    end
+local function seedSamplePassives(w, pid, mode)
+    local st = mode.getState()
+    local Balance = w.load("config.spire_balance_cfg")
+    st.evoStage[pid] = 2
+    st.evoKills[pid] = 85
+    st.nextEvoKills[pid] = Balance.getNextEvolutionKills(2)
+    st.inheritedPassives[pid] = {
+        { id = "evo_h008", heroId = "H008", name = Balance.heroes.H008.evoPassive.name, shortName = Balance.heroes.H008.evoPassive.shortName, icon = Balance.heroes.H008.icon, desc = Balance.heroes.H008.evoPassive.desc },
+        { id = "evo_h007", heroId = "H007", name = Balance.heroes.H007.evoPassive.name, shortName = Balance.heroes.H007.evoPassive.shortName, icon = Balance.heroes.H007.icon, desc = Balance.heroes.H007.evoPassive.desc },
+    }
 end
 
 local function startCombatBase(w, opts)
@@ -1592,9 +1589,10 @@ local function startCombatBase(w, opts)
     local st = Mode.getState()
     st.stardust[0] = opts.stardust or 460
     st.reviveTokens[0] = opts.reviveTokens or 2
+    st.elapsedSec = opts.elapsedSec or 145
 
-    if opts.relics then
-        seedSampleRelics(w, 0, opts.relics)
+    if opts.seedPassives ~= false then
+        seedSamplePassives(w, 0, Mode)
     end
 
     local hero = Entity.getHero(0)
@@ -1663,8 +1661,8 @@ local function buildScene(sceneId, opts)
             level = 8,
             skillPoints = 2,
             buffCount = 4,
-            stardust = 480,
-            relics = { "r_flame_5", "r_flame_6", "r_frost_3", "r_frost_6" },
+            stardust = 680,
+            elapsedSec = 215,
         })
 
     elseif sceneId == "combat_coop4" then
@@ -1674,9 +1672,7 @@ local function buildScene(sceneId, opts)
             skillPoints = 1,
             buffCount = 11,
             stardust = 1240,
-            floor = 7,
-            roomKind = "elite",
-            relics = { "r_flame_5", "r_flame_6", "r_frost_3", "r_frost_6", "r_blood_4", "r_blood_6", "r_thunder_5" },
+            elapsedSec = 612,
         })
         local Coop = w.load("modules.spire_coop")
         local Entity = w.load("core.entity")
@@ -1708,25 +1704,37 @@ local function buildScene(sceneId, opts)
         SpireUI.refresh()
         PanelHeroStatus.refreshNow()
 
+    elseif sceneId == "unit_target" then
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 8, buffCount = 2, elapsedSec = 240 })
+        local u = w.Bridge.Unit.create(10, "ugho", 1200, 400)
+        u.name = "骷髅战士"
+        u.level = 10
+        u.hp = 620
+        u.maxHp = 800
+        u.mp = 0
+        u.maxMp = 0
+        u.dmg = 48
+        u.armor = 6
+        u.spd = 270
+        u.atkInterval = 1.25
+        w.Bridge.Player.selectUnit(0, u)
+        SpireUI.refresh()
+        PanelHeroStatus.refreshNow()
+
     elseif sceneId == "draft" then
         local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 6, buffCount = 2 })
-        local Draft = w.load("systems.draft_system")
-        local choices = Draft.roll(0, { poolId = "spire_relics", count = 3 })
-        if choices and #choices > 0 then
-            SpireUI.showDraft(0, "碎渊高塔 · 流派遗物三选一", choices, true)
-        end
+        local st = Mode.getState()
+        st.evoStage[0] = 1
+        Mode.triggerEvolutionDraft(0, true)
         SpireUI.refresh()
 
     elseif sceneId == "portals" then
-        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 5, buffCount = 2 })
-        local st = Mode.getState()
-        st.nextPortals = Mode.generatePortalsForNextFloor((st.floor or 1) + 1)
-        Mode.procedure:transition("room_reward")
-        UiPool.open("spire_portals")
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 5, buffCount = 2 })
+        UiPool.open("spire_equip")
         SpireUI.refresh()
 
     elseif sceneId == "equip" then
-        startCombatBase(w, { heroId = opts.heroId or "H001", level = 9, seedEquip = true })
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 9, stardust = 820, seedEquip = true })
         UiPool.open("spire_equip")
         SpireUI.refresh()
 
@@ -1736,15 +1744,15 @@ local function buildScene(sceneId, opts)
         SpireUI.refresh()
 
     elseif sceneId == "shop" then
-        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 7, stardust = 820 })
-        Mode.enterFloor(3, { kind = "shop", label = "黑市营地" })
-        UiPool.open("spire_shop")
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 7, stardust = 820 })
+        UiPool.open("spire_equip")
         SpireUI.refresh()
 
     elseif sceneId == "event" then
         local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 7, stardust = 650 })
-        Mode.enterFloor(4, { kind = "event", label = "虚空秘室" })
-        UiPool.open("spire_event")
+        local st = Mode.getState()
+        st.evoStage[0] = 1
+        Mode.triggerEvolutionDraft(0, true)
         SpireUI.refresh()
 
     elseif sceneId == "talents" then
@@ -1760,17 +1768,16 @@ local function buildScene(sceneId, opts)
         local Archive = w.load("core.archive")
         local PanelMeta = w.load("ui_core.panel_meta")
         pcall(Archive.set, 0, "clears", 12)
-        pcall(Archive.set, 0, "maxFloor", 24)
+        pcall(Archive.set, 0, "maxFloor", 20)
         pcall(Archive.set, 0, "soulShards", 150)
         PanelMeta.open()
         SpireUI.refresh()
 
     elseif sceneId == "victory" then
-        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 15, floor = 15 })
+        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 15, elapsedSec = 1200 })
         local st = Mode.getState()
-        st.victoryCleared = true
-        Mode.procedure:transition("post_victory")
-        UiPool.open("spire_victory")
+        st.bossesKilled = 4
+        Mode.finishMatch("victory")
         SpireUI.refresh()
 
     else

@@ -187,7 +187,7 @@ def main():
         print(f"[RUN] {path.name}")
         subprocess.run([lua, str(path)], cwd=ROOT, check=True)
 
-    # 伪实机 UI Studio 自动化体检（需 Pillow；覆盖 12 场景 Lua 零报错 + 0 布局越界/遮挡/溢出 + 交互与写回）
+    # 伪实机 UI Studio 自动化体检（需 Pillow；覆盖 13 场景 Lua 零报错 + 0 布局越界/遮挡/溢出 + 交互与写回）
     ui_studio_test = ROOT / 'tools' / 'ui_studio' / 'test_ui_studio.py'
     if ui_studio_test.is_file():
         try:

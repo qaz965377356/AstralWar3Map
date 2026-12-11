@@ -307,6 +307,7 @@ do
 
     -- 主角掉血至 40%，AI 霍克自动施放 R 或 W 保护主角
     hero.hp = math.floor(hero.maxHp * 0.40)
+    SpireSkills.getState(ai).mana = 300
     local step1 = AIPartner.step(0.5, { leader = hero, enemies = Mode.getState().roomEnemies })
     assert(step1.action == "cast_r_support" or step1.action == "cast_w_support", "Hawke AI heals/shields low-HP leader")
     assert(hero.hp > math.floor(hero.maxHp * 0.40), "leader healed by Hawke AI")
@@ -332,98 +333,137 @@ do
 end
 
 -- ============================================================================
--- 用例 3：轻量 4 格装备智能替换/熔炼、5 大羁绊 2/4/6 激活、黑市与奇遇（AS5/AS6）
+-- 用例 3：极简 6 格装备购买与点击金币升级至 Lv.10 MAX + 反例拦截
 -- ============================================================================
 do
     local w = makeWorld({ 0 })
     w.load("modules.main").start()
     local Mode = w.load("modes.astral_spire")
+    local Entity = w.load("core.entity")
     local SpireEquip = w.load("modules.spire_equip")
-    local SpireSynergy = w.load("modules.spire_synergy")
+    local AttrManager = w.load("core.attr_manager")
 
+    Mode.configureLobby({ heroId = "H008", aiEnabled = false })
     Mode.beginClimb()
-    local sword1 = SpireEquip.generateItem("weapon", 1, "agi")
-    local sword3 = SpireEquip.generateItem("weapon", 3, "agi")
-    local sword2 = SpireEquip.generateItem("weapon", 2, "agi")
+    local hero = Entity.getHero(0)
+    local st = Mode.getState()
 
-    eq(SpireEquip.smartAcquire(0, sword1).action, "equipped", "empty slot equips T1")
-    local upg = SpireEquip.smartAcquire(0, sword3)
-    eq(upg.action, "upgraded", "higher tier replaces and salvages old")
-    eq(upg.salvagedGold, 40, "T1 salvage returns 40 stardust")
-    local sal = SpireEquip.smartAcquire(0, sword2)
-    eq(sal.action, "salvaged", "lower tier auto-salvaged")
-    eq(sal.salvagedGold, 80, "T2 salvage returns 80 stardust")
+    -- 反例：金币不足拦截且不升阶不扣钱
+    st.stardust[0] = 20
+    local okLow, errLow, needLow = Mode.buyOrUpgradeEquip(0, "weapon")
+    assert(not okLow and errLow == "insufficient_gold" and needLow == 80, "insufficient gold rejected")
+    eq(st.stardust[0], 20, "gold untouched on failed buy")
+    eq(SpireEquip.getLevel(0, "weapon"), 0, "weapon stays Lv.0")
 
-    -- 授予 6 件炽焰遗物，验证 2->4->6 级羁绊激活
-    SpireSynergy.grantRelic(0, "r_flame_1")
-    SpireSynergy.grantRelic(0, "r_flame_2")
-    eq(SpireSynergy.getActiveTiers(0).flame, 2, "2 flame relics activate tier 2")
-    SpireSynergy.grantRelic(0, "r_flame_3")
-    SpireSynergy.grantRelic(0, "r_flame_4")
-    eq(SpireSynergy.getActiveTiers(0).flame, 4, "4 flame relics activate tier 4")
-    SpireSynergy.grantRelic(0, "r_flame_5")
-    SpireSynergy.grantRelic(0, "r_flame_6")
-    eq(SpireSynergy.getActiveTiers(0).flame, 6, "6 flame relics activate tier 6")
+    -- 正例：购买 Lv.1 并连升至 Lv.10 MAX，验证属性写入与 MAX 突破
+    st.stardust[0] = 50000
+    local dmgBefore = hero.dmg
+    local okBuy, resBuy = Mode.buyOrUpgradeEquip(0, "weapon")
+    assert(okBuy and resBuy.action == "bought" and resBuy.level == 1, "buy weapon Lv.1")
+    assert(hero.dmg > dmgBefore, "weapon Lv.1 boosts hero attack")
 
-    -- 黑市商店购买与虚空奇遇验证
-    Mode.enterFloor(4, { kind = "shop", roomId = "shop_camp" })
-    Mode.getState().stardust[0] = 999
-    local shopOk = Mode.shopPurchase(0, "skill_point")
-    assert(shopOk, "shop skill point tome purchase works")
-    Mode.enterFloor(3, { kind = "event", roomId = "event_sanctum" })
-    local evOk = Mode.resolveEvent(0, 1)
-    assert(evOk, "void sanctum event choice works")
+    for lv = 2, 10 do
+        local okU, resU = Mode.buyOrUpgradeEquip(0, "weapon")
+        assert(okU and resU.action == "upgraded" and resU.level == lv, "upgrade weapon to Lv." .. lv)
+    end
+    assert((AttrManager.getTotal(0).dmgPct or 0) >= 18, "Lv.10 MAX weapon unlocks +18% dmgPct")
+
+    -- 反例：满级后再次点击返回 max_level
+    local goldAfterMax = st.stardust[0]
+    local okMax, errMax = Mode.buyOrUpgradeEquip(0, "weapon")
+    assert(not okMax and errMax == "max_level", "Lv.10 MAX equip rejects further upgrade")
+    eq(st.stardust[0], goldAfterMax, "gold untouched at max level")
+    eq(#w.errors, 0, w.errors[1])
 end
 
 -- ============================================================================
--- 用例 4：15F 深渊魔王 50% 锁血护盾防秒杀、凯旋结算/无尽 16F+ 与全队团灭判负（AS7）
+-- 用例 4：杀敌 3 选 1 进化转职（含近战/远程保底 + 原被动继承 + 保留形态跳过）与 20m 终焉魔王决胜
 -- ============================================================================
 do
     local w = makeWorld({ 0 })
     w.load("modules.main").start()
     local Mode = w.load("modes.astral_spire")
+    local Entity = w.load("core.entity")
+    local Draft = w.load("systems.draft_system")
+    local SpireEquip = w.load("modules.spire_equip")
+    local SpireSkills = w.load("modules.spire_skills")
+    local AttrManager = w.load("core.attr_manager")
     local Match = w.load("core.match_state")
     local Archive = w.load("core.archive")
 
+    Mode.configureLobby({ heroId = "H008", aiEnabled = false })
     Mode.beginClimb()
-    Mode.enterFloor(15, { kind = "boss", roomId = "boss_act3" })
-    local enemies = Mode.getState().roomEnemies
-    local boss = enemies[1]
-    local halfHp = math.floor(boss.maxHp * 0.50)
+    local st = Mode.getState()
+    st.stardust[0] = 2000
+    assert(Mode.buyOrUpgradeEquip(0, "armor")) -- 购入泰坦重甲 Lv.1，验证进化换英雄不丢装备！
+    local eqHpBonus = (AttrManager.getSource(0, "spire_equip") or {}).hp or 0
+    assert(eqHpBonus >= 160, "armor Lv.1 equip bonus active before evolution")
 
-    -- 反例：超额 999999 秒杀伤害必须被锁血拦截在 50% 并开启护盾
-    local guarded = Mode.applyBossDamageGuard(boss, 999999)
-    boss.hp = boss.hp - guarded
-    eq(boss.hp, halfHp, "15F boss locks HP at 50% on lethal burst")
-    assert(Mode.getState().bossPhaseTriggered and Mode.getState().bossShieldRemain > 0, "boss phase shield active")
+    local hero0 = Entity.getHero(0)
+    SpireSkills.syncLevelTo(hero0, 6)
 
-    -- 击破护盾并清空 15F -> 进入 post_victory 双分支
-    local sh = Mode.getState().bossShieldRemain
-    Mode.applyBossDamageGuard(boss, sh)
-    eq(Mode.getState().bossShieldRemain, 0, "boss shield broken")
-    for i = 1, #enemies do
-        w.killUnit(enemies[i], nil)
+    -- 击杀 30 只怪自动触发 1 阶进化 3 选 1（候选必排除当前 H008 且至少 1 近战 + 1 远程）
+    st.evoKills[0] = 30
+    Mode.stepSimulation(0.5)
+    local choices = Draft.getPending(0)
+    assert(choices ~= nil and #choices == 3, "30 kills triggers 3-choice evolution draft")
+    local hasMelee, hasRanged = false, false
+    for i = 1, #choices do
+        assert(choices[i].heroId ~= "H008", "evolution choices exclude current hero")
+        if choices[i].combatStyle == "melee" then hasMelee = true end
+        if choices[i].combatStyle == "ranged" then hasRanged = true end
     end
-    eq(Mode.procedure:current(), "post_victory", "15F clear enters post_victory branch")
+    assert(hasMelee and hasRanged, "evolution 3-choice guarantees at least 1 melee and 1 ranged option")
 
-    local Draft = w.load("systems.draft_system")
-    -- 反例：尚未选完 15F 三选一时，不可强行跳入无尽 16F
-    local blockOk, blockErr = Mode.resolvePostVictory("endless")
-    assert(not blockOk and blockErr == "draft_pending", "endless portal waits until 15F draft picked")
-    assert(Draft.pick(0, 1), "pick 15F draft")
+    -- 选择第 1 张进化英雄：验证原地无缝换人、继承原被动、保留等级与装备属性
+    local pickedHeroId = choices[1].heroId
+    assert(Draft.pick(0, 1), "pick 1st evolution card")
+    local hero1 = Entity.getHero(0)
+    assert(hero1 ~= nil and hero1 ~= hero0 and hero1.id == pickedHeroId, "hero seamlessly replaced by evolved hero")
+    eq(SpireSkills.getState(hero1).level, 6, "evolved hero preserves level 6")
+    eq((AttrManager.getSource(0, "spire_equip") or {}).hp, eqHpBonus, "evolved hero keeps spire_equip attributes")
+    assert(#(st.inheritedPassives[0] or {}) >= 2, "evolved hero inherits previous passive + activates new passive")
 
-    -- 选择踏入无尽 16F，然后再结算胜利验证存档写入
-    local endlessOk = Mode.resolvePostVictory("endless")
-    assert(endlessOk and Mode.getState().floor == 16, "can enter 16F endless")
-    Mode.finishMatch("victory")
-    assert(Match.isOver() and Match.getResult() == "victory", "match finished with victory")
-    eq(Archive.get(0, "maxFloor"), 16, "archive recorded endless maxFloor 16")
-    eq(Archive.get(0, "clears"), 1, "archive must grant exactly 1 clear on victory (no double grant)")
-    assert((Archive.get(0, "soulShards") or 0) > 0, "archive granted soulShards")
+    -- 到达第 2 阶进化（120 杀）：验证可以点击 Draft.skip 保留当前形态换取全属性+28/攻+22%/血+18%
+    st.evoKills[0] = 120
+    Mode.stepSimulation(0.5)
+    assert(Draft.getPending(0) ~= nil, "120 kills triggers 2nd evolution draft")
+    assert(Draft.skip(0), "skip 2nd evolution preserves current form")
+    eq(Entity.getHero(0).id, pickedHeroId, "skip keeps current hero morphology")
+    assert((AttrManager.getSource(0, "evo_skip_bonus") or {}).str >= 28, "skip grants +28 all stats")
+
+    -- 推进并生成第 4 位最终首领（20m 终焉魔王）：验证 50% 锁血护盾防秒杀 -> 60% 双核心 -> 击杀即胜
+    st.elapsedSec = 1199.6
+    st.bossesSpawned = 3
+    Mode.stepSimulation(0.5)
+    local boss = st.activeBoss
+    assert(boss ~= nil and st.activeBossCfg and st.activeBossCfg.isFinal, "20m final boss spawns on schedule")
+    local halfHp = math.floor(boss.maxHp * 0.50)
+    local guarded = Mode.applyBossDamageGuard(boss, 9999999)
+    boss.hp = boss.hp - guarded
+    eq(boss.hp, halfHp, "20m final boss locks HP at 50% on lethal burst")
+    assert(st.bossPhaseTriggered and st.bossShieldRemain > 0, "final boss phase shield active")
+
+    -- 60% 血量内触发双共振核心并击破眩晕
+    Mode.stepSimulation(0.5)
+    eq(st.bossCorePhase, true, "final boss spawns 2 Resonance Cores below 60% HP")
+    eq(#st.bossCores, 2, "2 Resonance Cores spawned")
+    for _, c in ipairs(st.bossCores) do
+        w.B.Unit.damage(hero1, c.unit, c.unit.hp + 999)
+    end
+    assert(st.bossStaggerRemain >= 4.5, "breaking 2 cores triggers 5s +35% vulnerability stagger")
+
+    -- 击破护盾并击杀最终 Boss -> 立即胜利结算写入存档
+    Mode.applyBossDamageGuard(boss, st.bossShieldRemain)
+    w.killUnit(boss, hero1)
+    assert(Match.isOver() and Match.getResult() == "victory", "killing 20m final boss finishes match with victory")
+    eq(Archive.get(0, "clears"), 1, "archive grants exactly 1 clear on victory")
+    assert((Archive.get(0, "soulShards") or 0) > 0, "archive grants soulShards")
+    eq(#w.errors, 0, w.errors[1])
 end
 
 -- ============================================================================
--- 用例 6：消缺回归（祝福叠加、H007/H008 E 生效、战斗中禁跳门、羁绊伤害、圣泉持久血量）
+-- 用例 6：四座圣泉回血回蓝与全队共享击杀金币经验验证
 -- ============================================================================
 do
     local w = makeWorld({ 0 })
@@ -431,52 +471,21 @@ do
     local Mode = w.load("modes.astral_spire")
     local Entity = w.load("core.entity")
     local SpireSkills = w.load("modules.spire_skills")
-    local SpireSynergy = w.load("modules.spire_synergy")
-    local AttrManager = w.load("core.attr_manager")
+    local RoomsCfg = w.load("config.spire_rooms_cfg")
 
-    Mode.configureLobby({ heroId = "H008", aiEnabled = true, aiHeroId = "H004" })
+    Mode.configureLobby({ heroId = "H008", aiEnabled = false })
     Mode.beginClimb()
     local hero = Entity.getHero(0)
-
-    -- 反例：战斗阶段严禁 choosePortal 跳层
-    local skipOk, skipErr = Mode.choosePortal(1)
-    assert(not skipOk and skipErr == "not_cleared", "cannot skip active combat room via choosePortal")
-
-    -- 正例：H008 Lv.4 解锁 E（青莲剑心）并施加护盾与增益 Buff
-    SpireSkills.syncLevelTo(hero, 4)
-    local okE, resE = SpireSkills.cast(hero, "e", { enemies = Mode.getState().roomEnemies })
-    assert(okE and (resE.shield or 0) > 0, "H008 E grants real shield and lotus heart buff")
-    assert((AttrManager.getSource(0, "spire_skill_buff") or {}).spellAmp > 0, "H008 E mounts spire_skill_buff")
-
-    -- 正例：炽焰 4 件羁绊施法触发实际二次范围伤害
-    SpireSynergy.grantRelic(0, "r_flame_1")
-    SpireSynergy.grantRelic(0, "r_flame_2")
-    SpireSynergy.grantRelic(0, "r_flame_3")
-    SpireSynergy.grantRelic(0, "r_flame_4")
-    local mob = Mode.getState().roomEnemies[1]
-    mob.hp = 5000
-    mob.maxHp = 5000
-    local procs = 0
-    local procDealt = 0
-    w.load("core.event_bus").on("ON_SYNERGY_PROC", function(e)
-        if e.synergy == "flame" then procs = procs + 1; procDealt = procDealt + (e.dealt or 0) end
-    end, 1)
-    for _ = 1, 4 do
-        SpireSkills.getState(hero).cooldowns.q = 0
-        SpireSkills.getState(hero).mana = 300
-        SpireSkills.cast(hero, "q", { tx = mob.x, ty = mob.y, enemies = Mode.getState().roomEnemies })
-    end
-    assert(procs >= 1 and procDealt > 0, "flame 4pc synergy deals real secondary damage")
-
-    -- 正例：圣泉事件 +120 最大生命写入 AttrManager，经 syncHeroBaseStats 重算后仍保留
-    Mode.enterFloor(3, { kind = "event", roomId = "event_sanctum" })
-    local hpBefore = hero.maxHp
-    -- 寻找 spring_sanctuary 所在项或直接构造
-    local evs = Mode.getState().currentEvent.choices
-    evs[1] = { id = "spring_sanctuary", reward = { kind = "full_heal_and_hp", maxHpBonus = 120 } }
-    assert(Mode.resolveEvent(0, 1), "resolve spring_sanctuary event")
-    SpireSkills.syncHeroBaseStats(hero)
-    assert(hero.maxHp >= hpBefore + 120, "spring_sanctuary +120 maxHp must survive syncHeroBaseStats")
+    local fountain = RoomsCfg.byId.arena_main.fountains[1]
+    hero.x, hero.y = fountain.x + 40, fountain.y
+    hero.hp = math.floor(hero.maxHp * 0.40)
+    SpireSkills.getState(hero).mana = 50
+    local hpBefore = hero.hp
+    local mpBefore = SpireSkills.getState(hero).mana
+    Mode.stepSimulation(1.0)
+    assert(hero.hp > hpBefore, "arena fountain heals low-HP hero")
+    assert(SpireSkills.getState(hero).mana > mpBefore, "arena fountain restores hero mana")
+    eq(#w.errors, 0, w.errors[1])
 end
 
 -- 用例 5：全队（主角 + AI 伙伴）同时阵亡立即判负且无错误
@@ -491,10 +500,12 @@ do
     Mode.beginClimb()
     local hero = Entity.getHero(0)
     local ai = AIPartner.getUnit()
+    -- 模拟 0 复活币并全部阵亡
+    Mode.getState().reviveTokens[0] = 0
     w.killUnit(hero, nil)
     assert(not Match.isOver(), "not defeat while AI partner is still alive")
     w.killUnit(ai, nil)
-    assert(Match.isOver() and Match.getResult() == "defeat", "full party wipe triggers defeat")
+    assert(Match.isOver() and Match.getResult() == "defeat", "full party wipe with 0 tokens triggers defeat")
     eq(#w.errors, 0, w.errors[1])
 end
 
@@ -645,7 +656,7 @@ do
 end
 
 -- ============================================================================
--- 用例 8：召唤物技能命中 + 无魔免池 + 战术机制三选一 + 房间交互机制 + 首领共振核心
+-- 用例 8：召唤物技能命中 + 无魔免池 + 定时 4 Boss 进度 + 终焉魔王双共振核心
 -- ============================================================================
 do
     local w = makeWorld({ 0 })
@@ -665,10 +676,9 @@ do
     local Mode = w.load("modes.astral_spire")
     local Entity = w.load("core.entity")
     local SpireSkills = w.load("modules.spire_skills")
-    local Draft = w.load("systems.draft_system")
     local RoomsCfg = w.load("config.spire_rooms_cfg")
 
-    -- 问题 5：第三幕怪池不含魔免地狱火 ninf；未登记进 Entity 的原生召唤物同样受技能命中！
+    -- 第三幕怪池不含魔免地狱火 ninf；未登记进 Entity 的原生召唤物同样受技能命中！
     for act = 1, 3 do
         for _, uid in ipairs(RoomsCfg.mobPoolsByAct[act]) do
             assert(uid ~= "ninf", "mob pool must not spawn spell-immune Infernal ninf")
@@ -677,42 +687,23 @@ do
     Mode.configureLobby({ heroId = "H009", aiEnabled = true, aiHeroId = "H004" })
     Mode.beginClimb()
     local hero = Entity.getHero(0)
-    -- 构造未注册进 Entity 的敌方召唤物（模拟亡灵巫师骷髅等引擎原生召唤物）
     nativeSummon = w.B.Unit.create(12, "uske", hero.x + 180, hero.y)
     nativeSummon.hp = 800; nativeSummon.maxHp = 800
     local okS, resS = SpireSkills.cast(hero, "q", { tx = nativeSummon.x, ty = nativeSummon.y })
     assert(okS and resS.dealt > 0 and nativeSummon.hp < 800, "skills damage unregistered native enemy summons via enumInRange")
 
-    -- 问题 6：验证新增第 3 类三选一奖池 spire_tactical + 机制祝福生效 + 房间机制激活 + 首领 60% 双核心
-    local rolledTac = Draft.roll(0, { poolId = "spire_tactical", count = 3, showUI = false })
-    eq(#rolledTac, 3, "spire_tactical pool rolls 3 rich mechanism/cursed/awakening choices")
-    assert(Mode.getState().roomMechanic ~= nil, "combat floor activates interactive room mechanic")
-
-    -- 模拟开启【星穹斩杀】后对低血怪造成更高伤害
-    SpireSkills.setFlag(hero, "mech_execute")
-    SpireSkills.setFlag(hero, "mech_chain_bolt")
-    SpireSkills.tick(10.0)
-    nativeSummon.hp = 200 -- 25% HP < 32% 斩杀线
-    assert(SpireSkills.cast(hero, "q", { tx = nativeSummon.x, ty = nativeSummon.y }))
-    assert(nativeSummon.hp < 200, "mech_execute and mech_chain_bolt execute cleanly without error")
-
-    -- 进入 5F Boss 房，将 Boss 压至 50% 血量并推进 0.5s 帧验证召唤 2 枚共振核心及击破眩晕
-    Mode.enterFloor(5, { kind = "boss", roomId = "boss_act1" })
-    local st5 = Mode.getState()
-    local boss = st5.roomEnemies[1]
-    boss.hp = math.floor(boss.maxHp * 0.50)
-    -- 驱动全局 0.5s 定时器触发 Boss 二阶段核心召唤
-    for _, tm in ipairs(w.timers) do
-        if tm.dt == 0.5 and not tm.cancelled then tm.fn() end
-    end
-    eq(st5.bossCorePhase, true, "boss at <=60% HP enters Resonance Core phase")
-    eq(#st5.bossCores, 2, "boss spawns 2 destructible Resonance Cores")
-    -- 击破 2 枚核心 -> Boss 陷入 5s 易伤虚弱与 3.5s 眩晕
-    for _, c in ipairs(st5.bossCores) do
+    -- 20 分钟最终 Boss 压至 50% 血量并推进 0.5s 验证召唤 2 枚共振核心及击破眩晕
+    local boss4 = Mode.spawnScheduledBoss(4)
+    local st = Mode.getState()
+    boss4.hp = math.floor(boss4.maxHp * 0.50)
+    Mode.stepSimulation(0.5)
+    eq(st.bossCorePhase, true, "20m final boss at <=60% HP enters Resonance Core phase")
+    eq(#st.bossCores, 2, "final boss spawns 2 destructible Resonance Cores")
+    for _, c in ipairs(st.bossCores) do
         w.B.Unit.damage(hero, c.unit, c.unit.hp + 999)
     end
-    assert(st5.bossStaggerRemain >= 4.5, "destroying both Boss cores triggers 5s +35% vulnerability stagger")
-    eq(boss.paused, true, "destroying both Boss cores pauses/stuns boss via BuffManager")
+    assert(st.bossStaggerRemain >= 4.5, "destroying both Boss cores triggers 5s +35% vulnerability stagger")
+    eq(boss4.paused, true, "destroying both Boss cores pauses/stuns boss via BuffManager")
     eq(#w.errors, 0, w.errors[1])
 end
 
@@ -746,7 +737,10 @@ do
     -- 9C) Draft.reroll 严格遵守 maxRerolls 次数上限并派发 ON_DRAFT_REROLLED 刷新事件
     local rerollEvents = 0
     EventBus.on("ON_DRAFT_REROLLED", function() rerollEvents = rerollEvents + 1 end, 1)
-    Draft.roll(0, { poolId = "spire_relics", title = "三选一", count = 3, showUI = false, canReroll = true, maxRerolls = 1 })
+    Draft.registerPool("test_reroll_pool", {
+        { id = "c1", title = "1" }, { id = "c2", title = "2" }, { id = "c3", title = "3" }, { id = "c4", title = "4" },
+    })
+    Draft.roll(0, { poolId = "test_reroll_pool", title = "三选一", count = 3, showUI = false, canReroll = true, maxRerolls = 1 })
     local r1 = Draft.reroll(0)
     assert(r1 ~= nil and #r1 == 3, "first reroll succeeds")
     eq(rerollEvents, 1, "ON_DRAFT_REROLLED emitted")
@@ -767,13 +761,13 @@ do
     eq(w.finishedGames[1].pid, 0, "finishGame target pid=0")
     eq(w.finishedGames[1].isVictory, true, "finishGame marked victory")
 
-    -- 9E) 多人局房主断线：移出离场玩家、清空其 Draft 防卡传送门、移交队长给 pid=1
+    -- 9E) 多人局房主断线：移出离场玩家、清空其 Draft、移交队长给 pid=1
     local wm = makeWorld({ 0, 1 })
     wm.load("modules.main").start()
     local ModeM = wm.load("modes.astral_spire")
     local DraftM = wm.load("systems.draft_system")
     ModeM.beginClimb()
-    DraftM.roll(0, { poolId = "spire_relics", count = 3, showUI = false })
+    ModeM.triggerEvolutionDraft(0, false)
     assert(DraftM.getPending(0) ~= nil, "pid=0 has pending draft before leave")
     for i = 1, #wm.leaves do wm.leaves[i](0) end
     eq(ModeM.getState().leaderPid, 1, "leaderPid transferred to pid=1 when pid=0 leaves")
@@ -784,7 +778,7 @@ do
 end
 
 -- ============================================================================
--- 用例 10：房间新玩法（限时生存/连波歼灭/首领挑战）+ 传送门覆盖 + 普攻/技能暴击动态飘字
+-- 用例 10：20 分钟无限刷潮周期增援 + 定时 Boss 降临 + 普攻/技能暴击动态飘字
 -- ============================================================================
 do
     local w = makeWorld({ 0 })
@@ -806,46 +800,19 @@ do
     local Mode = w.load("modes.astral_spire")
     local Entity = w.load("core.entity")
     local Arena = w.load("systems.arena_spawner")
-    local Draft = w.load("systems.draft_system")
-    local BossAI = w.load("modules.spire_boss_ai")
     local AttrManager = w.load("core.attr_manager")
     local SpireSkills = w.load("modules.spire_skills")
     local SpireUI = w.load("ui.spire_ui")
 
-    local function stepMode(sec)
-        local n = math.floor(sec / 0.5 + 0.5)
-        for _ = 1, n do
-            for i = 1, #w.timers do
-                local tm = w.timers[i]
-                if tm.dt == 0.5 and not tm.cancelled then tm.fn() end
-            end
-        end
-    end
-
     Mode.configureLobby({ heroId = "H008", aiEnabled = true, aiHeroId = "H004", difficulty = 1 })
     assert(Mode.beginClimb())
     local hero = Entity.getHero(0)
+    local st = Mode.getState()
 
-    -- 10A) 校验各层传送门覆盖 全清 / 限时生存 / 连波歼灭 / 首领挑战
-    local function hasPortalKind(list, kind)
-        for i = 1, #list do
-            if list[i].kind == kind then return true end
-        end
-        return false
-    end
-    local p2 = Mode.generatePortalsForNextFloor(2)
-    local p3 = Mode.generatePortalsForNextFloor(3)
-    local p6 = Mode.generatePortalsForNextFloor(6)
-    local p9 = Mode.generatePortalsForNextFloor(9)
-    assert(hasPortalKind(p2, "combat") and hasPortalKind(p2, "survival"), "2F portals offer combat & survival")
-    assert(hasPortalKind(p3, "gauntlet") and hasPortalKind(p3, "miniboss"), "3F portals offer gauntlet & miniboss")
-    assert(hasPortalKind(p6, "combat") and hasPortalKind(p6, "survival") and hasPortalKind(p6, "gauntlet"), "6F portals cover all three combat modes")
-    assert(hasPortalKind(p9, "miniboss"), "9F portals offer miniboss challenge before 10F Boss")
-
-    -- 10B) 普攻物理暴击 + 技能高伤动态放大飘字
+    -- 10A) 普攻物理暴击 + 技能高伤动态放大飘字
     AttrManager.setSource(0, "test_crit_float", { crit = 100, spellCrit = 100, critDmg = 50, spellCritDmg = 50 })
     SpireSkills.syncHeroBaseStats(hero)
-    local mob1 = Mode.getState().roomEnemies[1]
+    local mob1 = st.roomEnemies[1]
     mob1.hp = 50000; mob1.maxHp = 50000
     w.floats = {}
     assert(w.damaged[mob1] ~= nil, "enemy registered native damage watcher for auto-attack floatText")
@@ -873,82 +840,23 @@ do
     end
     assert(foundSpellCrit, "skill cast triggers enlarged blue spell crit floatText")
 
-    -- 10C) 限时生存房间（2F survival）：清光当前怪不提前结束、持续刷怪、时间到净化清场发奖
-    assert(Mode.enterFloor(2, { kind = "survival", roomId = "act1_bridge" }))
-    local stSurv = Mode.getState()
-    eq(stSurv.currentRoomKind, "survival")
-    assert(stSurv.survivalRemain >= 29.0, "survival initializes 30s countdown in Act 1")
-    local initList = Arena.aliveCount("spire_f2")
-    assert(initList >= 3, "survival spawns initial monsters")
-    for i = 1, #stSurv.roomEnemies do
-        w.killUnit(stSurv.roomEnemies[i], hero)
+    -- 10B) 清空初始小怪后持续推进 3s -> 无限刷潮自动生成下一批且不超过上限
+    for i = #st.roomEnemies, 1, -1 do
+        local e = st.roomEnemies[i]
+        if w.B.Unit.isAlive(e) then w.killUnit(e, hero) end
     end
-    eq(Arena.aliveCount("spire_f2"), 0, "all initial survival mobs killed")
-    eq(Mode.procedure:current(), "room_combat", "killing current wave in survival must NOT end room early")
-    assert(stSurv.survivalKills >= initList, "survival tracks enemy kills")
+    eq(Arena.aliveCount("arena_main"), 0, "all initial horde mobs cleared")
+    for _ = 1, 6 do Mode.stepSimulation(0.5) end
+    local aliveAfter = Arena.aliveCount("arena_main")
+    assert(aliveAfter > 0 and aliveAfter <= 72, "infinite horde spawns reinforcement waves continuously")
 
-    -- 推进 5.0 秒验证持续刷出增援怪，且总数不超过同屏上限
-    stepMode(5.0)
-    local aliveMid = Arena.aliveCount("spire_f2")
-    assert(aliveMid > 0 and aliveMid <= stSurv.survivalMaxAlive, "survival continuously spawns reinforcement waves within cap")
-    local snapSurv = SpireUI.getSnapshot(0)
-    assert(snapSurv.survivalRemain > 0 and snapSurv.survivalKills >= initList, "UI snapshot exposes live survival countdown & kills")
-
-    -- 推进剩余时间直到倒计时归 0，校验残敌自动净化并进入 room_reward
-    local goldBeforeSurv = stSurv.stardust[0]
-    stepMode(stSurv.survivalRemain + 1.0)
-    eq(Mode.procedure:current(), "room_reward", "survival countdown reaching 0 clears room and enters room_reward")
-    eq(Arena.aliveCount("spire_f2"), 0, "survival completion purifies all remaining enemies")
-    assert(stSurv.stardust[0] > goldBeforeSurv, "survival grants base + kill bonus stardust")
-    assert(Draft.pick(0, 1), "pick 2F survival draft")
-
-    -- 10D) 连波歼灭房间（3F gauntlet）：第1波 -> 第2波 -> 第3波（含精英）-> 全清
-    assert(Mode.enterFloor(3, { kind = "gauntlet", roomId = "act1_courtyard" }))
-    local stG = Mode.getState()
-    eq(stG.gauntletWave, 1, "gauntlet starts at wave 1")
-    eq(stG.gauntletTotalWaves, 3, "gauntlet has 3 total waves")
-    eq(SpireUI.getSnapshot(0).gauntletWave, 1, "UI snapshot exposes gauntlet wave 1/3")
-
-    for i = 1, #stG.roomEnemies do
-        if w.B.Unit.isAlive(stG.roomEnemies[i]) then w.killUnit(stG.roomEnemies[i], hero) end
-    end
-    eq(Mode.procedure:current(), "room_combat", "clearing wave 1 does not end gauntlet")
-    eq(stG.gauntletWave, 2, "clearing wave 1 spawns wave 2")
-    assert(Arena.aliveCount("spire_f3") >= 3, "wave 2 units alive")
-
-    for i = 1, #stG.roomEnemies do
-        if w.B.Unit.isAlive(stG.roomEnemies[i]) then w.killUnit(stG.roomEnemies[i], hero) end
-    end
-    eq(Mode.procedure:current(), "room_combat", "clearing wave 2 does not end gauntlet")
-    eq(stG.gauntletWave, 3, "clearing wave 2 spawns final wave 3")
-    assert(#stG.eliteRecords >= 1, "gauntlet final wave spawns affixed elite")
-
-    for i = 1, #stG.roomEnemies do
-        if w.B.Unit.isAlive(stG.roomEnemies[i]) then w.killUnit(stG.roomEnemies[i], hero) end
-    end
-    eq(Mode.procedure:current(), "room_reward", "clearing final wave 3 enters room_reward")
-    assert(Draft.pick(0, 1), "pick 3F gauntlet draft")
-
-    -- 10E) 首领挑战房间（4F miniboss）：杀护卫不结房，斩首首领瞬间清场结房
-    assert(Mode.enterFloor(4, { kind = "miniboss", roomId = "act1_bridge" }))
-    local stMb = Mode.getState()
-    assert(stMb.miniBossUnit ~= nil and Entity.hasTag(stMb.miniBossUnit, "miniboss"), "miniboss unit spawned with tag")
-    assert(BossAI.getActiveState() ~= nil, "miniboss activates BossAI mechanics")
-    eq(SpireUI.getSnapshot(0).bossHpPct, 100, "UI snapshot exposes miniboss HP%")
-
-    -- 先杀 1 名护卫，确认仍在战斗中
-    local guard = stMb.roomEnemies[2]
-    assert(guard ~= nil and guard ~= stMb.miniBossUnit)
-    w.killUnit(guard, hero)
-    eq(Mode.procedure:current(), "room_combat", "killing guard does not finish miniboss room")
-
-    -- 斩首秘境首领 -> 残余护卫立刻被清理并进入 room_reward
-    local goldBeforeMb = stMb.stardust[0]
-    w.killUnit(stMb.miniBossUnit, hero)
-    eq(Mode.procedure:current(), "room_reward", "decapitating miniboss immediately clears room")
-    eq(Arena.aliveCount("spire_f4"), 0, "remaining guards cleaned up on miniboss defeat")
-    eq(BossAI.getActiveState(), nil, "BossAI cleared after miniboss defeat")
-    assert(stMb.stardust[0] > goldBeforeMb, "miniboss grants 1.75x stardust reward")
+    -- 10C) 5分钟时间点自动触发 Boss 1 降临并更新 UI 快照
+    st.elapsedSec = 299.6
+    Mode.stepSimulation(0.5)
+    eq(st.bossesSpawned, 1, "Boss 1 spawns at 5:00 (300s)")
+    assert(st.activeBoss ~= nil, "activeBoss populated")
+    local snap = SpireUI.getSnapshot(0)
+    assert(snap.activeBossName ~= nil and snap.bossHpPct == 100, "UI snapshot exposes live Boss name and HP%")
 
     Mode.finishMatch("victory")
     eq(w.B.Effect._created, w.B.Effect._destroyed, "all persistent effects cleaned up with zero leaks")
@@ -1062,20 +970,19 @@ do
     SpireSkills.syncHeroBaseStats(hero)
     hero.hp = hero.maxHp
 
-    -- 11A) 1F 无精英；2F 普通房含食尸鬼精英 (ugho) + 跃袭扫尾命中眩晕与伤害 + 闪避反例
-    eq(#EliteAI.getActive(), 0, "1F has 0 elites")
-    assert(Mode.enterFloor(2, { kind = "combat", roomId = "act1_courtyard" }))
-    local elites2 = EliteAI.getActive()
-    eq(#elites2, 1, "2F combat spawns 1 elite")
-    eq(elites2[1].archetypeId, "ghoul_leaper", "2F elite is ghoul_leaper")
-    eq(elites2[1].unit.id, "ugho", "2F elite unitType is ugho")
-
-    local ghoul = elites2[1].unit
-    ghoul.x, ghoul.y = hero.x + 350, hero.y
+    -- 11A) 狂噬食尸鬼 (ghoul_leaper) 跃袭扫尾命中眩晕与伤害 + 闪避反例
+    local RoomsCfg = w.load("config.spire_rooms_cfg")
+    local arenaRoom = RoomsCfg.byId.arena_main
+    local ghoul = w.B.Unit.create(12, "ugho", hero.x + 350, hero.y)
+    ghoul.hp, ghoul.maxHp = 2000, 2000
+    Entity.register(ghoul, { scope = "arena_main", tags = { "enemy", "elite" } })
+    Mode.getState().enemyMeta[ghoul] = { kind = "elite" }
+    local ghoulRec = EliteAI.register(ghoul, { archetypeId = "ghoul_leaper", room = arenaRoom, scope = "arena_main", humanPids = { 0 }, atk = 80 })
+    assert(ghoulRec ~= nil, "ghoul_leaper registered")
     local targetX, targetY = hero.x, hero.y
     local hpBeforeLeap = hero.hp
     w.B.Effect._timed = {}
-    assert(EliteAI.triggerGhoulLeap(elites2[1], hero), "trigger ghoul leap")
+    assert(EliteAI.triggerGhoulLeap(ghoulRec, hero), "trigger ghoul leap")
     -- 推进 0.65s：处于空中抛物线飞行期，应升高并播放扫尾刀光
     stepTime(0.65)
     assert((ghoul.flyHeight or 0) > 20, "ghoul leaps into the air mid-flight")
@@ -1100,24 +1007,22 @@ do
     ghoul.x, ghoul.y = targetX + 320, targetY
     hero.x, hero.y = targetX, targetY
     local hpBeforeDodge = hero.hp
-    assert(EliteAI.triggerGhoulLeap(elites2[1], hero))
+    assert(EliteAI.triggerGhoulLeap(ghoulRec, hero))
     stepTime(0.20)
     hero.x = targetX - 300 -- 横向躲出落点范围
     stepTime(0.80)
     eq(hero.hp, hpBeforeDodge, "dodging ghoul leap landing avoids damage")
     eq(BuffManager.get(hero, "elite_ghoul_stun"), nil, "dodging ghoul leap avoids stun")
+    w.killUnit(ghoul, hero)
 
-    -- 11B) 3F 普通房含蜘蛛精英 (ucry) + 投掷蛛网控制 3.0s + 躲避反例
-    assert(Mode.enterFloor(3, { kind = "combat", roomId = "act1_bridge" }))
-    local elites3 = EliteAI.getActive()
-    eq(#elites3, 1, "3F combat spawns 1 elite")
-    eq(elites3[1].archetypeId, "spider_webber", "3F elite is spider_webber")
-    eq(elites3[1].unit.id, "ucry", "3F elite unitType is ucry")
-
-    local spider = elites3[1].unit
-    spider.x, spider.y = hero.x + 360, hero.y
+    -- 11B) 冥网魔蛛 (spider_webber) + 投掷蛛网控制 3.0s + 躲避反例
+    local spider = w.B.Unit.create(12, "ucry", hero.x + 360, hero.y)
+    spider.hp, spider.maxHp = 2000, 2000
+    Entity.register(spider, { scope = "arena_main", tags = { "enemy", "elite" } })
+    Mode.getState().enemyMeta[spider] = { kind = "elite" }
+    local spiderRec = EliteAI.register(spider, { archetypeId = "spider_webber", room = arenaRoom, scope = "arena_main", humanPids = { 0 }, atk = 80 })
     local hpBeforeWeb = hero.hp
-    assert(EliteAI.triggerSpiderWeb(elites3[1], hero), "trigger spider web throw")
+    assert(EliteAI.triggerSpiderWeb(spiderRec, hero), "trigger spider web throw")
     stepTime(1.0) -- 0.40s 前摇 + ~0.47s 飞行命中
     assert(hero.hp < hpBeforeWeb, "spider web missile deals hit damage")
     assert(BuffManager.get(hero, "elite_spider_web") ~= nil and hero.paused == true, "spider web roots/stuns hero for 3s")
@@ -1130,23 +1035,19 @@ do
     -- 反例：躲出蛛网弹道外则不命中不被控
     spider.x, spider.y = hero.x + 360, hero.y
     local hpBeforeWebDodge = hero.hp
-    assert(EliteAI.triggerSpiderWeb(elites3[1], hero))
+    assert(EliteAI.triggerSpiderWeb(spiderRec, hero))
     hero.y = hero.y + 300
     stepTime(1.2)
     eq(hero.hp, hpBeforeWebDodge, "dodging spider web projectile takes no damage")
     eq(BuffManager.get(hero, "elite_spider_web"), nil, "dodging spider web avoids 3s control")
+    w.killUnit(spider, hero)
 
-    -- 11C) 4F 精英房含双原型精英（憎恶 uabo + 食尸鬼 ugho）+ 1.5s 举刀预警重斩 + 5.0s 流血 + 提前击杀取消
-    assert(Mode.enterFloor(4, { kind = "elite", roomId = "act1_courtyard" }))
-    local elites4 = EliteAI.getActive()
-    eq(#elites4, 2, "4F elite room spawns 2 elites")
-    eq(elites4[1].archetypeId, "abom_cleaver", "4F elite #1 is abom_cleaver")
-    eq(elites4[1].unit.id, "uabo", "4F elite #1 unitType is uabo")
-    eq(elites4[2].archetypeId, "ghoul_leaper", "4F elite #2 rotates to ghoul_leaper")
-
-    local abomRec = elites4[1]
-    local abom = abomRec.unit
-    abom.x, abom.y = hero.x + 120, hero.y
+    -- 11C) 屠戮憎恶 (abom_cleaver) 1.5s 举刀预警重斩 + 5.0s 流血 + 提前击杀取消
+    local abom = w.B.Unit.create(12, "uabo", hero.x + 120, hero.y)
+    abom.hp, abom.maxHp = 3500, 3500
+    Entity.register(abom, { scope = "arena_main", tags = { "enemy", "elite" } })
+    Mode.getState().enemyMeta[abom] = { kind = "elite" }
+    local abomRec = EliteAI.register(abom, { archetypeId = "abom_cleaver", room = arenaRoom, scope = "arena_main", humanPids = { 0 }, atk = 90 })
     local hpBeforeAbom = hero.hp
     local fxBeforeAbom = w.B.Effect._created
     assert(EliteAI.triggerAbomCleave(abomRec, hero), "trigger abomination windup cleave")
@@ -1186,42 +1087,9 @@ do
 end
 
 -- ============================================================================
--- 用例 12：多人 1F 单精英上限 / 死灵大法师与双恶魔精英 / 14F+15F 精英居多与庇护结界免疫
+-- 用例 12：死灵大法师与双恶魔精英 + 20m 终焉魔王庇护结界免疫
 -- ============================================================================
 do
-    -- 12A) 1F 精英上限：单人 0 精英；双人/4 人最多 1 精英（combat + gauntlet + survival）
-    do
-        local w1 = makeWorld({ 0 })
-        w1.load("modules.main").start()
-        local Mode1 = w1.load("modes.astral_spire")
-        local EliteAI1 = w1.load("modules.spire_elite_ai")
-        Mode1.configureLobby({ pid = 0, heroId = "H008", aiEnabled = false, difficulty = 1 })
-        assert(Mode1.beginClimb())
-        eq(#EliteAI1.getActive(), 0, "solo 1F spawns 0 elites")
-        Mode1.finishMatch("victory")
-        eq(#w1.errors, 0, w1.errors[1])
-    end
-
-    do
-        local w2 = makeWorld({ 0, 1 })
-        w2.load("modules.main").start()
-        local Mode2 = w2.load("modes.astral_spire")
-        local Entity2 = w2.load("core.entity")
-        local EliteAI2 = w2.load("modules.spire_elite_ai")
-        Mode2.configureLobby({ pid = 0, heroId = "H008", aiEnabled = false, difficulty = 1 })
-        Mode2.configureLobby({ pid = 1, heroId = "H004" })
-        assert(Mode2.beginClimb())
-        eq(#EliteAI2.getActive(), 1, "2-player coop 1F spawns exactly 1 elite")
-        local cnt = 0
-        for _, u in ipairs(Entity2.listByScope("spire_f1")) do
-            if Entity2.hasTag(u, "elite") then cnt = cnt + 1 end
-        end
-        eq(cnt, 1, "2-player coop 1F has at most 1 elite entity")
-        Mode2.finishMatch("victory")
-        eq(#w2.errors, 0, w2.errors[1])
-    end
-
-    -- 12B~12F) 完整时序沙盒：4 人 1F 上限 + 死灵(unec)/炼狱魔卫(nfgb)/末日灾厄(nbal) + 14F/15F 精英居多 + 庇护免伤
     local w = makeWorld({ 0, 1, 2, 3 })
     w.units = {}
     w.floats = {}
@@ -1326,40 +1194,44 @@ do
     local SpireSkills = w.load("modules.spire_skills")
     local EliteAI = w.load("modules.spire_elite_ai")
     local BossAI = w.load("modules.spire_boss_ai")
+    local RoomsCfg = w.load("config.spire_rooms_cfg")
+    local arenaRoom = RoomsCfg.byId.arena_main
 
     for p = 0, 3 do
         Mode.configureLobby({ pid = p, heroId = "H008", aiEnabled = false, difficulty = 1 })
     end
     assert(Mode.beginClimb())
-    eq(#EliteAI.getActive(), 1, "4-player coop 1F caps at 1 elite")
-    assert(Mode.enterFloor(1, { kind = "survival", roomId = "act1_courtyard" }))
-    eq(#EliteAI.getActive(), 1, "4-player coop 1F survival initial spawns at most 1 elite")
 
     local hero0 = Entity.getHero(0)
     local hero1 = Entity.getHero(1)
+    local hero2 = Entity.getHero(2)
+    local hero3 = Entity.getHero(3)
     AttrManager.setSource(0, "test_elite_tank0", { hp = 9000 })
     AttrManager.setSource(1, "test_elite_tank1", { hp = 9000 })
+    AttrManager.setSource(2, "test_elite_tank2", { hp = 9000 })
+    AttrManager.setSource(3, "test_elite_tank3", { hp = 9000 })
     SpireSkills.syncHeroBaseStats(hero0)
     SpireSkills.syncHeroBaseStats(hero1)
-    hero0.hp, hero1.hp = hero0.maxHp, hero1.maxHp
+    SpireSkills.syncHeroBaseStats(hero2)
+    SpireSkills.syncHeroBaseStats(hero3)
+    hero0.hp, hero1.hp, hero2.hp, hero3.hp = hero0.maxHp, hero1.maxHp, hero2.maxHp, hero3.maxHp
+    hero2.x, hero2.y = hero0.x - 1500, hero0.y - 1500
+    hero3.x, hero3.y = hero0.x - 1500, hero0.y + 1500
 
-    -- 12B) 6F (Act 2) 死灵大法师 (unec)：剥离原生技能 + 召 2 只 uske 骷髅 + 凋零减速法阵
-    assert(Mode.enterFloor(6, { kind = "combat", roomId = "act1_courtyard" }))
-    local elites6 = EliteAI.getActive()
-    eq(#elites6, 1, "6F combat spawns 1 elite")
-    eq(elites6[1].archetypeId, "necro_archmage", "6F elite is necro_archmage")
-    local necroRec = elites6[1]
-    local necro = necroRec.unit
-    eq(necro.id, "unec", "necro_archmage uses unec")
+    -- 12B) 死灵大法师 (unec)：剥离原生技能 + 召 2 只 uske 骷髅 + 凋零减速法阵
+    local necro = w.B.Unit.create(12, "unec", hero0.x + 280, hero0.y)
+    necro.hp, necro.maxHp = 4000, 4000
+    Entity.register(necro, { scope = "arena_main", tags = { "enemy", "elite" } })
+    Mode.getState().enemyMeta[necro] = { kind = "elite" }
+    local necroRec = EliteAI.register(necro, { archetypeId = "necro_archmage", room = arenaRoom, scope = "arena_main", humanPids = { 0, 1, 2, 3 }, atk = 90 })
     assert(necro._removedAbilities and necro._removedAbilities["Arai"], "unec stripped native Raise Dead")
 
-    necro.x, necro.y = hero0.x + 280, hero0.y
     hero1.x, hero1.y = hero0.x + 1500, hero0.y
     local hpBeforeNecro = hero0.hp
     local spdBeforeNecro = hero0.spd
     necroRec.timer = -99
     assert(EliteAI.triggerNecroRitual(necroRec, hero0), "trigger necro archmage ritual")
-    stepTime(1.1) -- 1.0s 蓄力完成，召唤 2 只骷髅并落下第 1 跳凋零冲击
+    stepTime(1.1)
     local summonCnt = 0
     for _, eu in ipairs(Entity.listByTag("enemy")) do
         if Entity.hasTag(eu, "summon") and w.B.Unit.isAlive(eu) then
@@ -1372,32 +1244,31 @@ do
     assert(hpAfterPulse1 < hpBeforeNecro, "necro wither zone deals pulse damage")
     assert(BuffManager.get(hero0, "elite_necro_slow") ~= nil, "necro wither zone applies slow buff")
     assert((hero0.spd or 0) < spdBeforeNecro, "necro slow reduces hero movement speed")
-    stepTime(2.3) -- 第 2~4 跳脉冲全部完成 (t=3.4s)
+    stepTime(2.3)
     assert(hero0.hp < hpAfterPulse1, "necro wither zone keeps pulsing damage over remaining ticks")
-    stepTime(2.7) -- 末跳减速 2.5s 到期消散 (t=6.1s)
+    stepTime(2.7)
     eq(BuffManager.get(hero0, "elite_necro_slow"), nil, "necro slow expires cleanly")
     assert((hero0.spd or 0) >= spdBeforeNecro - 1, "hero movement speed restored after necro slow")
+    w.killUnit(necro, hero0)
 
-    -- 12C & 12D) 11F (Act 3) 炼狱魔卫 (nfgb) 三连砸击/死前取消 + 末日灾厄 (nbal) 扇形三弹/+18% 易伤
-    assert(Mode.enterFloor(11, { kind = "combat", roomId = "act1_courtyard" }))
-    local elites11 = EliteAI.getActive()
-    eq(#elites11, 2, "11F combat spawns 2 elites")
-    eq(elites11[1].archetypeId, "demon_hellguard", "11F elite #1 is demon_hellguard")
-    eq(elites11[1].unit.id, "nfgb", "demon_hellguard uses nfgb")
-    eq(elites11[2].archetypeId, "demon_doomcaller", "11F elite #2 is demon_doomcaller")
-    eq(elites11[2].unit.id, "nbal", "demon_doomcaller uses nbal")
-
-    local hellRec, doomRec = elites11[1], elites11[2]
-    local hell, doom = hellRec.unit, doomRec.unit
+    -- 12C & 12D) 炼狱魔卫 (nfgb) 三连砸击/死前取消 + 末日灾厄 (nbal) 扇形三弹/+18% 易伤
+    local hell = w.B.Unit.create(12, "nfgb", hero0.x + 240, hero0.y)
+    local doom = w.B.Unit.create(12, "nbal", hero0.x + 320, hero0.y)
+    hell.hp, hell.maxHp = 4000, 4000
+    doom.hp, doom.maxHp = 4000, 4000
+    Entity.register(hell, { scope = "arena_main", tags = { "enemy", "elite" } })
+    Entity.register(doom, { scope = "arena_main", tags = { "enemy", "elite" } })
+    Mode.getState().enemyMeta[hell] = { kind = "elite" }
+    Mode.getState().enemyMeta[doom] = { kind = "elite" }
+    local hellRec = EliteAI.register(hell, { archetypeId = "demon_hellguard", room = arenaRoom, scope = "arena_main", humanPids = { 0, 1, 2, 3 }, atk = 100 })
+    local doomRec = EliteAI.register(doom, { archetypeId = "demon_doomcaller", room = arenaRoom, scope = "arena_main", humanPids = { 0, 1, 2, 3 }, atk = 100 })
     assert(doom._removedAbilities and doom._removedAbilities["ANrc"], "nbal stripped native Rain of Chaos")
     hellRec.timer, doomRec.timer = -99, -99
 
     -- 12C-1) 三连狱爆命中与灼烧减速
-    hell.x, hell.y = hero0.x + 240, hero0.y
-    hero1.x, hero1.y = hero0.x + 1500, hero0.y
     local hpBeforeSlams = hero0.hp
     assert(EliteAI.triggerDemonSlam(hellRec, hero0), "trigger demon hellguard triple slam")
-    stepTime(2.0) -- 3 次砸击完成 (0.9 + 0.45*2 = 1.8s)
+    stepTime(2.0)
     assert(hero0.hp < hpBeforeSlams - 100, "demon hellguard triple slam hits multiple times")
     assert(BuffManager.get(hero0, "elite_demon_burn_slow") ~= nil, "demon slam applies burn slow")
     stepTime(2.2)
@@ -1415,7 +1286,6 @@ do
     eq(hero0.hp, hpBeforeCancel, "cancelled hellguard slams deal 0 damage after early death")
 
     -- 12D) 末日灾厄：扇形 3 厄弹命中 + 3.0s 18% 易伤验证
-    doom.x, doom.y = hero0.x + 320, hero0.y
     local preBaseHp = hero0.hp
     Damage.fire({ source = doom, target = hero0, amount = 500, type = Damage.TYPE_MAGIC, isSecondary = true, ignoreResist = true })
     local baseTaken = preBaseHp - hero0.hp
@@ -1423,7 +1293,7 @@ do
 
     doomRec.timer = -99
     assert(EliteAI.triggerDemonVolley(doomRec, hero0), "trigger demon doomcaller volley")
-    stepTime(1.2) -- 0.85s 蓄力 + 飞行命中
+    stepTime(1.5)
     assert(BuffManager.get(hero0, "elite_demon_curse") ~= nil, "doomcaller volley applies 3s vulnerability curse")
     local preCurseHp = hero0.hp
     Damage.fire({ source = doom, target = hero0, amount = 500, type = Damage.TYPE_MAGIC, isSecondary = true, ignoreResist = true })
@@ -1433,33 +1303,8 @@ do
     stepTime(3.2)
     eq(BuffManager.get(hero0, "elite_demon_curse"), nil, "demon curse expires after 3s")
 
-    -- 12E) 最后一层（14F combat + 15F boss）精英居多 + 15F 庇护结界对精英伤害/控制免疫
-    assert(Mode.enterFloor(14, { kind = "combat", roomId = "act1_courtyard" }))
-    local norm14, elite14 = 0, 0
-    for _, eu in ipairs(Entity.listByScope("spire_f14")) do
-        if Entity.hasTag(eu, "elite") then
-            elite14 = elite14 + 1
-        elseif Entity.hasTag(eu, "enemy") then
-            norm14 = norm14 + 1
-        end
-    end
-    assert(elite14 >= 4 and elite14 > norm14, string.format("14F final floor is elite-majority (elites=%d > normals=%d)", elite14, norm14))
-
-    assert(Mode.enterFloor(15, { kind = "boss", roomId = "act3_sanctum" }))
-    local boss15, elite15, norm15 = 0, 0, 0
-    for _, eu in ipairs(Entity.listByScope("spire_f15")) do
-        if Entity.hasTag(eu, "boss") then
-            boss15 = boss15 + 1
-        elseif Entity.hasTag(eu, "elite") then
-            elite15 = elite15 + 1
-        elseif Entity.hasTag(eu, "enemy") then
-            norm15 = norm15 + 1
-        end
-    end
-    eq(boss15, 1, "15F spawns 1 Act-3 boss")
-    assert(elite15 >= 4 and elite15 > norm15, string.format("15F boss floor is elite-majority (elites=%d > normals=%d)", elite15, norm15))
-
-    -- 推进至 15F 末日陨星庇护结界激活（~19.5s），验证结界内英雄对 15F 护卫精英伤害/控制免疫
+    -- 12E) 20m 终焉魔王庇护结界对护卫精英伤害免疫
+    assert(Mode.spawnScheduledBoss(4) ~= nil, "20m final boss spawned")
     AttrManager.setSource(0, "test_elite_tank0", { hp = 30000, armor = 20 })
     AttrManager.setSource(1, "test_elite_tank1", { hp = 30000, armor = 20 })
     SpireSkills.syncHeroBaseStats(hero0)
@@ -1467,21 +1312,16 @@ do
     hero0.hp, hero1.hp = hero0.maxHp, hero1.maxHp
     stepTime(19.8)
     local bstate = BossAI.getActiveState()
-    assert(bstate ~= nil and bstate.sanctuary ~= nil, "15F sanctuary active after 19.8s")
+    assert(bstate ~= nil and bstate.sanctuary ~= nil, "final boss sanctuary active after 19.8s")
     hero0.x, hero0.y = bstate.sanctuary.x, bstate.sanctuary.y
     hero1.x, hero1.y = bstate.sanctuary.x + 800, bstate.sanctuary.y
-    local elites15 = EliteAI.getActive()
-    assert(#elites15 >= 1, "15F has active guard elites")
-    local gRec = elites15[1]
-    local gUnit = gRec.unit
-    gUnit.x, gUnit.y = hero0.x + 120, hero0.y
+    doom.x, doom.y = hero0.x + 120, hero0.y
     local safeBeforeHp = hero0.hp
-    -- 直接以精英伤害/技能检验庇护结界免伤（无论是 Doom 投射或 DemonSlam 砸向结界内）
-    Damage.fire({ source = gUnit, target = hero0, amount = 450, type = Damage.TYPE_MAGIC, isSecondary = true })
-    eq(hero0.hp, safeBeforeHp, "hero inside 15F sanctuary takes 0 damage from guard elites")
+    Damage.fire({ source = doom, target = hero0, amount = 450, type = Damage.TYPE_MAGIC, isSecondary = true })
+    eq(hero0.hp, safeBeforeHp, "hero inside sanctuary takes 0 damage from guard elites")
     local outBeforeHp = hero1.hp
-    Damage.fire({ source = gUnit, target = hero1, amount = 450, type = Damage.TYPE_MAGIC, isSecondary = true })
-    assert(hero1.hp < outBeforeHp, "hero outside 15F sanctuary still takes elite damage")
+    Damage.fire({ source = doom, target = hero1, amount = 450, type = Damage.TYPE_MAGIC, isSecondary = true })
+    assert(hero1.hp < outBeforeHp, "hero outside sanctuary still takes elite damage")
 
     Mode.finishMatch("victory")
     eq(BuffManager.countActive(), 0, "all elite buffs/debuffs cleaned up on finish in Suite 12")

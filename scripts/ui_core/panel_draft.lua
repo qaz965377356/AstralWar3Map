@@ -18,10 +18,12 @@ local _visible = false
 local _panel = nil
 local _cards = {}
 local _rerollBtn = nil
+local _skipBtn = nil
 local _callbacks = {
     title = "选择一项强化",
     onPick = nil,
     onReroll = nil,
+    onSkip = nil,
 }
 
 local function bindSync()
@@ -38,6 +40,11 @@ local function bindSync()
     UiSync.register("draft_reroll", function(p, payload)
         if type(_callbacks.onReroll) == "function" then
             _callbacks.onReroll(p, payload)
+        end
+    end)
+    UiSync.register("draft_skip", function(p, payload)
+        if type(_callbacks.onSkip) == "function" then
+            _callbacks.onSkip(p, payload)
         end
     end)
 end
@@ -57,6 +64,9 @@ function PanelDraft.configure(opts)
     end
     if opts.onReroll ~= nil then
         _callbacks.onReroll = opts.onReroll
+    end
+    if opts.onSkip ~= nil then
+        _callbacks.onSkip = opts.onSkip
     end
     bindSync()
 end
@@ -112,10 +122,10 @@ function PanelDraft.init(opts)
     _rerollBtn = UiKit.CreateButton({
         name = PANEL_NAME .. "_reroll",
         parent = panel.root,
-        w = 0.120,
+        w = 0.148,
         h = 0.026,
         text = UiKit.Color("gold", "重随选项"),
-        fontSize = 0.0110,
+        fontSize = 0.0108,
         style = "gold",
         onClick = function()
             UiSync.request("draft_reroll", "1")
@@ -123,6 +133,21 @@ function PanelDraft.init(opts)
     })
     Bridge.UI.setRelPos(_rerollBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0, 0.014)
     _rerollBtn.setVisible(false)
+
+    _skipBtn = UiKit.CreateButton({
+        name = PANEL_NAME .. "_skip",
+        parent = panel.root,
+        w = 0.172,
+        h = 0.026,
+        text = UiKit.Color("green", "保留形态·属性+28"),
+        fontSize = 0.0104,
+        style = "green",
+        onClick = function()
+            UiSync.request("draft_skip", "1")
+        end,
+    })
+    Bridge.UI.setRelPos(_skipBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0, 0.014)
+    _skipBtn.setVisible(false)
 
     UiPool.register(PANEL_NAME, panel.root, { layer = 3 })
     Bridge.UI.setVisible(panel.root, false)
@@ -177,14 +202,26 @@ function PanelDraft.show(targetPid, payload)
                 card.setVisible(false)
             end
         end
+        local hasReroll = payload.canReroll == true
+        local hasSkip = type(payload.skipText) == "string" and payload.skipText ~= ""
         if _rerollBtn ~= nil then
-            if payload.canReroll then
-                if payload.rerollText ~= nil then
-                    _rerollBtn.setText(payload.rerollText)
-                end
+            if hasReroll then
+                _rerollBtn.setText(payload.rerollText or UiKit.Color("gold", "重随选项"))
+                Bridge.UI.setRelPos(_rerollBtn.root, Bridge.UI.Anchor.BOTTOM, _panel.root, Bridge.UI.Anchor.BOTTOM,
+                    hasSkip and -0.102 or 0, 0.014)
                 _rerollBtn.setVisible(true)
             else
                 _rerollBtn.setVisible(false)
+            end
+        end
+        if _skipBtn ~= nil then
+            if hasSkip then
+                _skipBtn.setText(payload.skipText)
+                Bridge.UI.setRelPos(_skipBtn.root, Bridge.UI.Anchor.BOTTOM, _panel.root, Bridge.UI.Anchor.BOTTOM,
+                    hasReroll and 0.102 or 0, 0.014)
+                _skipBtn.setVisible(true)
+            else
+                _skipBtn.setVisible(false)
             end
         end
         UiPool.open(PANEL_NAME)

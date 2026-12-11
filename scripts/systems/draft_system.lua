@@ -38,6 +38,12 @@ local function ensurePanelBound()
                 Draft.reroll(pid)
             end
         end,
+        onSkip = function(p)
+            if p ~= nil then
+                local pid = Bridge.Player.idOf(p)
+                Draft.skip(pid, { player = p })
+            end
+        end,
     })
 end
 
@@ -135,6 +141,8 @@ function Draft.roll(pid, opts)
         filter = opts.filter,
         canReroll = opts.canReroll == true,
         maxRerolls = opts.maxRerolls,
+        skipText = opts.skipText,
+        onSkip = opts.onSkip,
         showUI = opts.showUI ~= false,
         choices = choices,
         rerolls = 0,
@@ -145,6 +153,7 @@ function Draft.roll(pid, opts)
             title = opts.title or "选择强化",
             choices = choices,
             canReroll = opts.canReroll == true,
+            skipText = opts.skipText,
         })
     end
     return choices
@@ -164,6 +173,8 @@ function Draft.reroll(pid)
     end
     local nextRerolls = curRerolls + 1
     local stillCanReroll = pending.canReroll and (pending.maxRerolls == nil or nextRerolls < pending.maxRerolls)
+    local savedSkipText = pending.skipText
+    local savedOnSkip = pending.onSkip
     local choices = Draft.roll(pid, {
         poolId = pending.poolId,
         count = pending.count,
@@ -171,6 +182,8 @@ function Draft.reroll(pid)
         filter = pending.filter,
         canReroll = stillCanReroll,
         maxRerolls = pending.maxRerolls,
+        skipText = savedSkipText,
+        onSkip = savedOnSkip,
         showUI = pending.showUI,
     })
     if _pending[pid] ~= nil then
@@ -209,7 +222,34 @@ function Draft.reopen(pid)
         title = rec.title or "选择强化",
         choices = rec.choices,
         canReroll = rec.canReroll == true,
+        skipText = rec.skipText,
     })
+end
+
+---放弃本次选卡并触发可选 onSkip 回调（如保留当前进化形态换取属性）
+---@param pid integer
+---@param ctx table|nil
+---@return boolean
+function Draft.skip(pid, ctx)
+    local pending = _pending[pid]
+    if pending == nil then
+        return false
+    end
+    _pending[pid] = nil
+    if type(pending.onSkip) == "function" then
+        pending.onSkip(pid, ctx or {}, pending)
+    end
+    Events.emit("ON_DRAFT_SKIPPED", {
+        pid = pid,
+        poolId = pending.poolId,
+    })
+    if pending.showUI then
+        local lp = type(Bridge.Player.localPlayer) == "function" and Bridge.Player.localPlayer() or nil
+        if lp ~= nil and Bridge.Player.idOf(lp) == pid then
+            PanelDraft.close()
+        end
+    end
+    return true
 end
 
 ---玩家确认选择第 index 项（通常由 UiSync 同步回调驱动）

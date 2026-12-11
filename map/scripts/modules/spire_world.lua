@@ -276,6 +276,31 @@ function SpireWorld.spawnRoomProps(roomId, roomKind)
     end
 end
 
+---在生存战场四边圣泉坐标生成治疗之泉光效与常驻铭牌（受 _tempEffects / _activePortals 托管清理）
+function SpireWorld.spawnArenaFountains(room)
+    if not room or not room.fountains then
+        return
+    end
+    for i = 1, #room.fountains do
+        local f = room.fountains[i]
+        local fx = createFxAt(VFX.holyAura, f.x, f.y, 1.45)
+        if fx ~= nil then
+            _tempEffects[fx] = nextWorldSeq()
+        end
+        local fxBeam = createFxAt(VFX.portalBeam, f.x, f.y, 0.95)
+        if fxBeam ~= nil then
+            _tempEffects[fxBeam] = nextWorldSeq()
+        end
+        if Bridge.Effect and type(Bridge.Effect.staticLabel) == "function" then
+            local tag = Bridge.Effect.staticLabel("|cff4ade80【" .. (f.label or "治疗圣泉") .. "】|r\n|cffffffff靠近快速回血回蓝|r",
+                f.x - 120, f.y + 40, { size = 0.018, z = 95 })
+            if tag ~= nil then
+                _activePortals[#_activePortals + 1] = { labelTag = tag }
+            end
+        end
+    end
+end
+
 ---切房后安全聚焦本机镜头并选中英雄（绝不在 GetLocalPlayer 分支改同步状态）
 function SpireWorld.focusCameraOnRoom(humanPids, roomId)
     local room = RoomsCfg.byId[roomId]

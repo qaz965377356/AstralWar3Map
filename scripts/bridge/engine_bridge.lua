@@ -500,6 +500,14 @@ function unitExt.name(u)
     return jass.GetUnitName(u) or ""
 end
 
+---单位等级（原生 GetUnitLevel；普通单位与英雄通用，英雄等级请优先用 Bridge.Hero.getLevel）
+function unitExt.getLevel(u)
+    if u == nil or u == 0 or type(jass.GetUnitLevel) ~= "function" then
+        return 0
+    end
+    return jass.GetUnitLevel(u) or 0
+end
+
 ---句柄 ID（确定性排序用）
 function unitExt.handleId(u)
     if u == nil or u == 0 then

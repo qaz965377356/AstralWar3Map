@@ -37,7 +37,7 @@ from sandbox_client import SandboxClient  # noqa: E402
 from server import StudioRuntime, make_handler  # noqa: E402
 
 ALL_SCENES = [
-    "lobby", "combat", "combat_coop4", "draft", "portals",
+    "lobby", "combat", "combat_coop4", "unit_target", "draft", "portals",
     "equip", "skills", "shop", "event", "talents", "meta", "victory",
 ]
 
@@ -65,7 +65,7 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.client.close()
 
-    def test_all_12_scenes_clean(self) -> None:
+    def test_all_scenes_clean(self) -> None:
         for sc in ALL_SCENES:
             snap = self.client.set_scene(sc)
             self.assertTrue(snap.get("ok"), f"scene {sc} not ok")
@@ -110,6 +110,13 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         tip3 = next(f for f in snap_leave["frames"] if f["name"] == "kit_tooltip")
         self.assertFalse(tip3["effectiveVisible"])
 
+        # Clicking the 1st equipment slot upgrades it with gold (L5 -> L6)
+        lv_txt_before = next(f for f in snap["frames"] if f["name"] == "spire_relic_more_1")["text"]
+        self.assertIn("L5", lv_txt_before)
+        snap_click = self.client.click(relic_hit["id"])
+        lv_txt_after = next(f for f in snap_click["frames"] if f["name"] == "spire_relic_more_1")["text"]
+        self.assertIn("L6", lv_txt_after)
+
     def test_lobby_meta_mutex_and_reopen(self) -> None:
         snap = self.client.set_scene("lobby")
         lobby = next(f for f in snap["frames"] if f["name"] == "spire_lobby")
@@ -150,6 +157,26 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         snap_leave = self.client.hover(None)
         tip3 = next(f for f in snap_leave["frames"] if f["name"] == "hero_status_tip")
         self.assertFalse(tip3["effectiveVisible"])
+
+    def test_unit_target_shows_mob_stats(self) -> None:
+        snap = self.client.set_scene("unit_target")
+        self.assertEqual(snap["meta"]["luaErrors"], [])
+        root = next(f for f in snap["frames"] if f["name"] == "hero_status_root")
+        self.assertTrue(root["effectiveVisible"], "selected mob must use the custom unit status dock")
+        name = next(f for f in snap["frames"] if f["name"] == "hero_status_name")["text"]
+        self.assertIn("骷髅战士", name)
+        cls = next(f for f in snap["frames"] if f["name"] == "hero_status_class_txt")["text"]
+        self.assertIn("敌军", cls)
+        row1 = next(f for f in snap["frames"] if f["name"] == "hero_status_stats")["text"]
+        self.assertIn("攻", row1)
+        self.assertIn("护甲", row1)
+        row2 = next(f for f in snap["frames"] if f["name"] == "hero_status_stats_r2")["text"]
+        self.assertIn("攻间", row2)
+        self.assertIn("等级", row2)
+        row3 = next(f for f in snap["frames"] if f["name"] == "hero_status_stats_r3")["text"]
+        self.assertIn("生命", row3)
+        mp = next(f for f in snap["frames"] if f["name"] == "hero_status_mp_txt")["text"]
+        self.assertEqual(mp, "", "mana-less mob must hide the 0/0 mana text")
 
     def test_draft_pick_closes_modal(self) -> None:
         snap = self.client.set_scene("draft")

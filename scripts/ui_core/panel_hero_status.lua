@@ -1,6 +1,7 @@
----[L2/UI] 自绘英雄状态栏 + 独立 16 槽浮动 Buff/Debuff 图标带（通用 ui_core）
+---[L2/UI] 自绘选中单位状态栏 + 独立 16 槽浮动 Buff/Debuff 图标带（通用 ui_core）
 ---彻底铺满原版底部单位信息槽（x: 0.196~0.510, y: 0.000~0.145），100% 不透明黑曜金底板 + 隐藏原版 3D 头像/血蓝条/文字，
----消除透底与双重重影；非英雄单位（基地/商店/箭塔）及弹窗开启期间自动隐藏并恢复原版面板。
+---消除透底与双重重影；本机英雄优先，其次展示选中的普通单位/建筑（攻击/护甲/血量/魔法/攻速/移速），
+---弹窗开启期间自动隐藏并恢复原版面板。
 ---异步安全：选中事件与 IsUnitSelected 均为本地只读；刷新只读本机同步状态、只改本机 Frame。
 
 local Bridge = require "bridge.engine_bridge"
@@ -79,6 +80,14 @@ local ICON_BY_TYPE = {
     H008 = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
     H009 = [[astral\icons\BTNAstralMaidenHero.blp]],
     H010 = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
+    -- 本图常见普通单位（选中查看属性时使用原版指令按钮图标）
+    ugho = [[ReplaceableTextures\CommandButtons\BTNGhoul.blp]],
+    uske = [[ReplaceableTextures\CommandButtons\BTNSkeletonWarrior.blp]],
+    ucry = [[ReplaceableTextures\CommandButtons\BTNCryptFiend.blp]],
+    uabo = [[ReplaceableTextures\CommandButtons\BTNAbomination.blp]],
+    unec = [[ReplaceableTextures\CommandButtons\BTNNecromancer.blp]],
+    nfgb = [[ReplaceableTextures\CommandButtons\BTNFelStalker.blp]],
+    nbal = [[ReplaceableTextures\CommandButtons\BTNNetherDragon.blp]],
 }
 
 local _inited = false
@@ -115,6 +124,8 @@ local _tipBody = nil
 
 ---@type unit|nil
 local _selected = nil
+---@type unit|nil 最近一次本机选中的单位（普通单位信息展示用，本机英雄优先）
+local _lastPicked = nil
 ---@type table[]
 local _hiddenFrames = {}
 ---@type table[]|nil
@@ -155,6 +166,15 @@ end
 
 ---提取短职业徽章文本（优先取选人 tag，如 "力量 · 统帅"；使用字面量查找避免 Lua [^·] 误截含 0xB7 字节的中文如 "深"）
 local function classLabelFor(d)
+    if not d.isHero then
+        local kind = d.structure and "建筑" or "单位"
+        if d.own then
+            return "我方 · " .. kind
+        elseif d.neutral then
+            return "中立 · " .. kind
+        end
+        return (d.friendly and "友军 · " or "敌军 · ") .. kind
+    end
     if not d.own then
         return d.friendly and "友军 · 英雄" or "敌方 · 领主"
     end
@@ -347,12 +367,16 @@ local function setPanelVisible(show)
     end
 end
 
----收集选中英雄的展示数据（纯读）
+---收集选中单位的展示数据（纯读；本机英雄与普通单位/建筑通用）
 local function collect(unit)
-    local pid = Entity.getHeroPid(unit)
+    local isHeroUnit = Bridge.Unit.isHero(unit) == true
+    local pid = isHeroUnit and Entity.getHeroPid(unit) or nil
     local owner = Bridge.Player.owner(unit)
     local lp = Bridge.Player.localPlayer()
-    local friendly = owner ~= nil and lp ~= nil and not Bridge.Unit.isEnemy(unit, lp)
+    local isEnemyUnit = lp ~= nil and Bridge.Unit.isEnemy(unit, lp)
+    local neutral = not isEnemyUnit and owner ~= nil
+        and not Bridge.Player.isUser(owner) and not Bridge.Player.isComputer(owner)
+    local friendly = owner ~= nil and not neutral and not isEnemyUnit
     local option = pid ~= nil and Entity.getHeroOption(pid) or nil
     local maxHp = Bridge.Unit.getMaxHp(unit) or 0
     local readout = nil
@@ -363,28 +387,40 @@ local function collect(unit)
         end
     end
     local total = pid ~= nil and AttrManager.getTotal(pid) or (AttrManager.sourceCount(unit) > 0 and AttrManager.getTotal(unit) or nil)
+    local level = 1
+    if isHeroUnit then
+        level = Bridge.Hero.getLevel(unit) or 1
+    elseif type(Bridge.Unit.getLevel) == "function" then
+        level = Bridge.Unit.getLevel(unit) or 1
+    end
+    local atkInterval = (readout and (readout.finalInterval or readout.atkInterval))
+        or (type(Bridge.Unit.getAttackInterval) == "function" and Bridge.Unit.getAttackInterval(unit))
+        or 1.50
     return {
         unit     = unit,
         pid      = pid,
         own      = pid ~= nil,
+        isHero   = isHeroUnit,
+        structure = Bridge.Unit.isStructure(unit) == true,
+        neutral  = neutral,
         friendly = friendly,
         name     = option ~= nil and option.name or Bridge.Unit.name(unit),
         tag      = option ~= nil and option.tag or nil,
         primary  = option ~= nil and option.primary or nil,
         icon     = iconFor(unit, option),
-        level    = math.max(1, Bridge.Hero.getLevel(unit) or 1),
+        level    = math.max(1, level),
         hp       = math.max(0, Bridge.Unit.getHp(unit) or 0),
         maxHp    = maxHp,
         mp       = math.max(0, Bridge.Unit.getState(unit, Bridge.CONST.UNIT_STATE_MANA) or 0),
         maxMp    = Bridge.Unit.getState(unit, Bridge.CONST.UNIT_STATE_MAX_MANA) or 0,
-        str      = Bridge.Hero.getStr(unit, true) or 0,
-        agi      = Bridge.Hero.getAgi(unit, true) or 0,
-        int      = Bridge.Hero.getInt(unit, true) or 0,
+        str      = isHeroUnit and (Bridge.Hero.getStr(unit, true) or 0) or 0,
+        agi      = isHeroUnit and (Bridge.Hero.getAgi(unit, true) or 0) or 0,
+        int      = isHeroUnit and (Bridge.Hero.getInt(unit, true) or 0) or 0,
         dmg      = math.floor((Bridge.Unit.getBaseDamage(unit) or 0) + 0.5),
         armor    = math.floor((Bridge.Unit.getArmor(unit) or 0) + 0.5),
         physRes  = (readout and readout.physRes) or (total and math.floor((total.physRes or 0) + 0.5)) or 0,
         magRes   = (readout and readout.magRes) or (total and math.floor((total.magRes or 0) + 0.5)) or 0,
-        atkInterval = (readout and readout.finalInterval) or (readout and readout.atkInterval) or 1.50,
+        atkInterval = atkInterval,
         aspd     = (readout and readout.aspd) or (total and math.floor((total.aspd or 0) + 0.5)) or 0,
         shield   = (readout and readout.shield) or 0,
         spd      = math.floor((Bridge.Unit.getMoveSpeed(unit) or 0) + 0.5),
@@ -407,15 +443,19 @@ local function renderSpec(d)
     end
 
     if not d.own then
+        local kind = d.isHero and "英雄" or (d.structure and "建筑" or "单位")
+        local relation = d.neutral and "中立" or (d.friendly and "友军" or "敌军")
+        local relHex = d.neutral and "c5d0e0" or (d.friendly and "38bdf8" or "f87171")
         Bridge.UI.setTexture(_specIcon, d.icon)
-        _specBar.setFillTex(d.friendly and UiLayoutCfg.tex.barMp or UiLayoutCfg.tex.accentRed)
+        _specBar.setFillTex(d.neutral and UiLayoutCfg.tex.barGold
+            or (d.friendly and UiLayoutCfg.tex.barMp or UiLayoutCfg.tex.accentRed))
         _specBar.setRatio(d.maxHp > 0 and d.hp / d.maxHp or 0)
         setShow(_specBar.root, true)
         setPips(false, 0)
-        Bridge.UI.setText(_tagText, d.friendly and ct("38bdf8", "[友军英雄]") or ct("f87171", "[敌方英雄]"))
+        Bridge.UI.setText(_tagText, ct(relHex, "[" .. relation .. kind .. "]"))
         local bCnt = #d.buffs
         Bridge.UI.setText(_specText,
-            (d.friendly and ct("38bdf8", "协防战友") or ct("f87171", "敌方头领"))
+            ct(relHex, relation .. kind)
             .. "  " .. ct("c5d0e0", bCnt > 0 and ("状态 " .. bCnt .. " 项") or "无附加状态"))
         return
     end
@@ -779,38 +819,73 @@ local function render(d)
     _hpBar.setText(hpStr)
 
     _mpBar.setRatio(mpRatio)
-    _mpBar.setText(ct("ffffff", fmt(d.mp) .. " / " .. fmt(d.maxMp)))
+    if d.maxMp > 0 then
+        _mpBar.setText(ct("ffffff", fmt(d.mp) .. " / " .. fmt(d.maxMp)))
+    else
+        _mpBar.setText("")
+    end
 
     if d.own then
         Bridge.UI.setText(_nameText, ct("f5f2eb", d.name))
+    elseif d.neutral then
+        Bridge.UI.setText(_nameText, ct("c5d0e0", d.name))
     elseif d.friendly then
         Bridge.UI.setText(_nameText, ct("38bdf8", d.name))
     else
         Bridge.UI.setText(_nameText, ct("f87171", d.name))
     end
 
-    -- 3 行结构化核心属性：第 1 行 攻 / 物抗 / 魔抗；第 2 行 攻间 / 攻速 / 移速；第 3 行 力 / 敏 / 智
-    local dmgPct = t and math.floor((t.dmgPct or 0) + 0.5) or 0
-    local dmgChip = ct("c5d0e0", "攻 ") .. ct("ffd166", fmt(d.dmg))
-    if dmgPct > 0 then
-        dmgChip = dmgChip .. ct("4ade80", "(+" .. dmgPct .. "%)")
-    end
-    local physChip = ct("c5d0e0", "物抗 ") .. ct("fb923c", tostring(d.physRes or 0))
-    local magChip = ct("c5d0e0", "魔抗 ") .. ct("38bdf8", tostring(d.magRes or 0) .. "%")
-
+    local sep = _dockW >= 0.270 and "  " or " "
     local ivStr = string.format("%.2fs", d.atkInterval or 1.50)
     local ivChip = ct("c5d0e0", "攻间 ") .. ct("ffd166", ivStr)
-    local aspdChip = ct("c5d0e0", "攻速 ") .. ct("38bdf8", "+" .. tostring(d.aspd or 0) .. "%")
     local spdChip = ct("c5d0e0", "速 ") .. ct("4ade80", tostring(d.spd))
+    local row1, row2, row3
 
-    local sep = _dockW >= 0.270 and "  " or " "
-    local row1 = table.concat({ dmgChip, physChip, magChip }, sep)
-    local row2 = table.concat({ ivChip, aspdChip, spdChip }, sep)
-    local row3 = table.concat({
-        ct("c5d0e0", "力 ") .. ct("f5f2eb", fmt(d.str)),
-        ct("c5d0e0", "敏 ") .. ct("f5f2eb", fmt(d.agi)),
-        ct("c5d0e0", "智 ") .. ct("f5f2eb", fmt(d.int)),
-    }, _dockW >= 0.270 and "    " or "  ")
+    if not d.isHero then
+        -- 普通单位/建筑：攻击 / 护甲（含减伤）/ 攻间 / 移速 / 血量 / 魔法 / 等级
+        local armorMit = 0
+        if d.armor > 0 then
+            local k = 0.06
+            armorMit = math.floor((d.armor * k / (1 + d.armor * k)) * 100 + 0.5)
+        end
+        local armorChip = ct("c5d0e0", "护甲 ") .. ct("fb923c", tostring(d.armor))
+        if armorMit > 0 then
+            armorChip = armorChip .. ct("94a3b8", "(-" .. armorMit .. "%)")
+        end
+        row1 = table.concat({
+            ct("c5d0e0", "攻 ") .. ct("ffd166", fmt(d.dmg)),
+            armorChip,
+        }, sep)
+        row2 = table.concat({
+            ivChip,
+            spdChip,
+            ct("c5d0e0", "等级 ") .. ct("ffd166", tostring(d.level)),
+        }, sep)
+        local hpChip = ct("c5d0e0", "生命 ") .. ct("4ade80", fmt(d.hp) .. "/" .. fmt(d.maxHp))
+        if d.maxMp > 0 then
+            local mpChip = ct("c5d0e0", "魔法 ") .. ct("38bdf8", fmt(d.mp) .. "/" .. fmt(d.maxMp))
+            row3 = table.concat({ hpChip, mpChip }, sep)
+        else
+            row3 = hpChip
+        end
+    else
+        -- 3 行结构化核心属性：第 1 行 攻 / 物抗 / 魔抗；第 2 行 攻间 / 攻速 / 移速；第 3 行 力 / 敏 / 智
+        local dmgPct = t and math.floor((t.dmgPct or 0) + 0.5) or 0
+        local dmgChip = ct("c5d0e0", "攻 ") .. ct("ffd166", fmt(d.dmg))
+        if dmgPct > 0 then
+            dmgChip = dmgChip .. ct("4ade80", "(+" .. dmgPct .. "%)")
+        end
+        local physChip = ct("c5d0e0", "物抗 ") .. ct("fb923c", tostring(d.physRes or 0))
+        local magChip = ct("c5d0e0", "魔抗 ") .. ct("38bdf8", tostring(d.magRes or 0) .. "%")
+        local aspdChip = ct("c5d0e0", "攻速 ") .. ct("38bdf8", "+" .. tostring(d.aspd or 0) .. "%")
+        row1 = table.concat({ dmgChip, physChip, magChip }, sep)
+        row2 = table.concat({ ivChip, aspdChip, spdChip }, sep)
+        row3 = table.concat({
+            ct("c5d0e0", "力 ") .. ct("f5f2eb", fmt(d.str)),
+            ct("c5d0e0", "敏 ") .. ct("f5f2eb", fmt(d.agi)),
+            ct("c5d0e0", "智 ") .. ct("f5f2eb", fmt(d.int)),
+        }, _dockW >= 0.270 and "    " or "  ")
+    end
     Bridge.UI.setText(_statText, row1)
     Bridge.UI.setText(_statRow2Text, row2)
     Bridge.UI.setText(_statRow3Text, row3)
@@ -835,16 +910,24 @@ local function refresh()
     end
     local lpId = Bridge.Player.idOf(lp)
     local ownHero = type(_providers.getHero) == "function" and _providers.getHero(lp) or Entity.getHero(lpId)
+
+    -- 失效句柄清理（被移除的单位句柄可能被引擎复用）
+    if _lastPicked ~= nil then
+        local okAlive, alive = pcall(Bridge.Unit.isAlive, _lastPicked)
+        if not okAlive or alive ~= true then
+            _lastPicked = nil
+        end
+    end
+
+    -- 本机英雄优先；否则展示最近一次选中的普通单位/建筑/敌方英雄
+    _selected = nil
     local okSel, isSel = pcall(Bridge.Unit.isSelected, ownHero, lp)
     if okSel and isSel == true then
         _selected = ownHero
-    elseif _selected == ownHero then
-        _selected = nil
-    end
-    if _selected ~= nil then
-        local okHero, heroFlag = pcall(Bridge.Unit.isHero, _selected)
-        if not okHero or heroFlag ~= true then
-            _selected = nil
+    elseif _lastPicked ~= nil then
+        local okPick, picked = pcall(Bridge.Unit.isSelected, _lastPicked, lp)
+        if okPick and picked == true then
+            _selected = _lastPicked
         end
     end
 
@@ -1156,24 +1239,20 @@ local function build()
         end
     end)
 
-    local function isHeroUnit(u)
-        local ok, res = pcall(Bridge.Unit.isHero, u)
-        return ok and res == true
-    end
     Bridge.onUnitSelected(function(u, p)
         if p ~= nil and not Bridge.Player.isLocal(p) then
             return
         end
-        if isHeroUnit(u) then
-            _selected = u
+        if u ~= nil and u ~= 0 then
+            _lastPicked = u
         end
     end)
     Bridge.onUnitDeselected(function(u, p)
         if p ~= nil and not Bridge.Player.isLocal(p) then
             return
         end
-        if _selected == u then
-            _selected = nil
+        if _lastPicked == u then
+            _lastPicked = nil
         end
     end)
 

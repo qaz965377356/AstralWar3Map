@@ -423,7 +423,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Render War3 Lua UI scenes to PNG and audit layout.")
     parser.add_argument(
         "--scenes",
-        default="lobby,combat,combat_coop4,draft,portals,equip,skills,shop,event,talents,meta,victory",
+        default="lobby,combat,combat_coop4,unit_target,draft,portals,equip,skills,shop,event,talents,meta,victory",
         help="Comma-separated scene IDs to render",
     )
     parser.add_argument("--hero", default=None, help="Optional hero ID override (e.g. H001, H003, H008)")

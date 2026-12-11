@@ -474,7 +474,9 @@ function SpireSkills.syncHeroBaseStats(unit)
     })
 
     local totals = AttrManager.getTotal(targetKey) or {}
-    local maxHp = math.max(100, math.floor(totals.hp or totalHp))
+    local hpPctMult = 1.0 + math.max(-0.5, (totals.hpPct or 0) / 100.0)
+    local dmgPctMult = 1.0 + math.max(-0.5, (totals.dmgPct or 0) / 100.0)
+    local maxHp = math.max(100, math.floor((totals.hp or totalHp) * hpPctMult))
     local prevMax = Bridge.Unit.getMaxHp(unit) or maxHp
     local curHp = Bridge.Unit.getHp(unit) or maxHp
     local hpRatio = prevMax > 0 and math.max(0.05, math.min(1.0, curHp / prevMax)) or 1.0
@@ -486,7 +488,7 @@ function SpireSkills.syncHeroBaseStats(unit)
     elseif Bridge.Unit.isAlive(unit) and curHp > maxHp then
         Bridge.Unit.setHp(unit, maxHp)
     end
-    Bridge.Unit.setBaseDamage(unit, math.max(1, math.floor(totals.dmg or totalDmg)))
+    Bridge.Unit.setBaseDamage(unit, math.max(1, math.floor((totals.dmg or totalDmg) * dmgPctMult)))
     if Bridge.Unit.setArmor then
         if Balance.combat.useCustomResist then
             -- 启用自定义物抗直减后将引擎原生护甲归零，杜绝双套物理减免叠加
@@ -577,7 +579,9 @@ function SpireSkills.registerUnit(unit, opts)
         cooldowns = { q = 0, w = 0, e = 0, r = 0, d = 0 },
         dashCd = 0,
         cdrTimers = {},
-        flags = {}, -- 专属肉鸽祝福标记
+        flags = {}, -- 专属肉鸽祝福与继承进化被动标记
+        inheritedPassives = {}, -- 已继承的进化被动 ID 列表（有序）
+        evoAutoShieldTimer = 0,
         mana = hcfg.base.mp,
         maxMana = hcfg.base.mp,
         dragonForm = false,
@@ -620,15 +624,81 @@ function SpireSkills.registerUnit(unit, opts)
     return st
 end
 
-function SpireSkills.unregisterUnit(unit)
+function SpireSkills.unregisterUnit(unit, opts)
     stopAstralBeam(unit, true)
     stopWhaleUlt(unit, true)
     local st = _states[unit]
     if st then
         cancelCdrTimer(st, nil)
-        AttrManager.clearTarget(st.attrKey)
+        if opts and opts.keepAttrs then
+            AttrManager.removeSource(st.attrKey, "hero_level")
+            AttrManager.removeSource(st.attrKey, "spire_skill_buff")
+        else
+            AttrManager.clearTarget(st.attrKey)
+        end
         _states[unit] = nil
     end
+end
+
+---无损迁移旧英雄等级、技能点、血蓝比例与已继承进化被动到新进化英雄
+function SpireSkills.transferState(oldStateSnap, newUnit, newHeroId, opts)
+    local newSt = _states[newUnit]
+    if not oldStateSnap or not newSt then
+        return false
+    end
+    opts = opts or {}
+    -- 1. 恢复已继承被动与祝福标记
+    if type(oldStateSnap.flags) == "table" then
+        for k, v in pairs(oldStateSnap.flags) do
+            if v == true then
+                newSt.flags[k] = true
+            end
+        end
+    end
+    if type(oldStateSnap.inheritedPassives) == "table" then
+        newSt.inheritedPassives = {}
+        for i = 1, #oldStateSnap.inheritedPassives do
+            newSt.inheritedPassives[i] = oldStateSnap.inheritedPassives[i]
+        end
+    end
+
+    -- 2. 同步等级并自动重分配对应技能点（保持与当前等级一致的总技能成长）
+    local targetLv = math.max(1, math.floor(oldStateSnap.level or 1))
+    if targetLv > newSt.level then
+        SpireSkills.syncLevelTo(newUnit, targetLv)
+    end
+    newSt.exp = oldStateSnap.exp or 0
+
+    -- 先保留与旧英雄大致一致的 Q/W/E/R 投入等级（其余保留在 skillPoints 供玩家微调）
+    local oldSkills = oldStateSnap.skills or {}
+    local targetSkills = {
+        q = math.max(1, oldSkills.q or 1),
+        w = oldSkills.w or 0,
+        e = oldSkills.e or 0,
+        r = oldSkills.r or 0,
+    }
+    for _, slot in ipairs({ "q", "w", "e", "r" }) do
+        local wantLv = targetSkills[slot] or 0
+        while (newSt.skills[slot] or 0) > 0 and (newSt.skills[slot] or 0) < wantLv and newSt.skillPoints > 0 do
+            local ok = SpireSkills.upgradeSkill(newUnit, slot)
+            if not ok then
+                break
+            end
+        end
+    end
+
+    -- 3. 恢复血量与法力比例（进化转职保底至少 65% HP / 75% MP）
+    SpireSkills.syncHeroBaseStats(newUnit)
+    local maxHp = Bridge.Unit.getMaxHp(newUnit) or newSt.maxHpCache or 600
+    local hpRatio = math.max(opts.minHpRatio or 0.65, math.min(1.0, oldStateSnap.hpRatio or 1.0))
+    if Bridge.Unit.isAlive(newUnit) then
+        Bridge.Unit.setHp(newUnit, math.max(1, math.floor(maxHp * hpRatio)))
+    end
+    local mpRatio = math.max(opts.minMpRatio or 0.75, math.min(1.0, oldStateSnap.mpRatio or 1.0))
+    newSt.mana = math.min(newSt.maxMana, math.floor(newSt.maxMana * mpRatio))
+    syncUnitMana(newUnit, newSt)
+    SpireSkills.syncHeroSpec(newUnit)
+    return true
 end
 
 function SpireSkills.getState(unit)
@@ -838,6 +908,14 @@ function SpireSkills.tick(dt)
             end
             if st.teamDmgAmpRemain > 0 then
                 st.teamDmgAmpRemain = math.max(0, st.teamDmgAmpRemain - dt)
+            end
+            if st.flags.evo_hawke_auto_shield then
+                st.evoAutoShieldTimer = (st.evoAutoShieldTimer or 0) + dt
+                if st.evoAutoShieldTimer >= 8.0 then
+                    st.evoAutoShieldTimer = 0
+                    local mh = Bridge.Unit.getMaxHp(u) or st.maxHpCache or 600
+                    applyShield(st, math.floor(mh * 0.12), 4.5)
+                end
             end
             if st.dragonForm then
                 local hcfg = Balance.heroes[st.heroId]
@@ -2121,6 +2199,31 @@ function SpireSkills.cast(unit, slot, opts)
         if st.heroId == "H005" and st.flags.dk_endless_flame and killedInCast > 0 then
             st.mana = math.min(st.maxMana, st.mana + killedInCast * 15)
             syncUnitMana(unit, st)
+        end
+        -- 可继承进化被动：破军击杀回血 / 龙骑余烬震荡 / 青莲剑意追击 / 圣女星芒折射 / 蓝鲸寒潮溅射
+        if st.flags.evo_warlord_kill_heal and killedInCast > 0 and Bridge.Unit.isAlive(unit) then
+            local mh = Bridge.Unit.getMaxHp(unit) or st.maxHpCache or 600
+            local ch = Bridge.Unit.getHp(unit) or mh
+            Bridge.Unit.setHp(unit, math.min(mh, ch + math.max(10, math.floor(mh * 0.03 * killedInCast))))
+        end
+        local primaryTarget = targets[1]
+        if primaryTarget and Bridge.Unit.isAlive(primaryTarget) then
+            local extraProcDmg = SpireSkills.computeSkillDamage(unit, slot, 32, 0.45)
+            if st.flags.evo_dk_ember_nova and st.heroId ~= "H005" then
+                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "magic", element = "fire", isSecondary = true })
+            end
+            if st.flags.evo_sword_qi and st.heroId ~= "H008" then
+                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "magic", element = "thunder", isSecondary = true })
+            end
+            if st.flags.evo_astral_refract and st.heroId ~= "H009" and targets[2] and Bridge.Unit.isAlive(targets[2]) then
+                Damage.fire({ source = unit, target = targets[2], amount = extraProcDmg, type = "magic", element = "light", isSecondary = true })
+            end
+            if st.flags.evo_whale_tide and st.heroId ~= "H010" then
+                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "magic", element = "water", isSecondary = true })
+            end
+            if st.flags.evo_ranger_split and st.heroId ~= "H007" then
+                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "physical", isSecondary = true })
+            end
         end
     end
 

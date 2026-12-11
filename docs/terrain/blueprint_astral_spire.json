@@ -1,5 +1,5 @@
 {
-  "name": "Astral Spire 12-Room Roguelike Grid",
+  "name": "Astral Spire Survival Arena",
   "grid": {
     "cells": 96,
     "tile_size": 128,
@@ -13,124 +13,30 @@
   },
   "rooms": [
     {
-      "id": "act1_courtyard",
-      "label": "Act1 古庭石阵",
+      "id": "arena_main",
+      "label": "星穹生存古庭 · 无限刷潮战场",
       "act": 1,
-      "kind": "combat",
-      "cx": -4352, "cy": 3968, "hx": 1024, "hy": 1024,
-      "base_tile": "Lgrs", "accent_tile": "Vcbp", "border_tile": "Lgrd",
-      "blight": false, "layout": "four_pillars",
-      "doodads": ["LRrk", "LTlt", "YOlp"]
-    },
-    {
-      "id": "act1_bridge",
-      "label": "Act1 断桥水渠",
-      "act": 1,
-      "kind": "combat",
-      "cx": -1450, "cy": 3968, "hx": 1024, "hy": 1024,
-      "base_tile": "Lgrd", "accent_tile": "Vcbp", "border_tile": "Ldrt",
-      "blight": false, "layout": "canal_bridge",
-      "doodads": ["LTlt", "YOlp"]
-    },
-    {
-      "id": "act2_gallery",
-      "label": "Act2 白玉回廊",
-      "act": 2,
-      "kind": "combat",
-      "cx": 1450, "cy": 3968, "hx": 1024, "hy": 1024,
-      "base_tile": "Ysqd", "accent_tile": "Ywmb", "border_tile": "Yrtl",
-      "blight": false, "layout": "statue_gallery",
-      "doodads": ["YTst", "YTft", "YOlp"]
-    },
-    {
-      "id": "act2_octagon",
-      "label": "Act2 圣坛八角台",
-      "act": 2,
-      "kind": "combat",
-      "cx": 4352, "cy": 3968, "hx": 1024, "hy": 1024,
-      "base_tile": "Yrtl", "accent_tile": "Ywmb", "border_tile": "Ysqd",
-      "blight": false, "layout": "octagon_ring",
-      "doodads": ["YTst", "YOlp"]
-    },
-    {
-      "id": "act3_obsidian",
-      "label": "Act3 黑曜祭坛",
-      "act": 3,
-      "kind": "combat",
-      "cx": -4352, "cy": 0, "hx": 1024, "hy": 1024,
-      "base_tile": "Yblm", "accent_tile": "Vrck", "border_tile": "Lrok",
-      "blight": true, "layout": "four_pillars",
-      "doodads": ["LRrk", "YOlp"]
-    },
-    {
-      "id": "act3_fourgates",
-      "label": "Act3 炼狱四门",
-      "act": 3,
-      "kind": "combat",
-      "cx": -1450, "cy": 0, "hx": 1024, "hy": 1024,
-      "base_tile": "Vrck", "accent_tile": "Yblm", "border_tile": "Lrok",
-      "blight": true, "layout": "cross_plaza",
-      "doodads": ["LRrk", "YTft"]
-    },
-    {
-      "id": "shop_camp",
-      "label": "黑市营地",
-      "act": 0,
-      "kind": "shop",
-      "cx": 1450, "cy": 0, "hx": 1024, "hy": 1024,
-      "base_tile": "Ybtl", "accent_tile": "Ysqd", "border_tile": "Yrtl",
-      "blight": false, "layout": "open_plaza",
-      "doodads": ["YOlp", "YTst"]
-    },
-    {
-      "id": "event_sanctum",
-      "label": "虚空秘室",
-      "act": 0,
-      "kind": "event",
-      "cx": 4352, "cy": 0, "hx": 1024, "hy": 1024,
-      "base_tile": "Yblm", "accent_tile": "Ywmb", "border_tile": "Ysqd",
-      "blight": false, "layout": "octagon_ring",
-      "doodads": ["YTft", "YOlp"]
-    },
-    {
-      "id": "hub_hall",
-      "label": "塔底大厅",
-      "act": 0,
-      "kind": "hub",
-      "cx": -4352, "cy": -3968, "hx": 1024, "hy": 1152,
-      "base_tile": "Ysqd", "accent_tile": "Ywmb", "border_tile": "Ybtl",
-      "blight": false, "layout": "hub_plaza",
-      "doodads": ["YTst", "YOlp"]
-    },
-    {
-      "id": "boss_act1",
-      "label": "5F 骸骨墓室",
-      "act": 1,
-      "kind": "boss",
-      "cx": -1450, "cy": -3968, "hx": 1088, "hy": 1152,
-      "base_tile": "Ldro", "accent_tile": "Vcbp", "border_tile": "Lrok",
-      "blight": true, "layout": "boss_arena",
-      "doodads": ["LRrk", "YOlp"]
-    },
-    {
-      "id": "boss_act2",
-      "label": "10F 极寒玉殿",
-      "act": 2,
-      "kind": "boss",
-      "cx": 1450, "cy": -3968, "hx": 1088, "hy": 1152,
-      "base_tile": "Ywmb", "accent_tile": "Ysqd", "border_tile": "Yrtl",
-      "blight": false, "layout": "boss_arena",
-      "doodads": ["YTst", "YOlp"]
-    },
-    {
-      "id": "boss_act3",
-      "label": "15F 深渊王座",
-      "act": 3,
-      "kind": "boss",
-      "cx": 4352, "cy": -3968, "hx": 1088, "hy": 1152,
-      "base_tile": "Yblm", "accent_tile": "Vrck", "border_tile": "Ybtl",
-      "blight": true, "layout": "boss_arena",
-      "doodads": ["YTft", "LRrk", "YOlp"]
+      "kind": "survival_arena",
+      "cx": 0, "cy": 0, "hx": 2688, "hy": 2688,
+      "base_tile": "Lgrd", "accent_tile": "Vcbp", "border_tile": "Yblm",
+      "blight": false, "layout": "survival_arena",
+      "doodads": ["LRrk", "YTst", "YOlp"],
+      "fountains": [
+        { "id": "north", "label": "北境星辉圣泉", "x": 0,     "y": 2048 },
+        { "id": "south", "label": "南境星辉圣泉", "x": 0,     "y": -2048 },
+        { "id": "east",  "label": "东境星辉圣泉", "x": 2048,  "y": 0 },
+        { "id": "west",  "label": "西境星辉圣泉", "x": -2048, "y": 0 }
+      ],
+      "spawn_rings": [
+        { "x": 0,     "y": 2300 },
+        { "x": 1620,  "y": 1620 },
+        { "x": 2300,  "y": 0 },
+        { "x": 1620,  "y": -1620 },
+        { "x": 0,     "y": -2300 },
+        { "x": -1620, "y": -1620 },
+        { "x": -2300, "y": 0 },
+        { "x": -1620, "y": 1620 }
+      ]
     }
   ]
 }

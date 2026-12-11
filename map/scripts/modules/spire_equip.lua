@@ -1,35 +1,81 @@
----[L3] 《碎渊高塔》轻量 4 格基础装备系统 + 一键熔炼星尘（AS6）
----定位：占总战力 ~20%~32%，只提供稳健基础数值面板，不设繁琐合成树与喧宾夺主全屏暗金。
+---[L3] 《碎渊高塔》极简 6 格金币直升装备系统
+---定位：无繁琐词条与合成树；未购为 Lv.0，点击花费金币买为 Lv.1，再点击同一格子升级至 Lv.10 MAX。
 local AttrManager = require "core.attr_manager"
 local EventBus = require "core.event_bus"
 local Balance = require "config.spire_balance_cfg"
-local Content = require "config.spire_content_cfg"
 
 local SpireEquip = {}
 
-SpireEquip.SLOTS = { "weapon", "armor", "trinket", "boots" }
+SpireEquip.SLOTS = Balance.simpleEquipOrder or { "weapon", "aspd_glove", "armor", "vamp_mask", "arcane_staff", "boots" }
+SpireEquip.MAX_LEVEL = Balance.simpleEquipMaxLevel or 10
 
-local _byPid = {} -- pid -> { slots = { weapon=item, ... }, stash = {} }
-local _itemSeq = 0
+local _byPid = {} -- pid -> { levels = { slot = 0..10 }, primary = "str"|"agi"|"int" }
 
 local function ensure(pid)
     if not _byPid[pid] then
+        local lv = {}
+        for i = 1, #SpireEquip.SLOTS do
+            lv[SpireEquip.SLOTS[i]] = 0
+        end
         _byPid[pid] = {
-            slots = {},
-            stash = {},
+            levels = lv,
             primary = "str",
         }
     end
     return _byPid[pid]
 end
 
+local function rarityForLevel(lv)
+    if lv <= 0 then
+        return 1
+    elseif lv <= 2 then
+        return 1
+    elseif lv <= 4 then
+        return 2
+    elseif lv <= 6 then
+        return 3
+    elseif lv <= 8 then
+        return 4
+    elseif lv == 9 then
+        return 5
+    end
+    return 6
+end
+
+local function colorForLevel(lv)
+    if lv <= 2 then
+        return "e2e8f0"
+    elseif lv <= 4 then
+        return "4ade80"
+    elseif lv <= 6 then
+        return "38bdf8"
+    elseif lv <= 8 then
+        return "c084fc"
+    elseif lv == 9 then
+        return "f59e0b"
+    end
+    return "ef4444"
+end
+
 function SpireEquip.initPlayer(pid, primaryAttr)
     local st = ensure(pid)
-    st.slots = {}
-    st.stash = {}
+    for i = 1, #SpireEquip.SLOTS do
+        st.levels[SpireEquip.SLOTS[i]] = 0
+    end
     st.primary = primaryAttr or "str"
     AttrManager.removeSource(pid, "spire_equip")
     return st
+end
+
+function SpireEquip.setPrimaryAttr(pid, primaryAttr)
+    if pid == nil or not primaryAttr then
+        return
+    end
+    local st = ensure(pid)
+    if st.primary ~= primaryAttr then
+        st.primary = primaryAttr
+        SpireEquip.recalc(pid)
+    end
 end
 
 function SpireEquip.clearPlayer(pid)
@@ -37,53 +83,9 @@ function SpireEquip.clearPlayer(pid)
     AttrManager.removeSource(pid, "spire_equip")
 end
 
----按楼层确定装备品阶（1..5）
-function SpireEquip.tierForFloor(floor, bonusTier)
-    local f = math.max(1, math.floor(tonumber(floor) or 1))
-    local tier = 1
-    if f >= 12 then
-        tier = 5
-    elseif f >= 8 then
-        tier = 4
-    elseif f >= 5 then
-        tier = 3
-    elseif f >= 2 then
-        tier = 2
-    end
-    return math.min(5, math.max(1, tier + (bonusTier or 0)))
-end
-
----生成一件基础装备（确定性数值，无超模词条）
-function SpireEquip.generateItem(slot, tier, primaryAttr)
-    local t = math.min(5, math.max(1, math.floor(tier or 1)))
-    local tpl = assert(Content.equipTemplates[slot], "invalid equip slot: " .. tostring(slot))
-    local statsDef = assert(Balance.equipSlotStats[slot][t], "missing slot stats")
-    local tierInfo = Balance.equipTiers[t]
-
-    _itemSeq = _itemSeq + 1
-    local stats = {}
-    for k, v in pairs(statsDef) do
-        if k == "primary" then
-            local pk = primaryAttr or "str"
-            stats[pk] = (stats[pk] or 0) + v
-        else
-            stats[k] = v
-        end
-    end
-
-    return {
-        uid = _itemSeq,
-        slot = slot,
-        slotName = tpl.slotName,
-        tier = t,
-        tierName = tierInfo.name,
-        color = tierInfo.color,
-        name = tpl.names[t] or tpl.names[1],
-        icon = tpl.icons[t] or tpl.icons[1],
-        model = tpl.model,
-        stats = stats,
-        salvageValue = tierInfo.salvage,
-    }
+function SpireEquip.getLevel(pid, slot)
+    local st = ensure(pid)
+    return st.levels[slot] or 0
 end
 
 ---重算并写入 AttrManager("spire_equip")
@@ -92,64 +94,125 @@ function SpireEquip.recalc(pid)
     local total = {}
     for i = 1, #SpireEquip.SLOTS do
         local slot = SpireEquip.SLOTS[i]
-        local item = st.slots[slot]
-        if item and item.stats then
-            for k, v in pairs(item.stats) do
+        local lv = st.levels[slot] or 0
+        if lv > 0 then
+            local stats = Balance.getSimpleEquipStats(slot, lv, st.primary)
+            for k, v in pairs(stats) do
                 total[k] = (total[k] or 0) + v
             end
         end
     end
     AttrManager.setSource(pid, "spire_equip", total)
-    EventBus.emit("ON_SPIRE_EQUIP_CHANGED", { pid = pid, slots = st.slots, total = total })
+    EventBus.emit("ON_SPIRE_EQUIP_CHANGED", { pid = pid, levels = st.levels, total = total })
     return total
 end
 
----穿戴装备（返回被替换下来的旧装备，若无则返回 nil）
-function SpireEquip.equip(pid, item)
-    if not item or not item.slot then
+---购买或升级指定装备格（Lv.0 -> 1 购买，Lv.1..9 -> +1 升级，Lv.10 拦截）
+---@param pid integer
+---@param slot string
+---@param currentGold number
+---@return boolean, table|string, number|nil
+function SpireEquip.buyOrUpgrade(pid, slot, currentGold)
+    local def = Balance.simpleEquips[slot]
+    if not def then
+        return false, "invalid_slot"
+    end
+    local st = ensure(pid)
+    local curLv = st.levels[slot] or 0
+    if curLv >= SpireEquip.MAX_LEVEL then
+        return false, "max_level"
+    end
+    local cost = Balance.getSimpleEquipCost(slot, curLv)
+    if not cost then
+        return false, "max_level"
+    end
+    if (tonumber(currentGold) or 0) < cost then
+        return false, "insufficient_gold", cost
+    end
+    local nextLv = curLv + 1
+    st.levels[slot] = nextLv
+    SpireEquip.recalc(pid)
+    return true, {
+        action = curLv == 0 and "bought" or "upgraded",
+        slot = slot,
+        name = def.name,
+        level = nextLv,
+        cost = cost,
+        isMax = nextLv >= SpireEquip.MAX_LEVEL,
+    }
+end
+
+---测试或辅助场景直接设置装备等级
+function SpireEquip.setLevel(pid, slot, level)
+    if not Balance.simpleEquips[slot] then
+        return false
+    end
+    local st = ensure(pid)
+    st.levels[slot] = math.max(0, math.min(SpireEquip.MAX_LEVEL, math.floor(tonumber(level) or 0)))
+    SpireEquip.recalc(pid)
+    return true
+end
+
+function SpireEquip.getSlotView(pid, slot)
+    local def = Balance.simpleEquips[slot]
+    if not def then
         return nil
     end
     local st = ensure(pid)
-    local prev = st.slots[item.slot]
-    st.slots[item.slot] = item
-    SpireEquip.recalc(pid)
-    return prev
+    local lv = st.levels[slot] or 0
+    local isMax = lv >= SpireEquip.MAX_LEVEL
+    local nextCost = Balance.getSimpleEquipCost(slot, lv)
+    local curStats = Balance.getSimpleEquipStats(slot, lv, st.primary)
+    local nextStats = isMax and curStats or Balance.getSimpleEquipStats(slot, lv + 1, st.primary)
+    return {
+        slot = slot,
+        name = def.name,
+        shortName = def.shortName,
+        icon = def.icon,
+        desc = def.desc,
+        maxDesc = def.maxDesc,
+        level = lv,
+        maxLevel = SpireEquip.MAX_LEVEL,
+        owned = lv > 0,
+        isMax = isMax,
+        nextCost = nextCost,
+        rarity = rarityForLevel(lv),
+        color = colorForLevel(lv),
+        stats = curStats,
+        nextStats = nextStats,
+    }
 end
 
----智能拾取：若新装阶数高于当前槽位则自动穿戴并熔炼旧装，否则直接熔炼新装返星尘
-function SpireEquip.smartAcquire(pid, item)
-    local st = ensure(pid)
-    local cur = st.slots[item.slot]
-    if cur == nil then
-        SpireEquip.equip(pid, item)
-        return { action = "equipped", equipped = item, salvagedGold = 0 }
+function SpireEquip.getAllViews(pid)
+    local out = {}
+    for i = 1, #SpireEquip.SLOTS do
+        out[i] = SpireEquip.getSlotView(pid, SpireEquip.SLOTS[i])
     end
-    if item.tier > cur.tier then
-        local old = SpireEquip.equip(pid, item)
-        return { action = "upgraded", equipped = item, salvaged = old, salvagedGold = old.salvageValue or 0 }
-    end
-    return { action = "salvaged", salvaged = item, salvagedGold = item.salvageValue or 0 }
-end
-
----一键熔炼指定物品
-function SpireEquip.salvageItem(item)
-    if not item then
-        return 0
-    end
-    return math.max(0, math.floor(item.salvageValue or 0))
+    return out
 end
 
 function SpireEquip.getSlots(pid)
-    return ensure(pid).slots
+    local st = ensure(pid)
+    local out = {}
+    for i = 1, #SpireEquip.SLOTS do
+        local slot = SpireEquip.SLOTS[i]
+        local lv = st.levels[slot] or 0
+        if lv > 0 then
+            out[slot] = SpireEquip.getSlotView(pid, slot)
+        end
+    end
+    return out
 end
 
 function SpireEquip.getTotalBonus(pid)
     local st = ensure(pid)
     local total = {}
     for i = 1, #SpireEquip.SLOTS do
-        local item = st.slots[SpireEquip.SLOTS[i]]
-        if item and item.stats then
-            for k, v in pairs(item.stats) do
+        local slot = SpireEquip.SLOTS[i]
+        local lv = st.levels[slot] or 0
+        if lv > 0 then
+            local stats = Balance.getSimpleEquipStats(slot, lv, st.primary)
+            for k, v in pairs(stats) do
                 total[k] = (total[k] or 0) + v
             end
         end

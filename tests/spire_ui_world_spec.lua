@@ -1,6 +1,6 @@
 -- 《碎渊高塔 / Astral Spire》实机世界交互与 UI 同步全链路回归测试
--- 覆盖：UiSync 大厅选人+AI/启程、原生命令卡施法接线、实体传送门步入自动切房、
---       Boss 红圈预警->AI闪避->到期扣血、局终特效与定时器零泄漏、UI 快照完整性。
+-- 覆盖：UiSync 大厅选人+AI/启程、原生命令卡施法接线、6格装备金币直点升级、
+--       杀敌3选1进化转职、Boss 红圈预警->AI闪避->到期扣血、局终特效与定时器零泄漏。
 package.path = "scripts/?.lua;scripts/?/init.lua;" .. package.path
 
 local function noop() end
@@ -176,7 +176,7 @@ local function makeWorld()
 end
 
 -- ============================================================================
--- 用例 1：UiSync 大厅选主角+AI 启程 -> 原生命令卡施法 -> 清房传送门步入自动切层
+-- 用例 1：UiSync 大厅选主角+AI 启程 -> 原生施法 -> 6格装备直点升级 -> 进化3选1 -> UI 快照
 -- ============================================================================
 do
     local w = makeWorld()
@@ -192,14 +192,14 @@ do
     local Mode = w.load("modes.astral_spire")
     local Entity = w.load("core.entity")
     local UiSync = w.load("core.ui_sync")
-    local SpireWorld = w.load("modules.spire_world")
+    local SpireEquip = w.load("modules.spire_equip")
     local SpireUI = w.load("ui.spire_ui")
 
     -- 通过 UiSync 字符串协议配置大厅并启程（玩家 0 选破军 H001 + AI 霍克 H004 + N2）
     UiSync.request("spire_lobby_cfg", "hero=H001;ai=H004;diff=2")
     UiSync.request("spire_start", "1")
-    eq(Mode.getState().floor, 1, "UiSync spire_start enters 1F")
-    assert(w.camerasPanned >= 2, "camera panned on hub and 1F entry")
+    eq(Mode.getState().floor, 1, "UiSync spire_start starts survival match")
+    assert(w.camerasPanned >= 2, "camera panned on hub and arena entry")
     local heroCheck = Entity.getHero(0)
     assert(w.lastCameraBounds ~= nil and heroCheck.x >= w.lastCameraBounds[1] and heroCheck.x <= w.lastCameraBounds[3],
         "camera bounds must enclose hero X coordinate")
@@ -207,8 +207,9 @@ do
         "camera bounds must enclose hero Y coordinate")
     eq(w.lastCameraXY[1], heroCheck.x, "camera pans directly to hero X")
     eq(w.lastCameraXY[2], heroCheck.y, "camera pans directly to hero Y")
+    assert(w.effectsCreated >= 8, "spawnArenaFountains created 4 fountain effects")
 
-    -- 模拟 War3 原生技能栏触发青莲剑仙 Q（A046）与破军 Q（A005）
+    -- 模拟 War3 原生技能栏触发破军 Q（A005）
     local hero = Entity.getHero(0)
     local mob = Mode.getState().roomEnemies[1]
     local hpBefore = mob.hp
@@ -225,68 +226,48 @@ do
     eq(aiRes.action, "cast_q", "Hawke AI casts Q when within melee range")
     assert(mob.hp < mobHpBeforeAI, "Hawke AI Q dealt real damage to enemy")
 
-    -- 清空 1F 后自动生成北侧实体传送门光柱，主角走入 1 号门范围自动切 2F
-    for i = 1, #Mode.getState().roomEnemies do
-        local e = Mode.getState().roomEnemies[i]
-        e.hp = 0
-        for d = 1, #w.deaths do w.deaths[d](e, hero) end
-    end
-    local portals = SpireWorld.getActivePortals()
-    assert(#portals >= 2, "clearing 1F spawned north portal beams")
+    -- 通过 UiSync 点击底栏装备购买与升级
+    Mode.getState().stardust[0] = 500
+    UiSync.request("spire_equip_click", "weapon")
+    eq(SpireEquip.getLevel(0, "weapon"), 1, "spire_equip_click buys weapon Lv.1")
+    UiSync.request("spire_equip_click", "weapon")
+    eq(SpireEquip.getLevel(0, "weapon"), 2, "spire_equip_click upgrades weapon to Lv.2")
 
-    -- 先验证三选一未选时不会误踩传送门，再通过 PanelDraft 的字符串同步 "draft_pick" 选中第 1 张流派遗物
-    hero.x, hero.y = portals[1].x + 20, portals[1].y - 10
-    SpireWorld.tick(0.5, Mode.getState())
-    eq(Mode.getState().floor, 1, "portal waits until player finishes 3-choice draft")
-
+    -- 触发进化 3 选 1 并通过 draft_pick 字符串同步选择第 1 张进化英雄
+    Mode.triggerEvolutionDraft(0, false)
+    local beforeHeroId = Mode.getState().heroChoices[0]
     UiSync.request("draft_pick", "1")
-    local relicList = w.load("systems.relic_system").list(0)
-    assert(relicList ~= nil and #relicList >= 1, "draft_pick string payload granted selected relic")
+    local afterHeroId = Mode.getState().heroChoices[0]
+    assert(afterHeroId ~= beforeHeroId, "draft_pick evolves hero to selected candidate")
+    assert(#(Mode.getState().inheritedPassives[0] or {}) >= 2, "inheritedPassives records old and new passives")
 
-    -- 选完流派后再次步入传送门，顺利进入 2F
-    SpireWorld.tick(0.5, Mode.getState())
-    eq(Mode.getState().floor, 2, "walking into portal after draft transitions to 2F")
-
-    -- UI 快照校验（含阶段二新增的遗物/流派/难度/头像只读字段）
+    -- UI 快照校验（20m 计时、下位首领倒计时、进化进度、6 件装备视图、难度）
     local snap = SpireUI.getSnapshot(0)
-    assert(snap ~= nil and snap.floor == 2 and snap.heroId == "H001", "UI snapshot accurate on 2F")
+    assert(snap ~= nil and snap.durationSec == 1200, "UI snapshot exposes 20m duration")
+    assert(snap.nextBossSec ~= nil and snap.nextBossSec <= 300, "UI snapshot exposes next boss countdown")
     assert(#snap.skillRows == 4 and snap.skillRows[1].unlocked == true, "UI snapshot exposes Q/W/E/R progression")
-    assert(type(snap.relics) == "table" and #snap.relics >= 1 and snap.relics[1].icon ~= nil,
-        "UI snapshot exposes owned relics with icon and rarity")
-    assert(type(snap.synergyCounts) == "table" and type(snap.synergyTiers) == "table",
-        "UI snapshot exposes synergy counts and tiers")
-    assert(type(snap.difficultyName) == "string" and snap.difficultyName ~= "",
-        "UI snapshot exposes difficulty display name")
-    assert(type(snap.heroChoices) == "table" and snap.heroChoices[0] == "H001",
-        "UI snapshot exposes heroChoices for battle card avatars")
+    assert(type(snap.equipViews) == "table" and #snap.equipViews == 6, "UI snapshot exposes 6 simple equip views")
+    assert(type(snap.inheritedPassives) == "table" and #snap.inheritedPassives >= 2, "UI snapshot exposes inherited passives")
+    assert(type(snap.difficultyName) == "string" and snap.difficultyName ~= "", "UI snapshot exposes difficulty display name")
 end
 
 -- ============================================================================
--- 用例 2：Boss 红圈预警 -> AI 霍克闪避成功 -> 站圈主角吃伤 -> 局终零特效泄漏
+-- 用例 2：Boss 红圈预警 -> AI 霍克闪避 -> 剑仙 W 折返 -> 局终零特效泄漏
 -- ============================================================================
 do
     local w = makeWorld()
     w.load("modules.main").start()
-    eq(w.masterVolume, 0.5, "startup lowers master volume to 50% by default")
-    for i = 1, #w.chatHandlers do
-        local h = w.chatHandlers[i]
-        if h.fn and (h.exact and "-vol 30" == h.prefix or (not h.exact and string.sub("-vol 30", 1, #h.prefix) == h.prefix)) then
-            h.fn(0, "-vol 30")
-        end
-    end
-    eq(w.masterVolume, 0.3, "chat -vol 30 sets local master volume to 30%")
     local Mode = w.load("modes.astral_spire")
     local Entity = w.load("core.entity")
     local SpireWorld = w.load("modules.spire_world")
     local AIPartner = w.load("modules.spire_ai_partner")
 
     Mode.beginClimb()
-    Mode.enterFloor(5, { kind = "boss", roomId = "boss_act1" })
+    local boss = Mode.spawnScheduledBoss(1)
+    assert(boss ~= nil, "scheduled Boss 1 spawned")
     local hero = Entity.getHero(0)
     local ai = AIPartner.getUnit()
-    local boss = Mode.getState().roomEnemies[1]
 
-    -- AI 初始与主角站在红圈内，触发红圈预警后 AI 执行 step 自动闪出圈外，主角不动吃伤
     ai.x, ai.y = hero.x + 20, hero.y
     local heroHpBefore = hero.hp
     local aiHpBefore = ai.hp
@@ -294,7 +275,6 @@ do
     local dodgeRes = AIPartner.step(0.5, { leader = hero, enemies = Mode.getState().roomEnemies })
     eq(dodgeRes.action, "dodge_telegraph", "AI dodged Boss telegraph before detonation")
 
-    -- 触发 1.8s 到期爆炸回调
     local lastTimer = w.afterTimers[#w.afterTimers]
     assert(lastTimer ~= nil, "boss shock timer scheduled")
     lastTimer.fn()
@@ -320,22 +300,21 @@ do
 
     -- 校验剑仙 W (A047) 飞剑从英雄真实 (X,Y) 出发 -> 飞往目标点 -> 追踪折返回移动后的英雄位置
     wSi.load("modules.spire_skills").syncLevelTo(siHero, 2)
-    siHero.x, siHero.y = -4300, 3500
+    siHero.x, siHero.y = -300, -200
     wSi.fxMoves = {}
-    local targetX, targetY = -3800, 4100
+    local targetX, targetY = 200, 300
     for i = 1, #wSi.spellHandlers do
         wSi.spellHandlers[i](siHero, "A047", targetX, targetY, nil)
     end
     assert(#wSi.fxMoves >= 1 and wSi.fxMoves[1].kind == "create", "SwordImmortal W spawned boomerang effect")
-    eq(wSi.fxMoves[1].x, -4300, "W boomerang starts at hero X")
-    eq(wSi.fxMoves[1].y, 3500, "W boomerang starts at hero Y (not truncated to targetY)")
+    eq(wSi.fxMoves[1].x, -300, "W boomerang starts at hero X")
+    eq(wSi.fxMoves[1].y, -200, "W boomerang starts at hero Y")
     local boomTimer = wSi.everyTimers[#wSi.everyTimers]
     assert(boomTimer ~= nil, "W boomerang 0.04s flight timer registered")
-    -- 模拟飞出并到达目标点，英雄此时移动到 (-4100, 3650)，飞剑必须追踪折返回新英雄坐标并停止
     local reachedTarget = false
     for step = 1, 60 do
         if step == 20 then
-            siHero.x, siHero.y = -4100, 3650
+            siHero.x, siHero.y = -100, -50
         end
         if not boomTimer.cancelled then
             local res = boomTimer.fn()
@@ -349,7 +328,7 @@ do
     assert(reachedTarget, "W boomerang reached target point before returning")
     assert(boomTimer.cancelled, "W boomerang returned to moved hero and cleanly ended")
     local finalPos = wSi.fxMoves[#wSi.fxMoves]
-    assert(math.abs(finalPos.x - (-4100)) < 110 and math.abs(finalPos.y - 3650) < 110,
+    assert(math.abs(finalPos.x - (-100)) < 110 and math.abs(finalPos.y - (-50)) < 110,
         "W boomerang tracked and returned to hero's live position")
 
     -- 校验怪物池绝不包含 ugrm（石像形态不可攻击）
@@ -360,10 +339,10 @@ do
         end
     end
 
-    -- 局终清理：所有常驻特效必须成对销毁（含新注册的 Match.onFinish UI 清理无报错）
+    -- 局终清理：所有常驻特效必须成对销毁
     Mode.finishMatch("victory")
     eq(w.effectsCreated, w.effectsDestroyed, "all world effects destroyed cleanly on match finish")
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  spire_ui_world_spec: UiSync, native cast, portals, boss shock & cleanup passed!")
+print("PASS  spire_ui_world_spec: UiSync, native cast, 6-equip click, evolution, boss shock & cleanup passed!")

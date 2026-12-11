@@ -437,7 +437,9 @@ do
     w.killUnit(h0, st.roomEnemies[1])
     eq(Coop.hasDowned(0), false, "3rd down in same room cannot spawn tombstone (max=2)")
 
-    -- P1、P2 也全部阵亡 -> 判定团灭结束
+    -- P1、P2 复活币清零并全部阵亡 -> 判定团灭结束
+    st.reviveTokens[1] = 0
+    st.reviveTokens[2] = 0
     w.killUnit(h1, st.roomEnemies[1])
     w.killUnit(h2, st.roomEnemies[1])
     assert(Match.isOver(), "all heroes down triggers match defeat")
@@ -472,46 +474,17 @@ do
     eq(lb[1].pid, 0, "P0 leads damage leaderboard")
     assert(Coop.computeMvpSummary({ 0, 1 }):find("输出MVP") ~= nil, "MVP summary contains damage MVP")
 
-    -- 进入 2F 商店测试独立货架与复活币/刷新
-    assert(Mode.enterFloor(2, { kind = "shop", label = "黑市营地" }))
+    -- 验证多人独立 6 格金币购买/升级装备（P0 升甲不影响 P1）与实时战报 MVP
     local st = Mode.getState()
     st.stardust[0] = 2000
     st.stardust[1] = 2000
-
-    local tokOk, tokCnt = Mode.shopPurchase(0, "revive_token", 1)
-    assert(tokOk and tokCnt == 1, "buy 1st revive token")
-    local tokOk2, tokCnt2 = Mode.shopPurchase(0, "revive_token", 1)
-    assert(tokOk2 and tokCnt2 == 2, "buy 2nd revive token")
-    local tokFail, tokReason = Mode.shopPurchase(0, "revive_token", 1)
-    assert(not tokFail and tokReason == "max_tokens", "3rd revive token blocked at max=2")
-
-    local buyOk0 = Mode.shopPurchase(0, "relic", 1)
-    assert(buyOk0, "P0 buys relic 1")
-    eq(st.shopInventories[0].relics[1].sold, true, "P0 relic 1 marked sold")
-    eq(st.shopInventories[1].relics[1].sold, false, "P1 relic 1 must remain unsold")
-
-    local eqItem0 = st.shopInventories[0].equips[1].item
-    local eqItem1 = st.shopInventories[1].equips[1].item
-    if Balance.heroes.H001.primary == "str" and eqItem0.stats and eqItem0.stats.str then
-        assert(eqItem0.stats.str > 0, "P0 equip matches str")
-    end
-    local oldRelicP0 = st.shopInventories[0].relics[2].id
-    local refOk = Mode.shopPurchase(0, "refresh", 1)
-    assert(refOk, "P0 refresh shop succeeds")
-    assert(st.shopInventories[0].relics[1].sold == false, "refreshed P0 shelf resets sold state")
-    eq(st.shopInventories[1].relics[1].sold, false, "P1 shelf unaffected by P0 refresh")
-    assert(oldRelicP0 ~= nil, "prior relic id recorded")
-
-    -- 进入 3F 奇遇测试多玩家独立抉择（全员完成后才开放传送门）
-    assert(Mode.enterFloor(3, { kind = "event", label = "虚空奇遇" }))
-    local okEv0 = Mode.resolveEvent(0, 1)
-    assert(okEv0, "P0 resolves event choice 1")
-    eq(st.currentEvent.resolved, false, "event waits for P1 before global resolve")
-    eq(Mode.resolveEvent(0, 1), false, "P0 cannot resolve twice")
-    local okEv1 = Mode.resolveEvent(1, 2)
-    assert(okEv1, "P1 resolves event choice 2")
-    eq(st.currentEvent.resolved, true, "all human players resolved event")
-    eq(#w.errors, 0, "shop/event isolation suite has zero errors")
+    local SpireEquip = w.load("modules.spire_equip")
+    local okB0, resB0 = Mode.buyOrUpgradeEquip(0, "weapon")
+    assert(okB0 and resB0.level == 1, "P0 buys weapon Lv.1")
+    eq(SpireEquip.getLevel(1, "weapon"), 0, "P1 weapon remains Lv.0")
+    local okFail, failReason = Mode.buyOrUpgradeEquip(0, "invalid_slot")
+    assert(not okFail and failReason == "invalid_slot", "invalid equip slot rejected")
+    eq(#w.errors, 0, "coop equip isolation & MVP suite has zero errors")
 end
 
 -- ============================================================================
@@ -548,13 +521,11 @@ do
     local rec = Meta.getRecord(0)
     eq(rec.soulShards, 600 - 60 - 80 - 120, "soulShards deducted accurately")
 
-    -- 大厅选择起手流派 frost，开局应自带 1 件极寒遗物 + 40 初始星尘 + 额外重随
-    Mode.configureLobby({ pid = 0, heroId = "H008", aiEnabled = false, difficulty = 1, starterSynergy = "frost" })
+    -- 大厅选择英雄开局，验证 talentGoldLv 注入初始金币
+    Mode.configureLobby({ pid = 0, heroId = "H008", aiEnabled = false, difficulty = 1 })
     assert(Mode.beginClimb())
     local st = Mode.getState()
-    assert(st.stardust[0] >= 40, "talentGoldLv grants >= 40 starting stardust")
-    local counts = SpireSynergy.getCounts(0)
-    assert((counts.frost or 0) >= 1, "starterSynergy frost grants tier-1 frost relic at 1F")
+    assert(st.stardust[0] >= 170, "talentGoldLv grants +50 starting gold on top of base 120")
 
     -- 测试房间内闪步位移、护盾与 5s CD（基于英雄当前所在房间坐标向前冲刺）
     local hero = Entity.getHero(0)
@@ -616,25 +587,20 @@ do
     SpireSkills.syncLevelTo(h0, 6)
     SpireSkills.syncLevelTo(h1, 6)
 
-    -- 5F Act 1：8.5s 震荡 + 13.5s 冲锋 -> 撞击后触发 2.2s +20% 易伤
-    assert(Mode.enterFloor(5, { kind = "boss", label = "地穴暴君" }))
-    eq(BossAI.getBossVulnerabilityMult(), 1.0, "5F starts at 1.0x vulnerability")
-    local boss5 = Mode.getState().roomEnemies[1]
-    assert(boss5 ~= nil, "5F Boss spawned")
+    -- 5m Boss 1 (Act 1)：8.5s 震荡 + 13.5s 冲锋 -> 撞击后触发 2.2s +20% 易伤
+    local boss5 = Mode.spawnScheduledBoss(1)
+    eq(BossAI.getBossVulnerabilityMult(), 1.0, "5m Boss starts at 1.0x vulnerability")
+    assert(boss5 ~= nil, "5m Boss spawned")
     h0.x, h0.y = boss5.x + 200, boss5.y
     h1.x, h1.y = boss5.x - 200, boss5.y
-    -- 跑到 15.8s：13.5s 触发冲锋预警 + 1.5s 后冲锋落地并进入 2.2s 失衡
     w.step(15.6)
-    approx(BossAI.getBossVulnerabilityMult(), 1.20, 1e-4, "5F Boss stagger vulnerability = 1.20")
-    -- 2.6s 后失衡恢复
+    approx(BossAI.getBossVulnerabilityMult(), 1.20, 1e-4, "5m Boss stagger vulnerability = 1.20")
     w.step(2.6)
-    approx(BossAI.getBossVulnerabilityMult(), 1.00, 1e-4, "5F Boss vulnerability returns to 1.00")
+    approx(BossAI.getBossVulnerabilityMult(), 1.00, 1e-4, "5m Boss vulnerability returns to 1.00")
 
-    -- 10F Act 2：极寒分摊与寒冰囚笼
-    assert(Mode.enterFloor(10, { kind = "boss", label = "霜骸大巫妖" }))
-    local boss10 = Mode.getState().roomEnemies[1]
-    assert(boss10 ~= nil, "10F Boss spawned")
-    -- 双人站近同一位置，9.5s 分摊圈出现，+2.4s 落地触发多人分摊成功播报
+    -- 10m Boss 2 (Act 2)：极寒分摊与寒冰囚笼
+    local boss10 = Mode.spawnScheduledBoss(2)
+    assert(boss10 ~= nil, "10m Boss spawned")
     h0.x, h0.y = boss10.x + 120, boss10.y
     h1.x, h1.y = boss10.x + 150, boss10.y
     local preBcast = #w.broadcasts
@@ -646,7 +612,7 @@ do
             break
         end
     end
-    assert(foundShareMsg, "10F frost share boon triggers when 2 players stand together")
+    assert(foundShareMsg, "10m frost share boon triggers when 2 players stand together")
 
     -- 继续推进至 15.5s，触发寒冰囚笼并击碎返还全队 CD
     local okQ = SpireSkills.cast(h1, "q", { enemies = { boss10 } })
@@ -661,12 +627,12 @@ do
             break
         end
     end
-    assert(prisonUnit ~= nil, "10F ice prison unit spawned at 15s")
+    assert(prisonUnit ~= nil, "10m ice prison unit spawned at 15s")
     w.killUnit(prisonUnit, h1)
     assert(not w.B.Unit.isPaused(h0) and not w.B.Unit.isPaused(h1), "destroying ice prison unpauses heroes")
 
-    -- 15F Act 3：深渊炽链扯断反噬 + 末日陨星净土庇护
-    assert(Mode.enterFloor(15, { kind = "boss", label = "深渊魔王" }))
+    -- 15m Boss 3 (Act 3)：深渊炽链扯断反噬 + 末日陨星净土庇护
+    local boss15 = Mode.spawnScheduledBoss(3)
     local AttrManager = w.load("core.attr_manager")
     SpireSkills.syncLevelTo(h0, 15)
     SpireSkills.syncLevelTo(h1, 15)
@@ -676,8 +642,7 @@ do
     SpireSkills.syncHeroBaseStats(h1)
     w.B.Unit.setHp(h0, w.B.Unit.getMaxHp(h0))
     w.B.Unit.setHp(h1, w.B.Unit.getMaxHp(h1))
-    local boss15 = Mode.getState().roomEnemies[1]
-    assert(boss15 ~= nil, "15F Boss spawned")
+    assert(boss15 ~= nil, "15m Boss spawned")
     boss15.hp = boss15.maxHp
     -- 14s 触发炽链，将两名英雄拉开 >=520 码测试扯断反噬 3.5% Boss 生命
     h0.x, h0.y = boss15.x - 100, boss15.y
@@ -752,39 +717,15 @@ do
     assert(h0.y > cdY and (sk.dashCd or 0) >= 2.5, "dash usable again after 5.5s cooldown")
     SpireUI.refresh()
 
-    -- 清空 1F 触发双人三选一：任意一名队友未选完时，无论直接调用还是同步点击选门都必须拦截
-    local enemies1 = Mode.getState().roomEnemies
-    for i = 1, #enemies1 do
-        w.killUnit(enemies1[i], h0)
-    end
-    eq(Mode.procedure:current(), "room_reward", "clearing 1F enters room_reward")
-    local gOk1, gErr1 = Mode.choosePortal(1)
-    assert(not gOk1 and gErr1 == "draft_pending", "blocked when P0 & P1 still have pending drafts")
-
-    assert(Draft.pick(0, 1), "P0 finishes 1F draft first")
-    local gOk2, gErr2 = Mode.choosePortal(1)
-    assert(not gOk2 and gErr2 == "draft_pending", "still blocked while P1 has not picked draft")
-    w.sync.spire_portal(0, "1")
-    eq(Mode.getState().floor, 1, "UI spire_portal sync also cannot bypass pending teammate draft")
-
-    assert(Draft.pick(1, 1), "P1 finishes 1F draft")
-    local gOk3 = Mode.choosePortal(1)
-    assert(gOk3 and Mode.getState().floor == 2, "advances to 2F once ALL players finished draft")
-
-    -- 2F 战斗房间清场后：若 P0 选完而 P1 掉线/退出，自动解除阻塞可立即进门
-    if Mode.getState().currentRoomKind ~= "combat" then
-        assert(Mode.enterFloor(2, { kind = "combat", label = "幻境试炼" }))
-    end
-    local enemies2 = Mode.getState().roomEnemies
-    for i = 1, #enemies2 do
-        w.killUnit(enemies2[i], h0)
-    end
-    assert(Draft.pick(0, 1), "P0 picks 2F draft")
-    local bOk, bErr = Mode.choosePortal(1)
-    assert(not bOk and bErr == "draft_pending", "still waits for P1 on 2F")
+    -- 触发双人进化 3 选 1 并通过 spire_equip_click 买装升级，确认全流程零错误
+    Mode.getState().stardust[0] = 500
+    w.sync.spire_equip_click(0, "weapon")
+    eq(w.load("modules.spire_equip").getLevel(0, "weapon"), 1, "UI sync spire_equip_click buys Lv.1")
+    Mode.triggerEvolutionDraft(0, true)
+    Mode.triggerEvolutionDraft(1, true)
+    assert(Draft.pick(0, 1), "P0 picks evolution card 1")
+    assert(Draft.pick(1, 1), "P1 picks evolution card 1")
     w.leaves[1](1) -- P1 离开游戏
-    local afterLeaveOk = Mode.choosePortal(1)
-    assert(afterLeaveOk and Mode.getState().floor == 3, "leaving teammate unblocks choosePortal immediately")
 
     Mode.finishMatch("victory")
     eq(w.B.Effect._created, w.B.Effect._destroyed, "UI+match finish cleans all persistent effects")
@@ -835,44 +776,29 @@ do
     eq(h0.y, sy0, "VK_F ignored while modal is open (Y)")
     UiPool.close("spire_skills")
 
-    -- 4) 3F -> 4F 商店：验证 floor:index 防双击跳层与满血回血防扣费
-    assert(Mode.enterFloor(3, { kind = "combat", roomId = "act1_courtyard" }))
-    local enemies3 = Mode.getState().roomEnemies
-    for i = 1, #enemies3 do
-        w.killUnit(enemies3[i], h0)
-    end
-    -- 误关三选一后可通过 Draft.reopen 重新打开
+    -- 4) 进化 3 选 1 误关恢复 + 2阶进化点击保留形态(draft_skip) + 装备金币不足反例拦截
+    Mode.triggerEvolutionDraft(0, true)
     PanelDraft.close()
     eq(PanelDraft.isVisible(), false, "PanelDraft closed")
     eq(Draft.reopen(0), true, "Draft.reopen restores pending draft modal")
     eq(PanelDraft.isVisible(), true, "PanelDraft visible again after reopen")
-    assert(Draft.pick(0, 1))
-    assert(Draft.pick(1, 1))
+    assert(Draft.pick(0, 1), "1st evolution picked")
 
-    -- 3F 选 1 号门 (shop_camp) 进入 4F 商店；重复发同一包 "3:1" 必须被楼层守卫拦截，不能直接跳过 4F 商店冲进 5F Boss
-    w.sync.spire_portal(0, "3:1")
-    eq(Mode.getState().floor, 4, "3:1 advances to 4F shop")
-    eq(Mode.getState().currentRoomKind, "shop", "4F is shop")
-    w.sync.spire_portal(0, "3:1")
-    eq(Mode.getState().floor, 4, "duplicate 3:1 packet does NOT skip 4F shop into 5F Boss")
+    -- 第 2 次进化提供 skipText，点击 draft_skip 保留当前形态加全属性
+    local heroAfterEvo1 = Mode.getState().heroChoices[0]
+    Mode.triggerEvolutionDraft(0, true)
+    w.sync.draft_skip(0, "1")
+    eq(Mode.getState().heroChoices[0], heroAfterEvo1, "draft_skip keeps current hero morphology")
+    eq(PanelDraft.isVisible(), false, "draft_skip closes PanelDraft")
 
-    -- 满血购买回血被拒且不扣星尘
-    h0.hp = h0.maxHp
-    local goldBefore = Mode.getState().stardust[0]
-    local okHeal, healErr = Mode.shopPurchase(0, "heal", 1)
-    eq(okHeal, false)
-    eq(healErr, "full_hp")
-    eq(Mode.getState().stardust[0], goldBefore, "full HP heal attempt spends zero stardust")
+    -- 金币不足购买装备时扣费 0
+    Mode.getState().stardust[0] = 10
+    local okBuyLow, errBuyLow = Mode.buyOrUpgradeEquip(0, "weapon")
+    eq(okBuyLow, false)
+    eq(errBuyLow, "insufficient_gold")
+    eq(Mode.getState().stardust[0], 10, "insufficient gold spends zero gold")
 
-    -- 5) 虚空奇遇房：P0 选完后 P1 掉线 -> 自动判定奇遇完成并刷出传送门
-    assert(Mode.enterFloor(3, { kind = "event", roomId = "event_sanctum" }))
-    w.sync.spire_event_pick(0, "1")
-    eq(Mode.getState().currentEvent.resolved, false, "event still waits for P1")
-    w.leaves[1](1) -- P1 掉线
-    eq(Mode.getState().currentEvent.resolved, true, "leaving teammate resolves void event")
-    eq(Mode.procedure:current(), "room_reward", "resolved void event transitions to room_reward")
-
-    -- 6) Coop.onPlayerLeft 清理墓碑特效不泄漏
+    -- 5) Coop.onPlayerLeft 清理墓碑特效不泄漏
     Coop.reset({ 0, 1 })
     local dummyHero = w.B.Unit.create(1, "H001", 0, 0)
     local dummyMate = w.B.Unit.create(0, "H004", 50, 0)

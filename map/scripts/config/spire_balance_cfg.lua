@@ -101,7 +101,18 @@ Balance.heroes = {
         name = "斗神·破军",
         role = "bruiser",
         roleLabel = "近战狂战",
+        combatStyle = "melee",
+        styleLabel = "近战",
         tag = "力量 · 蓄力破阵 · 血燃狂战",
+        evoPassive = {
+            id = "evo_h001",
+            name = "破军血战体",
+            shortName = "破军血怒",
+            icon = [[warlord\icons\BTNWarlordBloodStance.blp]],
+            desc = "攻击 +14%、力量 +14、吸血 +4%；每次击杀回复 3% 最大生命",
+            stats = { dmgPct = 14, str = 14, leech = 4, hp = 180 },
+            procKey = "evo_warlord_kill_heal",
+        },
         icon = [[warlord\icons\BTNWarlordBloodStance.blp]],
         specWidget = "warlord",
         primary = "str",
@@ -121,7 +132,18 @@ Balance.heroes = {
         name = "铁幕统帅·霍克",
         role = "guardian_support",
         roleLabel = "专职抗伤·辅助",
+        combatStyle = "melee",
+        styleLabel = "近战",
         tag = "力量 · 圣盾护卫 · 群疗破甲",
+        evoPassive = {
+            id = "evo_h004",
+            name = "铁幕壁垒之心",
+            shortName = "铁幕圣盾",
+            icon = [[ReplaceableTextures\CommandButtons\BTNHeroPaladin.blp]],
+            desc = "生命 +320、物抗 +22、魔抗 +10%、减伤 +8%；每 8 秒自动获得 12% 生命护盾",
+            stats = { hp = 320, physRes = 22, magRes = 10, dmgReduce = 8, armor = 5 },
+            procKey = "evo_hawke_auto_shield",
+        },
         icon = [[ReplaceableTextures\CommandButtons\BTNHeroPaladin.blp]],
         specWidget = "hawke",
         primary = "str",
@@ -142,7 +164,18 @@ Balance.heroes = {
         name = "炽焰龙裔·赤龙骑士",
         role = "hybrid_mage",
         roleLabel = "双形态龙法",
+        combatStyle = "ranged",
+        styleLabel = "远程",
         tag = "智力 · 双形态变龙 · 烈焰轰炸",
+        evoPassive = {
+            id = "evo_h005",
+            name = "炽焰龙裔血脉",
+            shortName = "炽焰龙血",
+            icon = [[dragonknight\icons\BTNDragonFormToggle.blp]],
+            desc = "智力 +14、技能增伤 +20%、攻速 +12%；施放技能触发周围烈焰余烬灼烧",
+            stats = { int = 14, spellAmp = 20, aspd = 12 },
+            procKey = "evo_dk_ember_nova",
+        },
         icon = [[dragonknight\icons\BTNDragonFormToggle.blp]],
         specWidget = "dragonknight",
         primary = "int",
@@ -163,7 +196,18 @@ Balance.heroes = {
         name = "逐风游侠·希尔维娅",
         role = "marksman",
         roleLabel = "敏捷射手",
+        combatStyle = "ranged",
+        styleLabel = "远程",
         tag = "敏捷 · 远程箭雨 · 穿刺风筝",
+        evoPassive = {
+            id = "evo_h007",
+            name = "逐风贯星矢",
+            shortName = "逐风连矢",
+            icon = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
+            desc = "敏捷 +14、攻速 +22%、攻间 -0.08s、暴击 +8%；普攻弹幕概率齐射追踪风矢",
+            stats = { agi = 14, aspd = 22, atkIntervalReduce = 0.08, crit = 8 },
+            procKey = "evo_ranger_split",
+        },
         icon = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
         specWidget = "ranger",
         primary = "agi",
@@ -183,7 +227,18 @@ Balance.heroes = {
         name = "青莲剑仙·清玄",
         role = "spellblade",
         roleLabel = "剑气法战",
+        combatStyle = "melee",
+        styleLabel = "近战",
         tag = "敏捷 · 御剑控场 · 逆血爆发",
+        evoPassive = {
+            id = "evo_h008",
+            name = "青莲剑意诀",
+            shortName = "青莲剑意",
+            icon = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
+            desc = "攻击 +12%、技伤 +14%、暴击伤害 +28%；普攻与施法附带剑气斩击",
+            stats = { dmgPct = 12, spellAmp = 14, critDmg = 28, agi = 10 },
+            procKey = "evo_sword_qi",
+        },
         icon = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
         specWidget = "swordimmortal",
         primary = "agi",
@@ -203,7 +258,18 @@ Balance.heroes = {
         name = "星穹圣女·露米娜",
         role = "beam_mage",
         roleLabel = "星光炮台",
+        combatStyle = "ranged",
+        styleLabel = "远程",
         tag = "智力 · 升空扫射 · 折射光波",
+        evoPassive = {
+            id = "evo_h009",
+            name = "星穹圣光折射",
+            shortName = "星穹折射",
+            icon = [[astral\icons\BTNAstralMaidenHero.blp]],
+            desc = "技伤 +22%、冷却缩减 +10%、法暴 +10%；技能命中折射额外星芒波",
+            stats = { spellAmp = 22, cdr = 10, spellCrit = 10, int = 12 },
+            procKey = "evo_astral_refract",
+        },
         icon = [[astral\icons\BTNAstralMaidenHero.blp]],
         specWidget = "astral",
         primary = "int",
@@ -223,7 +289,18 @@ Balance.heroes = {
         name = "深海蓝鲸·大肥鱼",
         role = "tide_weaver",
         roleLabel = "水系思维法",
+        combatStyle = "ranged",
+        styleLabel = "远程",
         tag = "智力 · 深海蓝鲸 · 思维链水法",
+        evoPassive = {
+            id = "evo_h010",
+            name = "深海共振思维",
+            shortName = "深海共振",
+            icon = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
+            desc = "技伤 +20%、冷却缩减 +12%、魔抗 +10%；施法引发深海寒潮减速与溅射",
+            stats = { spellAmp = 20, cdr = 12, magRes = 10, int = 14 },
+            procKey = "evo_whale_tide",
+        },
         icon = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
         specWidget = "dafeiyu",
         primary = "int",
@@ -405,6 +482,199 @@ Balance.shop = {
     relicPriceByRarity = { [1] = 140, [2] = 210, [3] = 320, [4] = 460 },
     equipPriceByTier = { [1] = 90, [2] = 150, [3] = 240, [4] = 360, [5] = 520 },
 }
+
+---20 分钟无限刷潮生存进化总表（唯一事实源）
+Balance.survival = {
+    durationSec = 1200, -- 20 分钟总时长
+    bossSchedule = {
+        { time = 300,  act = 1, id = "Ucrl", name = "地穴暴君·噬骨领主",   hp = 16000,  atk = 185, armor = 6,  shockMult = 2.05, goldReward = 420 },
+        { time = 600,  act = 2, id = "Ulic", name = "霜骸大巫妖·克尔苏加德", hp = 56000,  atk = 410, armor = 11, shockMult = 2.15, goldReward = 650 },
+        { time = 900,  act = 3, id = "Nplh", name = "炼狱督军·深渊行刑者", hp = 135000, atk = 640, armor = 15, shockMult = 2.25, goldReward = 900 },
+        { time = 1200, act = 3, isFinal = true, id = "Nplh", name = "深渊魔王·终焉主宰", hp = 260000, atk = 860, armor = 18, shockMult = 2.35, phaseShieldPct = 0.50, shieldHpPct = 0.22, goldReward = 1500 },
+    },
+    evolutionKills = { 30, 120, 300, 600 },
+    evolutionRepeatStep = 400,
+    evolutionTierBonus = { str = 6, agi = 6, int = 6, dmgPct = 8, spellAmp = 10, hp = 120 },
+    skipEvolutionBonus = { str = 28, agi = 28, int = 28, dmgPct = 22, hpPct = 18, spellAmp = 18 },
+    horde = {
+        spawnInterval = 2.5,
+        initialBatchCount = 8,
+        maxAliveBase = 48,
+        maxAliveCap = 72,
+        eliteInterval = 42.0,
+        fountainRadius = 260.0,
+        fountainHpPctPerSec = 0.12,
+        fountainMpPctPerSec = 0.15,
+    },
+}
+
+---计算给定进化阶数对应的下一次杀敌阈值
+function Balance.getNextEvolutionKills(stage)
+    local st = math.max(0, math.floor(tonumber(stage) or 0))
+    local tbl = Balance.survival.evolutionKills
+    local idx = st + 1
+    if tbl[idx] ~= nil then
+        return tbl[idx]
+    end
+    local last = tbl[#tbl] or 600
+    return last + (idx - #tbl) * (Balance.survival.evolutionRepeatStep or 400)
+end
+
+---计算 0..20 分钟任意时刻的无限刷潮与精英缩放数值
+function Balance.getSurvivalStats(elapsedSec, diffLevel, humanCount, hasAI)
+    local sec = math.max(0, tonumber(elapsedSec) or 0)
+    local minute = math.min(20, math.floor(sec / 60) + 1)
+    local act = minute <= 5 and 1 or (minute <= 12 and 2 or 3)
+    local diff = Balance.difficulties[diffLevel or 1] or Balance.difficulties[1]
+    local party = Balance.getPartyScale(humanCount, hasAI)
+
+    local baseMobHp = 260 * (1.235 ^ (minute - 1))
+    local baseMobAtk = 26 * (1.168 ^ (minute - 1))
+    local armor = math.floor(1 + (minute - 1) * 0.8)
+    local batchCount = math.min(14, 4 + math.floor((minute - 1) * 0.5))
+    local maxAlive = math.min(Balance.survival.horde.maxAliveCap,
+        math.floor((Balance.survival.horde.maxAliveBase + minute * 1.1) * math.min(1.45, 0.85 + party.count * 0.25)))
+    local killGold = math.floor((10 + minute * 2.5) * (1 + (diffLevel or 1) * 0.08))
+    local killExp = math.floor(18 + minute * 5.5)
+
+    return {
+        minute = minute,
+        act = act,
+        mobHp = math.max(80, math.floor(baseMobHp * diff.hpMult * party.hp)),
+        mobAtk = math.max(8, math.floor(baseMobAtk * diff.atkMult * party.atk)),
+        armor = armor,
+        physRes = math.floor(armor * 2.0),
+        magRes = math.min(35, math.floor(armor * 1.4)),
+        batchCount = math.max(3, math.floor(batchCount * math.max(0.85, party.count) + 0.5)),
+        maxAlive = maxAlive,
+        killGold = killGold,
+        killExp = killExp,
+        eliteHpMult = 3.2 + minute * 0.10,
+        eliteAtkMult = 1.35 + minute * 0.02,
+    }
+end
+
+---6 件极简金币直升装备（点击购买 Lv.1 -> 点击升级至 Lv.10 MAX）
+Balance.simpleEquipOrder = { "weapon", "aspd_glove", "armor", "vamp_mask", "arcane_staff", "boots" }
+Balance.simpleEquipMaxLevel = 10
+Balance.simpleEquips = {
+    weapon = {
+        slot = "weapon",
+        name = "狂战巨斧",
+        shortName = "巨斧",
+        icon = [[common\icons\BTNCommonBattleAxe.blp]],
+        buyCost = 80,
+        upgradeBaseCost = 100,
+        upgradeStepCost = 65,
+        perLevelStats = { dmg = 16, primary = 5 },
+        maxBonusStats = { dmgPct = 18, crit = 10 },
+        desc = "提升基础攻击与主属性",
+        maxDesc = "MAX突破：额外攻击 +18%，暴击 +10%",
+    },
+    aspd_glove = {
+        slot = "aspd_glove",
+        name = "疾风战刃",
+        shortName = "战刃",
+        icon = [[common\icons\BTNCommonLongsword.blp]],
+        buyCost = 80,
+        upgradeBaseCost = 100,
+        upgradeStepCost = 65,
+        perLevelStats = { aspd = 14, atkIntervalReduce = 0.03 },
+        maxBonusStats = { aspd = 40, atkIntervalReduce = 0.12 },
+        desc = "大幅提升攻速并缩短基础攻击间隔",
+        maxDesc = "MAX突破：攻速额外 +40%，攻间再降 0.12s",
+    },
+    armor = {
+        slot = "armor",
+        name = "泰坦重甲",
+        shortName = "重甲",
+        icon = [[common\icons\BTNCommonPlateArmor.blp]],
+        buyCost = 80,
+        upgradeBaseCost = 95,
+        upgradeStepCost = 60,
+        perLevelStats = { hp = 160, armor = 2, physRes = 10, magRes = 3 },
+        maxBonusStats = { hp = 600, dmgReduce = 10 },
+        desc = "提升最大生命与物抗/魔抗",
+        maxDesc = "MAX突破：生命额外 +600，全伤减免 +10%",
+    },
+    vamp_mask = {
+        slot = "vamp_mask",
+        name = "嗜血魔面",
+        shortName = "血面",
+        icon = [[common\icons\BTNCommonIronHelm.blp]],
+        buyCost = 90,
+        upgradeBaseCost = 110,
+        upgradeStepCost = 70,
+        perLevelStats = { leech = 1.6, hp = 70, dmg = 5 },
+        maxBonusStats = { leech = 6, dmgPct = 10 },
+        desc = "提供全能吸血与续航生存",
+        maxDesc = "MAX突破：全能吸血再 +6%，攻击 +10%",
+    },
+    arcane_staff = {
+        slot = "arcane_staff",
+        name = "秘法星杖",
+        shortName = "星杖",
+        icon = [[common\icons\BTNCommonArcaneStaff.blp]],
+        buyCost = 90,
+        upgradeBaseCost = 110,
+        upgradeStepCost = 70,
+        perLevelStats = { spellAmp = 9, cdr = 2.5, mp = 35 },
+        maxBonusStats = { spellAmp = 25, spellCrit = 12, cdr = 8 },
+        desc = "提升技能增伤、冷却缩减与法力上限",
+        maxDesc = "MAX突破：技伤再 +25%，法暴 +12%，CDR +8%",
+    },
+    boots = {
+        slot = "boots",
+        name = "迅影神靴",
+        shortName = "神靴",
+        icon = [[common\icons\BTNCommonLeatherBoots.blp]],
+        buyCost = 70,
+        upgradeBaseCost = 90,
+        upgradeStepCost = 55,
+        perLevelStats = { spd = 12, crit = 2.5, spellCrit = 2.0 },
+        maxBonusStats = { spd = 35, critDmg = 30, spellCritDmg = 30 },
+        desc = "提升移动速度与物理/法术暴击率",
+        maxDesc = "MAX突破：移速再 +35，双暴伤 +30%",
+    },
+}
+
+---获取极简装备当前升至下一级所需金币（Lv.0->1 为 buyCost，满级返回 nil）
+function Balance.getSimpleEquipCost(slot, curLevel)
+    local def = Balance.simpleEquips[slot]
+    if not def then
+        return nil
+    end
+    local lv = math.max(0, math.floor(tonumber(curLevel) or 0))
+    if lv >= Balance.simpleEquipMaxLevel then
+        return nil
+    end
+    if lv == 0 then
+        return def.buyCost
+    end
+    return def.upgradeBaseCost + (lv - 1) * def.upgradeStepCost
+end
+
+---计算指定槽位和等级（0..10）的极简装备累计属性表
+function Balance.getSimpleEquipStats(slot, level, primaryAttr)
+    local def = Balance.simpleEquips[slot]
+    local lv = math.max(0, math.min(Balance.simpleEquipMaxLevel, math.floor(tonumber(level) or 0)))
+    local out = {}
+    if not def or lv <= 0 then
+        return out
+    end
+    local pk = primaryAttr or "str"
+    for k, v in pairs(def.perLevelStats) do
+        local key = (k == "primary") and pk or k
+        out[key] = (out[key] or 0) + v * lv
+    end
+    if lv >= Balance.simpleEquipMaxLevel and def.maxBonusStats then
+        for k, v in pairs(def.maxBonusStats) do
+            local key = (k == "primary") and pk or k
+            out[key] = (out[key] or 0) + v
+        end
+    end
+    return out
+end
 
 ---护甲减伤计算工具（供战斗与数值测试共用）
 function Balance.armorMitigation(armor)

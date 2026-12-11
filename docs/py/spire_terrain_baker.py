@@ -124,6 +124,22 @@ def build_terrain(bp: Dict[str, Any]) -> Dict[str, Any]:
                         gt[iy][ix] = acc_i
                     elif layout == "boss_arena" and math.hypot(dx, dy) < hx * 0.72:
                         gt[iy][ix] = acc_i
+                    elif layout == "survival_arena":
+                        # 开放大战场：中央星穹圆盘 + 东西南北四向石砖大道 + 四座圣泉石台 + 外围暗金边框
+                        radial = math.hypot(dx, dy)
+                        near_fountain = False
+                        for f in room.get("fountains", []):
+                            if math.hypot(wx - float(f["x"]), wy - float(f["y"])) <= 260.0:
+                                near_fountain = True
+                                break
+                        if dx > hx - ts * 2.0 or dy > hy - ts * 2.0:
+                            gt[iy][ix] = bor_i
+                        elif near_fountain or radial <= 560.0:
+                            gt[iy][ix] = acc_i
+                        elif dx <= ts * 1.4 or dy <= ts * 1.4:
+                            gt[iy][ix] = acc_i
+                        else:
+                            gt[iy][ix] = base_i
                     elif layout == "hub_plaza" and math.hypot(dx, dy) < hx * 0.65:
                         gt[iy][ix] = acc_i
                     elif layout == "canal_bridge":
@@ -189,6 +205,30 @@ def build_terrain(bp: Dict[str, Any]) -> Dict[str, Any]:
                         "id": "YTst", "var": 0,
                         "x": cx + sx * 560.0, "y": cy + oy_off,
                         "z": 0.0, "angle": math.pi if sx > 0 else 0.0, "scale": 1.0,
+                    })
+        elif layout == "survival_arena":
+            # 大战场对称灯柱与四隅雕像石柱（彻底避开中心、四圣泉与 8 方向刷潮通道）
+            for sx in (-1, 1):
+                for sy in (-1, 1):
+                    doodads.append({
+                        "id": "YTst", "var": 0,
+                        "x": cx + sx * 960.0, "y": cy + sy * 960.0,
+                        "z": 0.0, "angle": math.atan2(-sy, -sx), "scale": 1.15,
+                    })
+                    doodads.append({
+                        "id": lamp_id, "var": 0,
+                        "x": cx + sx * 1240.0, "y": cy + sy * 1240.0,
+                        "z": 0.0, "angle": 0.0, "scale": 1.0,
+                    })
+            for f in room.get("fountains", []):
+                fx, fy = float(f["x"]), float(f["y"])
+                for side in (-1, 1):
+                    ox_l = side * 220.0 if abs(fx) < 100 else 0.0
+                    oy_l = side * 220.0 if abs(fy) < 100 else 0.0
+                    doodads.append({
+                        "id": lamp_id, "var": 0,
+                        "x": fx + ox_l, "y": fy + oy_l,
+                        "z": 0.0, "angle": 0.0, "scale": 0.95,
                     })
         elif layout in ("hub_plaza", "boss_arena"):
             for sx in (-1, 1):
@@ -304,7 +344,7 @@ def sync_w3i(cells: int) -> None:
     txt = W3I_PATH.read_text(encoding="utf-8", errors="replace")
     txt = re.sub(r'地图名称\s*=\s*".*?"', '地图名称 = "碎渊高塔 · Astral Spire"', txt)
     txt = re.sub(r'作者名字\s*=\s*".*?"', '作者名字 = "Astral Spire Team"', txt)
-    txt = re.sub(r'地图描述\s*=\s*".*?"', '地图描述 = "1-4人动作肉鸽爬塔 · 单人带AI守护伙伴 · 15层三幕+无尽冲层"', txt)
+    txt = re.sub(r'地图描述\s*=\s*".*?"', '地图描述 = "1-4人 20分钟无限刷潮生存进化 · 杀敌三选一转职 · 金币直升装备"', txt)
     txt = re.sub(r'推荐玩家\s*=\s*".*?"', '推荐玩家 = "1-4人（单人自动配AI伙伴）"', txt)
     txt = re.sub(r'地图宽度\s*=\s*\d+', f'地图宽度 = {cells}', txt)
     txt = re.sub(r'地图长度\s*=\s*\d+', f'地图长度 = {cells}', txt)
@@ -411,16 +451,29 @@ def audit_terrain(bp: Dict[str, Any]) -> List[str]:
     for r in bp["rooms"]:
         cx, cy = float(r["cx"]), float(r["cy"])
         c_cell = world_to_cell(cx, cy)
-        s_cell = world_to_cell(cx, cy - 640.0)
-        p_cell = world_to_cell(cx, cy + 680.0)
         comp = bfs_component(*c_cell)
         if not comp:
             issues.append(f"房间 {r['id']} 中心点不可通行")
             continue
-        if s_cell not in comp:
-            issues.append(f"房间 {r['id']} 出生点与中心不连通")
-        if p_cell not in comp:
-            issues.append(f"房间 {r['id']} 北侧传送门与中心不连通")
+        if r.get("layout") == "survival_arena":
+            h_cell = world_to_cell(cx, cy - 220.0)
+            if h_cell not in comp:
+                issues.append(f"场地 {r['id']} 英雄出生点与中心不连通")
+            for f in r.get("fountains", []):
+                f_cell = world_to_cell(float(f["x"]), float(f["y"]))
+                if f_cell not in comp:
+                    issues.append(f"场地 {r['id']} 圣泉 {f['id']} 与中心不连通")
+            for idx, sp in enumerate(r.get("spawn_rings", [])):
+                sp_cell = world_to_cell(float(sp["x"]), float(sp["y"]))
+                if sp_cell not in comp:
+                    issues.append(f"场地 {r['id']} 刷怪点 #{idx + 1} 与中心不连通")
+        else:
+            s_cell = world_to_cell(cx, cy - 640.0)
+            p_cell = world_to_cell(cx, cy + 680.0)
+            if s_cell not in comp:
+                issues.append(f"房间 {r['id']} 出生点与中心不连通")
+            if p_cell not in comp:
+                issues.append(f"房间 {r['id']} 北侧传送门与中心不连通")
         comps[r["id"]] = comp
 
     room_ids = list(comps.keys())

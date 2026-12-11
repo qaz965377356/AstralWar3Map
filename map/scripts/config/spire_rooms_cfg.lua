@@ -36,6 +36,41 @@ local function makeRoom(id, label, act, kind, cx, cy, hx, hy)
 end
 
 Rooms.byId = {
+    arena_main = {
+        id = "arena_main",
+        label = "星穹生存古庭 · 无限刷潮战场",
+        act = 1,
+        kind = "survival_arena",
+        cx = 0,
+        cy = 0,
+        hx = 2688,
+        hy = 2688,
+        heroSpawn = { x = 0, y = -220 },
+        aiSpawn = { x = 180, y = -220 },
+        cameraBounds = {
+            minX = -2560,
+            minY = -2560,
+            maxX = 2560,
+            maxY = 2560,
+        },
+        fountains = {
+            { id = "north", label = "北境星辉圣泉", x = 0,     y = 2048 },
+            { id = "south", label = "南境星辉圣泉", x = 0,     y = -2048 },
+            { id = "east",  label = "东境星辉圣泉", x = 2048,  y = 0 },
+            { id = "west",  label = "西境星辉圣泉", x = -2048, y = 0 },
+        },
+        portals = {},
+        enemySpawns = {
+            { x = 0,     y = 2300 },
+            { x = 1620,  y = 1620 },
+            { x = 2300,  y = 0 },
+            { x = 1620,  y = -1620 },
+            { x = 0,     y = -2300 },
+            { x = -1620, y = -1620 },
+            { x = -2300, y = 0 },
+            { x = -1620, y = 1620 },
+        },
+    },
     hub_hall       = makeRoom("hub_hall",       "塔底大厅",       0, "hub",    -4352, -3968, 1024, 1152),
     act1_courtyard = makeRoom("act1_courtyard", "第一幕·古庭石阵", 1, "combat", -4352,  3968, 1024, 1024),
     act1_bridge    = makeRoom("act1_bridge",    "第一幕·断桥水渠", 1, "combat", -1450,  3968, 1024, 1024),
@@ -317,5 +352,7 @@ Rooms.events = {
         reward = { kind = "full_heal_and_hp", maxHpBonus = 120 },
     },
 }
+
+Rooms.byId.hub_hall = Rooms.byId.arena_main
 
 return Rooms

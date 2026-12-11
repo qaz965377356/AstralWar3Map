@@ -234,4 +234,38 @@ for f = 1, 15 do
     end
 end
 
-print("PASS  spire_balance_spec: 1-25F TTK, anti-oneshot, low-weight equip & AI role checks passed!")
+-- ============================================================================
+-- 6. 校验 20 分钟无限刷潮、4 大定时 Boss 与 6 件极简装备 Lv.1~Lv.10 MAX 曲线
+-- ============================================================================
+local prevSurvHp = 0
+for sec = 0, 1200, 120 do
+    local ss = Balance.getSurvivalStats(sec, 1, 1, true)
+    assert(ss.mobHp >= prevSurvHp and ss.mobHp < 1e7, "survival mobHp grows monotonically")
+    assert(ss.maxAlive <= Balance.survival.horde.maxAliveCap, "survival maxAlive stays within cap")
+    assert(ss.killGold > 0 and ss.killExp > 0, "survival kill gold & exp positive")
+    prevSurvHp = ss.mobHp
+end
+
+local sched = Balance.survival.bossSchedule
+assert(#sched == 4 and sched[4].time == 1200 and sched[4].isFinal == true, "4 scheduled bosses ending at 20m final boss")
+for i = 2, #sched do
+    assert(sched[i].time > sched[i - 1].time and sched[i].hp > sched[i - 1].hp, "boss schedule strictly escalates")
+end
+
+assert(Balance.getNextEvolutionKills(0) == 30 and Balance.getNextEvolutionKills(1) == 120, "evolution thresholds 30, 120...")
+assert(#Balance.simpleEquipOrder == 6, "6 simple equips defined")
+for _, slot in ipairs(Balance.simpleEquipOrder) do
+    local c0 = Balance.getSimpleEquipCost(slot, 0)
+    local c9 = Balance.getSimpleEquipCost(slot, 9)
+    local c10 = Balance.getSimpleEquipCost(slot, 10)
+    assert(c0 > 0 and c9 > c0 and c10 == nil, slot .. " equip cost curve valid & caps at Lv.10")
+    local st1 = Balance.getSimpleEquipStats(slot, 1, "str")
+    local st10 = Balance.getSimpleEquipStats(slot, 10, "str")
+    local hasGain = false
+    for k, v in pairs(st10) do
+        if v > (st1[k] or 0) then hasGain = true end
+    end
+    assert(hasGain, slot .. " Lv.10 MAX stats exceed Lv.1")
+end
+
+print("PASS  spire_balance_spec: 1-25F + 20m survival + 6-equip MAX curves passed!")
