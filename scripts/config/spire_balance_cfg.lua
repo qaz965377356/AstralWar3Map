@@ -315,9 +315,31 @@ Balance.heroes = {
             r = { id = "A063", name = "巨鲸吞海·深度共振", icon = [[dafeiyu\icons\BTNDeepSeekR.blp]], cd = 25.0, mp = 75, baseDmg = 290, radius = 450, element = "water", tip = "召唤巨型发光蓝鲸跃浪三段砸地 · Lv.2追加第4波范围+22% · Lv.3冻结1秒+回蓝回Token" },
         },
     },
+    H011 = {
+        id = "H011",
+        name = "岁华令尹·今汐",
+        role = "incandescence_nuker",
+        roleLabel = "衍射龙核",
+        combatStyle = "ranged",
+        styleLabel = "远程",
+        tag = "智力 · 岁华浮空 · 惊龙核爆",
+        icon = [[jinhsi\icons\BTNJinhsiHero.blp]],
+        specWidget = "jinhsi",
+        primary = "int",
+        recommendedForAI = false,
+        base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, physRes = 13, magRes = 16, atkInterval = 1.50, spd = 318, str = 15, agi = 17, int = 27 },
+        perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.3, int = 5.5 },
+        aiScale = { hp = 0.74, dmg = 0.58, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        skills = {
+            q = { id = "A065", name = "流光剑舞", icon = [[jinhsi\icons\BTNJinhsiQ.blp]], cd = 4.6, mp = 22, baseDmg = 84, radius = 340, element = "light", tip = "御宽刃横扫叠韶光 · 岁华态进化远程剑气 · Lv.3减速聚拢 · Lv.5韶光翻倍并返W/E冷却" },
+            w = { id = "A066", name = "岁华凌空", icon = [[jinhsi\icons\BTNJinhsiW.blp]], cd = 9.2, mp = 30, baseDmg = 68, radius = 280, shieldPct = 0.20, dur = 5.5, element = "light", tip = "踏虹浮空5.5秒+护盾+每秒回3韶光 · Lv.3升空震退 · Lv.5法暴+20%且放E不退浮空" },
+            e = { id = "A067", name = "惊龙破空", icon = [[jinhsi\icons\BTNJinhsiE.blp]], cd = 11.0, mp = 38, baseDmg = 118, radius = 280, element = "light", tip = "白龙「角」俯冲消耗全韶光轰出一次性3D龙息核爆 · Lv.3时序裂隙 · Lv.5≥30层必爆返30%CD" },
+            r = { id = "A068", name = "移岁诛邪·岁主降临", icon = [[jinhsi\icons\BTNJinhsiR.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 460, element = "light", tip = "召唤岁主白龙「角」降临：回50%韶光+1.2秒时停凝滞 · Lv.2追加剑雨 · Lv.3附加易伤并击杀返CD" },
+        },
+    },
 }
 
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 

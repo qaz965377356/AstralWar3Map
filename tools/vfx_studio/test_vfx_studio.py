@@ -115,15 +115,21 @@ class TestDx9BlendingAndAudit(unittest.TestCase):
             self.assertEqual(rep["errors"], 0, rel)
             self.assertEqual(rep["warnings"], 0, f"Unexpected warnings in {rel}: {rep['issues']}")
 
-        # Legacy FM3 asset triggers warning by default and error under --strict-vfx
+        # Upgraded legacy assets must pass strict VFX audit with 0 errors and 0 warnings
         dk_parsed = parse_mdx_file(RESOURCE_DIR / "dragonknight/models/DragonBreathCone.mdx", RESOURCE_DIR)
-        rep_norm = audit_parsed_model(dk_parsed, cache, strict_vfx=False, resource_root=RESOURCE_DIR)
+        rep_clean = audit_parsed_model(dk_parsed, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        self.assertEqual(rep_clean["errors"], 0, rep_clean["issues"])
+        self.assertEqual(rep_clean["warnings"], 0, rep_clean["issues"])
+
+        # Synthetic FM3 negative sample must trigger warning by default and error under --strict-vfx
+        dk_fm3 = copy.deepcopy(dk_parsed)
+        dk_fm3["materials"][1]["layers"][0]["filterMode"] = 3
+        rep_norm = audit_parsed_model(dk_fm3, cache, strict_vfx=False, resource_root=RESOURCE_DIR)
         codes = {i["code"] for i in rep_norm["issues"]}
         self.assertIn("MTLS_ADDITIVE_DARKENING", codes)
-        self.assertIn("TXAN_U_SEAM_GAP", codes)
         self.assertEqual(rep_norm["errors"], 0)
 
-        rep_strict = audit_parsed_model(dk_parsed, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        rep_strict = audit_parsed_model(dk_fm3, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
         self.assertGreater(rep_strict["errors"], 0)
 
         # Synthetic hero missing CLID & portrait missing CAMS must fail with error
@@ -139,9 +145,10 @@ class TestDx9BlendingAndAudit(unittest.TestCase):
         self.assertIn("PORTRAIT_MISSING_CAMS", {i["code"] for i in rep_p["issues"]})
         self.assertGreater(rep_p["errors"], 0)
 
-        # Full directory audit completes cleanly with 0 blocking errors
+        # Full directory audit completes cleanly with 0 blocking errors and 0 legacy FM3 models
         summary = audit_directory(RESOURCE_DIR, strict_vfx=False)
         self.assertEqual(summary["totalErrors"], 0)
+        self.assertEqual(summary["additiveDarkeningCount"], 0)
         self.assertGreaterEqual(summary["totalModels"], 78)
 
 
@@ -223,7 +230,7 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
             with urlopen(base + "/api/replay/skills") as r:
                 sk = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(sk["ok"])
-                self.assertGreaterEqual(len(sk["heroes"]), 7)
+                self.assertGreaterEqual(len(sk["heroes"]), 8)
 
             with urlopen(base + "/api/replay/run?hero=H009&slot=r&tx=480&ty=220&terrain=slope&dummy=single") as r:
                 rep = json.loads(r.read().decode("utf-8"))
@@ -254,13 +261,17 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 self.assertGreaterEqual(bm["samples"], 50, terrain)
                 self.assertLess(bm["maxTipErr"], 25.0, f"Beam drift on {terrain}: {bm}")
 
-            # H008:q/r and H010:q/w/r must execute cleanly with 0 leaks & 0 Lua errors
-            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r")):
+            # H008:q/r, H010:q/w/r, and H011:q/w/e/r must execute cleanly with 0 leaks & 0 Lua errors
+            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r"), ("H011", "q"), ("H011", "w"), ("H011", "e"), ("H011", "r")):
                 rec = client.record_skill(hero, slot, target_x=480, target_y=220, terrain_mode="slope", dummy_mode="single")
                 self.assertTrue(rec["castOk"], f"{hero}:{slot}")
                 self.assertEqual(rec["errors"], [], f"{hero}:{slot}")
                 self.assertEqual(rec["audit"]["errors"], 0, f"{hero}:{slot}: {rec['audit']['issues']}")
                 self.assertEqual(rec["telemetry"]["leakedEffects"], [], f"{hero}:{slot}")
+                if hero == "H011" and slot == "e":
+                    bm_jh = rec["audit"]["beamMetrics"]
+                    self.assertGreaterEqual(bm_jh["samples"], 10)
+                    self.assertLess(bm_jh["maxTipErr"], 25.0, f"H011:e beam drift: {bm_jh}")
 
             # Verify 5-frame 3D storyboard renders cleanly for H009:r
             rec_sb = client.record_skill("H009", "r", target_x=480, target_y=220, terrain_mode="slope", dummy_mode="pack")

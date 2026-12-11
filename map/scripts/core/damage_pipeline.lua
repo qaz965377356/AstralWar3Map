@@ -452,7 +452,8 @@ local function runPipeline(ctx)
     local physCrit = false
     if ctx.spellCritMult ~= nil and ctx.spellCritMult ~= 1 then
         amount = amount * ctx.spellCritMult -- 法术暴击：调用方整次施法 roll 一次
-    elseif ctx.damageType == Damage.TYPE_MAGIC and ctx.spellCritMult == nil
+    elseif (ctx.damageType == Damage.TYPE_MAGIC or (ctx.damageType == Damage.TYPE_TRUE and ctx.isSkill))
+        and ctx.spellCritMult == nil
         and not ctx.isSecondary and not ctx.fromNativeAttack then
         local autoCrit = Damage.rollSpellCrit(ctx.source)
         if autoCrit > 1 then

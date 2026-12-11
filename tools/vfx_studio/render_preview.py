@@ -1416,6 +1416,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "astral/models/AstralBeamRay.mdx",
             "astral/models/AstralMaiden.mdx",
             "dafeiyu/models/DeepSeekWhale.mdx",
+            "jinhsi/models/Jinhsi.mdx",
             "dragonknight/models/DragonBreathCone.mdx",
         ]
         targets = [root / d for d in defaults if (root / d).is_file()]

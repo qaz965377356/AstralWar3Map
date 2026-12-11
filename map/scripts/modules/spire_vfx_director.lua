@@ -54,6 +54,15 @@ local VFX = {
     dfGeyser      = [[dafeiyu\models\WhaleGeyserPlume.mdx]],
     dfSplash      = [[dafeiyu\models\WhaleTideSplash.mdx]],
     dfSpiritUlt   = [[dafeiyu\models\WhaleSpiritUlt.mdx]],
+    -- 岁华令尹·今汐 H011
+    jhBolt        = [[jinhsi\models\JinhsiSwordBolt.mdx]],
+    jhSlash       = [[jinhsi\models\JinhsiCrescentSlash.mdx]],
+    jhRing        = [[jinhsi\models\JinhsiTemporalRing.mdx]],
+    jhBeam        = [[jinhsi\models\JinhsiDragonBeam.mdx]],
+    jhImpact      = [[jinhsi\models\JinhsiDragonImpact.mdx]],
+    jhNuke        = [[jinhsi\models\JinhsiNuclearBurst.mdx]],
+    jhDragonDive  = [[jinhsi\models\JinhsiDragonDive.mdx]],
+    jhDragon      = [[jinhsi\models\JinhsiJuSpiritUlt.mdx]],
     -- War3 原生经典配合特效（霍克 H004 与 4 英雄辅效）
     warStomp      = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
     thunderClap   = [[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]],
@@ -428,8 +437,8 @@ local function playWarlord(caster, slot, tx, ty)
 
     if slot == "q" then
         -- 蓄势光环 + 斩击预览 -> 0.18s 暴劈双层断岳斩弧
-        timed(VFX.wlChargeAura, hx, hy, 0.35, 1.1)
-        timed(VFX.wlChargePrev, hx, hy, 0.25, { scale = 1.15, yawDeg = deg })
+        timed(VFX.wlChargeAura, hx, hy, 0.48, 1.15)
+        timed(VFX.wlChargePrev, hx, hy, 0.36, { scale = 1.18, yawDeg = deg })
         after(0.16, function()
             sfx(SFX.cleave, tx, ty, 0.05)
             sfx(SFX.slice, tx, ty, 0.05)
@@ -672,8 +681,8 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
         local rx1, ry1 = polar(mx, my, 295, yaw + 42)
         local rx2, ry2 = polar(mx, my, 295, yaw - 42)
         local mz = terZ(mx, my) + 64
-        timed(VFX.asLance, mx, my, 0.48, { scale = 0.56, yawDeg = yaw + 42, z = mz }, true)
-        timed(VFX.asLance, mx, my, 0.48, { scale = 0.56, yawDeg = yaw - 42, z = mz }, true)
+        timed(VFX.asLance, mx, my, 0.58, { scale = 0.64, yawDeg = yaw + 42, z = mz }, true)
+        timed(VFX.asLance, mx, my, 0.58, { scale = 0.64, yawDeg = yaw - 42, z = mz }, true)
         timed(VFX.starfallHit, rx1, ry1, 0.42, 0.75, false)
         timed(VFX.starfallHit, rx2, ry2, 0.42, 0.75, false)
     elseif slot == "w" then
@@ -695,10 +704,10 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
                 local byaw = angleDeg(fx0, fy0, tx, ty)
                 -- 起点残留光翼星环 + 沿位移方向拉伸的光轨残影
                 timed(VFX.asRing, fx0, fy0, 0.55, 0.75, false)
-                timed(VFX.asLance, fx0, fy0, 0.38, {
+                timed(VFX.asLance, fx0, fy0, 0.48, {
                     scaleX = math.max(0.25, math.min(1.15, bdist / 555)),
-                    scaleY = 0.52,
-                    scaleZ = 0.52,
+                    scaleY = 0.68,
+                    scaleZ = 0.68,
                     yawDeg = byaw,
                     z = terZ(fx0, fy0) + 68,
                 }, false)
@@ -738,7 +747,7 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
         local widthScale = math.max(1.40, qHalfW / 64.0)
         sfx(SFX.frost, hx, hy, 0.05)
         local sz = terZ(hx, hy) + 52
-        timed(VFX.dfJet, hx, hy, 0.72, { scaleX = lenScale, scaleY = widthScale, scaleZ = widthScale * 0.88, yawDeg = yaw, z = sz }, true)
+        timed(VFX.dfJet, hx, hy, 0.82, { scaleX = lenScale, scaleY = widthScale, scaleZ = widthScale * 0.88, yawDeg = yaw, z = sz }, true)
         if opts.parallelQ then
             timed(VFX.dfJet, hx, hy, 0.64, { scaleX = lenScale, scaleY = widthScale * 0.90, scaleZ = widthScale * 0.80, yawDeg = yaw + 22, z = sz }, true)
             timed(VFX.dfJet, hx, hy, 0.64, { scaleX = lenScale, scaleY = widthScale * 0.90, scaleZ = widthScale * 0.80, yawDeg = yaw - 22, z = sz }, true)
@@ -765,10 +774,10 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
             if bdist > 35 then
                 local byaw = angleDeg(fx0, fy0, tx, ty)
                 timed(VFX.dfSplash, fx0, fy0, 0.58, 0.88, true)
-                timed(VFX.dfJet, fx0, fy0, 0.40, {
+                timed(VFX.dfJet, fx0, fy0, 0.52, {
                     scaleX = math.max(0.24, math.min(1.05, bdist / 620)),
-                    scaleY = 0.55,
-                    scaleZ = 0.55,
+                    scaleY = 0.72,
+                    scaleZ = 0.72,
                     yawDeg = byaw,
                     z = terZ(fx0, fy0) + 52,
                 }, false)
@@ -785,12 +794,134 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
             pcall(Bridge.Player.shakeAll, 11, 14, 0.36)
         end
         timed(VFX.dfVortex, tx, ty, 2.35, rRad / 190.0, true)
-        timed(VFX.dfSpiritUlt, tx, ty, 2.15, { scale = rRad / 260.0, yawDeg = yaw, z = terZ(tx, ty) + 8 }, true)
+        timed(VFX.dfSpiritUlt, tx, ty, 2.15, { scale = rRad / 245.0, yawDeg = yaw, z = terZ(tx, ty) + 8 }, true)
         floatText("|cff7ceeff巨鲸吞海·深度共振！|r", tx, ty, "7ceeff")
     end
 end
 
----统一入口：按 heroId 分发全部 7 位首发英雄完整原版多段特效与音效
+-- ============================================================================
+-- 8. 岁华令尹·今汐 (H011 · 衍射龙核 / 岁华浮空 / 惊龙破空)
+-- ============================================================================
+local function playJinhsi(caster, slot, tx, ty, opts)
+    opts = opts or {}
+    local hx, hy = getUnitXY(caster, tx, ty)
+    local function terZ(x, y)
+        if Bridge.Effect and type(Bridge.Effect.getTerrainZ) == "function" then
+            return Bridge.Effect.getTerrainZ(x, y) or 0
+        end
+        return 0
+    end
+    local yaw = resolveVisualYaw(caster, hx, hy, tx, ty, opts)
+    if slot == "q" then
+        sfx(SFX.slice, hx, hy, 0.05)
+        local inc = opts.jinhsiIncarnation == true
+        local reach = opts.actualReach or (inc and 660 or 440)
+        local sx, sy = polar(hx, hy, 54, yaw)
+        local slashScale = inc and 1.35 or 1.12
+        timed(VFX.jhSlash, sx, sy, 0.76, { scale = slashScale, yawDeg = yaw, z = terZ(sx, sy) + (inc and 34 or 0) }, true)
+        -- 第 2 拍：0.14s 扇形御剑流光剑气齐射
+        after(0.14, function()
+            sfx(SFX.arrow, hx, hy, 0.05)
+            local bx, by = polar(hx, hy, 120, yaw)
+            local bz = terZ(bx, by) + (inc and 74 or 52)
+            for _, offDeg in ipairs({ 0, 16, -16 }) do
+                timed(VFX.jhBolt, bx, by, 0.42, { scale = inc and 1.02 or 0.88, yawDeg = yaw + offDeg, z = bz }, true)
+            end
+        end)
+        -- 第 3 拍：0.24s 终点剑气爆裂晶碎
+        local ex, ey = polar(hx, hy, reach * (inc and 0.84 or 0.70), yaw)
+        after(0.24, function()
+            sfx(SFX.slice, ex, ey, 0.05)
+            timed(VFX.jhImpact, ex, ey, 0.62, { scale = inc and 0.90 or 0.72, z = terZ(ex, ey) + 8 }, true)
+        end)
+        if inc then
+            local mx, my = polar(hx, hy, reach * 0.50, yaw)
+            timed(VFX.jhSlash, mx, my, 0.65, { scale = 1.15, yawDeg = yaw + 18, z = terZ(mx, my) + 28 }, true)
+        end
+    elseif slot == "w" then
+        sfx(SFX.holy, hx, hy, 0.05)
+        timed(VFX.jhRing, hx, hy, 0.92, { scale = 1.35, z = terZ(hx, hy) + 8 }, true)
+        timed(VFX.jhImpact, hx, hy, 0.52, { scale = 0.58, z = terZ(hx, hy) + 12 }, true)
+        floatText("|cfffef08a岁华凌空！|r", hx, hy, "fef08a")
+    elseif slot == "e" then
+        -- 一次性惊龙破空 3D 指向龙息核爆：白龙「角」俯冲 + 3D 俯仰光柱 + 同步落点核爆粒子
+        local b = opts.jinhsiBeam or {}
+        local consumed = b.consumed or 0
+        local ratio = math.max(0.0, math.min(1.0, consumed / 40.0))
+        local dragonX = b.dragonX or hx
+        local dragonY = b.dragonY or hy
+        local dragonZ = b.dragonZ or (terZ(dragonX, dragonY) + 12)
+        local dragonScale = b.dragonScale or (0.78 + ratio * 0.22)
+        local dragonYaw = b.dragonYaw or yaw
+        local srcX = b.srcX or hx
+        local srcY = b.srcY or hy
+        local srcZ = b.srcZ or (terZ(srcX, srcY) + 145)
+        local endX = b.endX or tx
+        local endY = b.endY or ty
+        local dstZ = b.dstZ or (terZ(endX, endY) + 18)
+        local beamYaw = b.yawDeg or yaw
+        local pitchDeg = b.pitchDeg or 0
+        local scaleX = b.scaleX or 0.72
+        local widthScale = 0.88 + ratio * 0.62
+        local impactScale = 0.92 + ratio * 0.68
+
+        sfx(SFX.dragonRoar, srcX, srcY, 0.05)
+        sfx(SFX.cataclysm, endX, endY, 0.05)
+        if consumed >= 20 and Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+            pcall(Bridge.Player.shakeAll, 10 + math.floor(ratio * 6), 14, 0.34)
+        end
+        -- 白龙「角」完整三段出场→龙嘴蓄势→散华退场（1.20s），0.18s 锁定龙嘴后直喷 3D 龙息，0.68s 蓄满终结核爆！
+        timed(VFX.jhDragonDive, dragonX, dragonY, 1.20, { scale = dragonScale, yawDeg = dragonYaw, z = dragonZ }, true)
+        after(0.18, function()
+            timed(VFX.jhBeam, srcX, srcY, 0.68, {
+                z = srcZ,
+                yawDeg = beamYaw,
+                pitchDeg = pitchDeg,
+                scaleX = scaleX,
+                scaleY = widthScale,
+                scaleZ = widthScale,
+            }, true)
+            timed(VFX.jhImpact, endX, endY, 0.74, { scale = impactScale * 0.85, z = dstZ }, true)
+        end)
+        after(0.68, function()
+            sfx(SFX.cataclysm, endX, endY, 0.05)
+            sfx(SFX.shockwave, endX, endY, 0.05)
+            if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+                pcall(Bridge.Player.shakeAll, 12 + math.floor(ratio * 6), 15, 0.36)
+            end
+            timed(VFX.jhNuke, endX, endY, 1.45, { scale = 1.05 + ratio * 0.52, z = dstZ }, true)
+        end)
+        if b.hasFissure then
+            after(1.05, function()
+                timed(VFX.jhImpact, endX, endY, 0.65, { scale = 0.58, z = dstZ }, true)
+            end)
+        end
+        floatText(string.format("|cfffef08a惊龙破空！(%d层韶光)|r", consumed), endX, endY, "fef08a")
+    elseif slot == "r" then
+        local rRad = opts.actualRadius or 460
+        sfx(SFX.dragonRoar, hx, hy, 0.05)
+        sfx(SFX.cataclysm, tx, ty, 0.05)
+        if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+            pcall(Bridge.Player.shakeAll, 13, 15, 0.40)
+        end
+        timed(VFX.jhDragon, tx, ty, 1.90, { scale = rRad / 255.0, yawDeg = yaw, z = terZ(tx, ty) + 12 }, true)
+        after(0.45, function()
+            sfx(SFX.cataclysm, tx, ty, 0.05)
+            timed(VFX.jhNuke, tx, ty, 1.35, { scale = rRad / 290.0, z = terZ(tx, ty) + 12 }, true)
+        end)
+        after(0.92, function()
+            sfx(SFX.cataclysm, tx, ty, 0.05)
+            sfx(SFX.shockwave, tx, ty, 0.05)
+            if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+                pcall(Bridge.Player.shakeAll, 14, 15, 0.40)
+            end
+            timed(VFX.jhNuke, tx, ty, 1.45, { scale = rRad / 235.0, z = terZ(tx, ty) + 14 }, true)
+        end)
+        floatText("|cfffef08a移岁诛邪·岁主降临！|r", tx, ty, "fef08a")
+    end
+end
+
+---统一入口：按 heroId 分发全部 8 位首发英雄完整原版多段特效与音效
 function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     opts = opts or {}
     local caster = opts.caster
@@ -800,6 +931,8 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
         playAstralMaiden(caster, slot, tx, ty, opts)
     elseif heroId == "H010" then
         playDafeiyu(caster, slot, tx, ty, opts)
+    elseif heroId == "H011" then
+        playJinhsi(caster, slot, tx, ty, opts)
     elseif heroId == "H001" then
         playWarlord(caster, slot, tx, ty)
     elseif heroId == "H005" then

@@ -80,6 +80,7 @@ local ICON_BY_TYPE = {
     H008 = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
     H009 = [[astral\icons\BTNAstralMaidenHero.blp]],
     H010 = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
+    H011 = [[jinhsi\icons\BTNJinhsiHero.blp]],
     -- 本图常见普通单位（选中查看属性时使用原版指令按钮图标）
     ugho = [[ReplaceableTextures\CommandButtons\BTNGhoul.blp]],
     uske = [[ReplaceableTextures\CommandButtons\BTNSkeletonWarrior.blp]],
@@ -664,6 +665,38 @@ local function renderSpec(d)
         Bridge.UI.setText(_specText,
             ct("56d4ff", string.format("技伤+%d%% CDR+%d%%", tokens * 5, tokens * 3))
             .. (ready and (" " .. ct("ffd166", "Q/W回响")) or "")
+            .. shieldPart)
+    elseif widgetType == "jinhsi" then
+        local st = Entity.getHeroSpec(d.pid, "jinhsi") or {}
+        local stacks = st.stacks or 0
+        local maxStacks = st.maxStacks or 40
+        local incarnation = st.incarnation == true
+        local incRemain = st.incRemain or 0
+        local ultChan = st.ultChanneling == true
+        local ultRemain = st.ultRemain or 0
+        local shieldRemain = st.shieldRemain or 0
+        local ready = stacks >= 30
+        Bridge.UI.setTexture(_specIcon, ultChan
+            and [[jinhsi\icons\BTNJinhsiR.blp]]
+            or (ready and [[jinhsi\icons\BTNJinhsiE.blp]]
+                or (incarnation and [[jinhsi\icons\BTNJinhsiW.blp]] or [[jinhsi\icons\PASBTNJinhsiPassive.blp]])))
+        _specBar.setFillTex((ready or ultChan or incarnation) and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(ultChan and math.max(0.05, math.min(1, ultRemain / 1.0)) or (stacks / math.max(1, maxStacks)))
+        setShow(_specBar.root, true)
+        setPips(true, math.min(5, math.floor(stacks / 8)))
+        if ultChan then
+            Bridge.UI.setText(_tagText, ct("ffd166", string.format("[岁主降临 %.1fs]", ultRemain)))
+        elseif incarnation then
+            Bridge.UI.setText(_tagText, ct("fef08a", string.format("[岁华凌空 %.1fs]", incRemain)))
+        elseif ready then
+            Bridge.UI.setText(_tagText, ct("ffd166", string.format("[惊龙就绪 %d/%d]", stacks, maxStacks)))
+        else
+            Bridge.UI.setText(_tagText, ct("7ceeff", string.format("[韶光 %d/%d]", stacks, maxStacks)))
+        end
+        local shieldPart = shieldRemain > 0 and ("  " .. ct("4ade80", string.format("岁盾 %d", math.floor(shieldRemain + 0.5)))) or ""
+        Bridge.UI.setText(_specText,
+            ct("fef08a", string.format("技伤+%d%%", math.floor(stacks * 0.45)))
+            .. (ready and (" " .. ct("ffd166", "E惊龙核爆")) or "")
             .. shieldPart)
     else
         _specBar.setFillTex(UiLayoutCfg.tex.barGold)

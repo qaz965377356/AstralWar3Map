@@ -1,7 +1,8 @@
-# 工具目录与离线二进制（约 178 MB，详见 docs/工具链与环境配置指南.md）；例外跟踪轻量化纯源码 UI/VFX Studio
+# 工具目录与离线二进制（约 178 MB，详见 docs/工具链与环境配置指南.md）；例外跟踪轻量化纯源码 UI/VFX/Damage Calc Studio
 tools/*
 !tools/ui_studio/
 !tools/vfx_studio/
+!tools/damage_calc/
 
 # 打包镜像副产物（保留主产出 AstralSpire.w3x，忽略重复镜像）
 map.w3x

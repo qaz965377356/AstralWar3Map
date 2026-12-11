@@ -595,6 +595,8 @@ function SpireWorld.init(opts)
             actualReach = evt.actualReach,
             actualHalfW = evt.actualHalfW,
             castYaw = evt.castYaw,
+            jinhsiBeam = evt.jinhsiBeam,
+            jinhsiIncarnation = evt.jinhsiIncarnation,
         })
         if evt.isAI and evt.skillName then
             local cx, cy = ex, ey
