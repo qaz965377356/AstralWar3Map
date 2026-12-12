@@ -88,6 +88,14 @@ function SpireEquip.getLevel(pid, slot)
     return st.levels[slot] or 0
 end
 
+function SpireEquip.isComplete(pid)
+    local levels = ensure(pid).levels
+    for _, slot in ipairs(SpireEquip.SLOTS) do
+        if levels[slot] < SpireEquip.MAX_LEVEL then return false end
+    end
+    return true
+end
+
 ---重算并写入 AttrManager("spire_equip")
 function SpireEquip.recalc(pid)
     local st = ensure(pid)

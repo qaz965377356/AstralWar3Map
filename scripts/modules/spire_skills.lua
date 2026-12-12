@@ -106,6 +106,49 @@ local function clampToRoom(x, y)
     return math.max(minX, math.min(maxX, x)), math.max(minY, math.min(maxY, y))
 end
 
+-- 鲸尾潜跃只向合法落点移动。脚下、不可达或异常坐标仍能原地开盾。
+local function whaleLeap(unit, st, x, y, tx, ty)
+    local U = Bridge.Unit
+    if not U.setXYKeepOrder or not tx or not ty or not (math.abs(tx) < math.huge and math.abs(ty) < math.huge)
+        or (U.isHidden and U.isHidden(unit)) then return x, y end
+    local dx, dy = tx - x, ty - y
+    local distance = math.sqrt(dx*dx + dy*dy)
+    if distance < 1 or distance == math.huge then return x, y end
+    local function clear(px, py)
+        if not U.canStandAt then return true end
+        return U.canStandAt(px, py) and U.canStandAt(px-32, py) and U.canStandAt(px+32, py)
+            and U.canStandAt(px, py-32) and U.canStandAt(px, py+32)
+    end
+    local reach = math.min(distance, 620)
+    local ex, ey = clampToRoom(x + dx / distance * reach, y + dy / distance * reach)
+    dx, dy = ex - x, ey - y
+    local n = math.ceil(math.sqrt(dx*dx + dy*dy) / 32)
+    for i = n, 1, -1 do
+        local px, py = x + dx * i / n, y + dy * i / n
+        if clear(px, py) then
+            U.setXYKeepOrder(unit, px, py)
+            local ax, ay = U.getXY(unit)
+            if not ax or not ay or not ((ax-px)^2 + (ay-py)^2 <= 32^2) then
+                U.setXYKeepOrder(unit, x, y)
+                ax, ay = x, y
+            end
+            if U.setFacing then U.setFacing(unit, math.deg(math.atan(dy, dx)) % 360) end
+            -- ANcl 的施法后摇为 0.20s。只恢复本次原本可见的存活施法者，不覆盖新指令。
+            if U.finishBlink and Bridge.Timer and Bridge.Timer.after then
+                local seq = st.castSequence
+                Bridge.Timer.after(0.24, function()
+                    if _states[unit] == st and not Match.isOver() and U.isAlive(unit)
+                        and st.castSequence == seq and not SpireSkills.isBeaming(unit) then
+                        U.finishBlink(unit)
+                    end
+                end)
+            end
+            return ax, ay
+        end
+    end
+    return x, y
+end
+
 local function angleDiffDeg(fromDeg, toDeg)
     local d = ((toDeg - fromDeg + 180) % 360) - 180
     return d
@@ -600,9 +643,9 @@ function SpireSkills.syncHeroBaseStats(unit)
     })
 
     local totals = AttrManager.getTotal(targetKey) or {}
-    local hpPctMult = 1.0 + math.max(-0.5, (totals.hpPct or 0) / 100.0)
-    local dmgPctMult = 1.0 + math.max(-0.5, (totals.dmgPct or 0) / 100.0)
-    local maxHp = math.max(100, math.floor((totals.hp or totalHp) * hpPctMult))
+    local maxHp = math.max(100, math.floor(totals.hp or totalHp))
+    st.maxMana = math.max(1, math.floor(b.mp + p.mp * lvGain + (totals.mp or 0)))
+    st.mana = math.min(st.mana, st.maxMana)
     local prevMax = Bridge.Unit.getMaxHp(unit) or maxHp
     local curHp = Bridge.Unit.getHp(unit) or maxHp
     local hpRatio = prevMax > 0 and math.max(0.05, math.min(1.0, curHp / prevMax)) or 1.0
@@ -614,7 +657,7 @@ function SpireSkills.syncHeroBaseStats(unit)
     elseif Bridge.Unit.isAlive(unit) and curHp > maxHp then
         Bridge.Unit.setHp(unit, maxHp)
     end
-    Bridge.Unit.setBaseDamage(unit, math.max(1, math.floor((totals.dmg or totalDmg) * dmgPctMult)))
+    Bridge.Unit.setBaseDamage(unit, math.max(1, math.floor(totals.dmg or totalDmg)))
     if Bridge.Unit.setArmor then
         if Balance.combat.useCustomResist then
             -- 启用自定义物抗直减后将引擎原生护甲归零，杜绝双套物理减免叠加
@@ -943,8 +986,7 @@ local function onHeroLevelChanged(unit, st)
     end
 
     -- 刷新法力上限
-    st.maxMana = math.floor(hcfg.base.mp + hcfg.perLevel.mp * (st.level - 1))
-    st.mana = math.min(st.maxMana, st.mana + 45)
+    st.mana = st.mana + 45
     SpireSkills.syncHeroBaseStats(unit)
 
     -- AI 伙伴自动加点（霍克优先 W 护盾群疗 -> E 嘲讽破甲 -> R -> Q；输出优先 Q -> R -> W -> E）
@@ -1252,6 +1294,7 @@ function SpireSkills.cast(unit, slot, opts)
         st.mana = math.max(0, st.mana - mpCost)
     end
     local baseCd = scfg.cd or 6.0
+    st.castSequence = (st.castSequence or 0) + 1
     local effCd = effectiveCooldown(st, baseCd)
     st.cooldowns[slot] = effCd
     -- 绝不在 SPELL_EFFECT 期间调用 DzSetUnitAbilityCool（KKWE 传 nil maxCool 会把原生 CD 清零！）
@@ -1916,8 +1959,8 @@ function SpireSkills.cast(unit, slot, opts)
                     if wakeAccum >= 0.15 - 1e-4 then
                         wakeAccum = wakeAccum - 0.15
                         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                            Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.72, {
-                                scale = slv >= 2 and 1.20 or 1.05,
+                            Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.42, {
+                                scale = slv >= 2 and 0.88 or 0.76,
                                 yawDeg = curYaw,
                                 z = hitWorldZ,
                             }, { core = true })
@@ -2080,31 +2123,7 @@ function SpireSkills.cast(unit, slot, opts)
             local ux, uy = Bridge.Unit.getXY(unit)
             ux, uy = ux or 0, uy or 0
             castFromX, castFromY = ux, uy
-            local dx, dy = tx - ux, ty - uy
-            local d = math.sqrt(dx * dx + dy * dy)
-            local maxJump = 620
-            local dstX, dstY = tx, ty
-            local blinkYaw
-            if d > maxJump and d > 1 then
-                dstX = ux + (dx / d) * maxJump
-                dstY = uy + (dy / d) * maxJump
-                blinkYaw = math.deg(math.atan(dy, dx))
-            elseif d < 40 then
-                blinkYaw = Bridge.Unit.getFacing and Bridge.Unit.getFacing(unit) or 0
-                local brad = math.rad(blinkYaw)
-                dstX = ux + math.cos(brad) * 260
-                dstY = uy + math.sin(brad) * 260
-            else
-                blinkYaw = math.deg(math.atan(dy, dx))
-            end
-            dstX, dstY = clampToRoom(dstX, dstY)
-            local moveFn = Bridge.Unit.setXYKeepOrder or Bridge.Unit.setXY
-            if moveFn then
-                moveFn(unit, dstX, dstY)
-            end
-            if Bridge.Unit.setFacing then
-                pcall(Bridge.Unit.setFacing, unit, blinkYaw)
-            end
+            local dstX, dstY = whaleLeap(unit, st, ux, uy, tx, ty)
             tx, ty = dstX, dstY
             actualRadius = slv >= 3 and 280 or 180
             local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 540)
@@ -2125,22 +2144,25 @@ function SpireSkills.cast(unit, slot, opts)
                 end,
             })
             if slv >= 3 then
-                local landTargets = sortedEnemies(Bridge.Player.owner(unit), dstX, dstY, 280, opts.enemies)
+                local owner = Bridge.Player.owner(unit)
+                local landTargets = sortedEnemies(owner, dstX, dstY, 280, opts.enemies)
                 local popDmg = SpireSkills.computeSkillDamage(unit, "e", 66, 1.0)
                 for i = 1, #landTargets do
                     local lt = landTargets[i]
-                    local res = Damage.fire({
-                        source = unit, target = lt, amount = popDmg,
-                        type = "magic", element = "water", isSecondary = true,
-                    })
-                    totalDealt = totalDealt + (type(res) == "number" and res or popDmg)
-                    if not (Entity.hasTag and Entity.hasTag(lt, "boss")) and Bridge.Unit.setXY then
-                        local lx, ly = Bridge.Unit.getXY(lt)
-                        local kx, ky = (lx or dstX) - dstX, (ly or dstY) - dstY
-                        local kd = math.sqrt(kx * kx + ky * ky)
-                        if kd < 1 then kx, ky, kd = 1, 0, 1 end
-                        local px, py = clampToRoom((lx or dstX) + (kx / kd) * 125, (ly or dstY) + (ky / kd) * 125)
-                        Bridge.Unit.setXY(lt, px, py)
+                    if lt ~= unit and (not Bridge.Unit.isEnemy or Bridge.Unit.isEnemy(lt, owner)) then
+                        local res = Damage.fire({
+                            source = unit, target = lt, amount = popDmg,
+                            type = "magic", element = "water", isSecondary = true,
+                        })
+                        totalDealt = totalDealt + (type(res) == "number" and res or popDmg)
+                        if not (Entity.hasTag and Entity.hasTag(lt, "boss")) and Bridge.Unit.setXY then
+                            local lx, ly = Bridge.Unit.getXY(lt)
+                            local kx, ky = (lx or dstX) - dstX, (ly or dstY) - dstY
+                            local kd = math.sqrt(kx * kx + ky * ky)
+                            if kd < 1 then kx, ky, kd = 1, 0, 1 end
+                            local px, py = clampToRoom((lx or dstX) + (kx / kd) * 125, (ly or dstY) + (ky / kd) * 125)
+                            Bridge.Unit.setXY(lt, px, py)
+                        end
                     end
                 end
             end
@@ -2524,7 +2546,7 @@ function SpireSkills.cast(unit, slot, opts)
                     Bridge.Timer.after(0.28, function()
                         if _states[unit] ~= st or Match.isOver() or not Bridge.Unit.isAlive(unit) then return end
                         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                            pcall(Bridge.Effect.timed, JINHSI_IMPACT_MDX, endX, endY, 0.75, { scale = endRad / 210.0, z = dstZ, core = true })
+                            pcall(Bridge.Effect.timed, JINHSI_IMPACT_MDX, endX, endY, 0.32, { scale = endRad / 460.0, z = dstZ, core = true })
                         end
                         local ttgts = sortedEnemies(cOwner, endX, endY, endRad, opts.enemies)
                         for ti = 1, #ttgts do
@@ -2557,6 +2579,17 @@ function SpireSkills.cast(unit, slot, opts)
             -- 非 Lv.5 W 在轰出惊龙破空后优雅降落结束岁华浮空态
             if inIncarnation and (st.skills.w or 0) < 5 then
                 endJinhsiIncarnation(unit, false)
+            end
+            if Bridge.Timer.after and Bridge.Unit.setAnimation then
+                local sequence = st.castSequence
+                Bridge.Timer.after(0.20, function()
+                    if Match.isOver() or _states[unit] ~= st or not Bridge.Unit.isAlive(unit)
+                        or sequence ~= st.castSequence or _jinhsiUlts[unit] then return end
+                    local currentX, currentY = Bridge.Unit.getXY(unit)
+                    if (currentX - hx)^2 + (currentY - hy)^2 < 24^2 then
+                        Bridge.Unit.setAnimation(unit, _jinhsiIncarnations[unit] and "spell channel" or "spell")
+                    end
+                end)
             end
         elseif slot == "r" then
             -- R《移岁诛邪·岁主降临》：升空凝结月华日蚀纹章 + 白龙「角」俯冲三段爆发 + 1.2s 时停凝滞 + 恢复 50% 韶光
@@ -2736,31 +2769,6 @@ function SpireSkills.cast(unit, slot, opts)
         if st.heroId == "H005" and st.flags.dk_endless_flame and killedInCast > 0 then
             st.mana = math.min(st.maxMana, st.mana + killedInCast * 15)
             syncUnitMana(unit, st)
-        end
-        -- 可继承进化被动：破军击杀回血 / 龙骑余烬震荡 / 青莲剑意追击 / 圣女星芒折射 / 蓝鲸寒潮溅射
-        if st.flags.evo_warlord_kill_heal and killedInCast > 0 and Bridge.Unit.isAlive(unit) then
-            local mh = Bridge.Unit.getMaxHp(unit) or st.maxHpCache or 600
-            local ch = Bridge.Unit.getHp(unit) or mh
-            Bridge.Unit.setHp(unit, math.min(mh, ch + math.max(10, math.floor(mh * 0.03 * killedInCast))))
-        end
-        local primaryTarget = targets[1]
-        if primaryTarget and Bridge.Unit.isAlive(primaryTarget) then
-            local extraProcDmg = SpireSkills.computeSkillDamage(unit, slot, 32, 0.45)
-            if st.flags.evo_dk_ember_nova and st.heroId ~= "H005" then
-                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "magic", element = "fire", isSecondary = true })
-            end
-            if st.flags.evo_sword_qi and st.heroId ~= "H008" then
-                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "magic", element = "thunder", isSecondary = true })
-            end
-            if st.flags.evo_astral_refract and st.heroId ~= "H009" and targets[2] and Bridge.Unit.isAlive(targets[2]) then
-                Damage.fire({ source = unit, target = targets[2], amount = extraProcDmg, type = "magic", element = "light", isSecondary = true })
-            end
-            if st.flags.evo_whale_tide and st.heroId ~= "H010" then
-                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "magic", element = "water", isSecondary = true })
-            end
-            if st.flags.evo_ranger_split and st.heroId ~= "H007" then
-                Damage.fire({ source = unit, target = primaryTarget, amount = extraProcDmg, type = "physical", isSecondary = true })
-            end
         end
     end
 

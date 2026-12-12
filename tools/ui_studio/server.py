@@ -116,6 +116,11 @@ def make_handler(runtime: StudioRuntime):
                     self._send_json({"ok": True, **read_current_customization()})
                     return
 
+                if path == "/api/spire_serif.ttf":
+                    font = STUDIO_DIR.parents[1] / "map/resource/ui/spire_serif.ttf"
+                    self._send_bytes(font.read_bytes(), "font/ttf")
+                    return
+
                 if path == "/api/tex":
                     raw_tex = (qs.get("path") or [""])[0]
                     _, png_bytes, is_ph = runtime.resolver.resolve(raw_tex)

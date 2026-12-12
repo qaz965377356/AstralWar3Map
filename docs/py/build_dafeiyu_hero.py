@@ -1337,16 +1337,23 @@ def main() -> int:
             {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": True,  "no_depth_set": True, "alpha": 0.92},
         ]
 
-        def assemble(z_min: float | None = None, with_fx: bool = True) -> List[dict]:
+        def assemble(source_parts, z_min: float | None = None, with_fx: bool = True) -> List[dict]:
             out = []
             items = [("face", 0), ("hair", 1), ("outfit", 2), ("tail", 3)] + ([("fx", 4)] if with_fx else [])
             for mk, mid in items:
-                geo, vgs = merge_parts(parts, mk, z_min_filter=z_min)
+                geo, vgs = merge_parts(source_parts, mk, z_min_filter=z_min)
                 if geo[1]:
                     out.append({"geo": geo, "material_id": mid, "vert_groups": vgs, "matrix_groups": mgroups})
             return out
 
-        hero_geosets = assemble(with_fx=True)
+        # 头像继续使用完整素体，游戏模型只降低远景细节，骨骼和 UV 布局不变。
+        game_json = CACHE_DIR / "dafeiyu_game.json"
+        subprocess.run([str(blender), "--background", "--python",
+                        str(ROOT / "docs/py/dafeiyu_blender_mesh.py"), "--", str(game_json), "--game-mesh"],
+                       cwd=ROOT, check=True)
+        game = json.loads(game_json.read_text(encoding="utf-8"))
+        assert game["matrix_groups"] == mgroups and game["pivots"] == pivots
+        hero_geosets = assemble(game["parts"], with_fx=True)
         fade_alpha = [(0, 1.0), (13200, 1.0), (15600, 0.0)]
         hx, hy, hz = pivots["Head"]
         cx, cy, cz = pivots["Chest"]
@@ -1390,7 +1397,7 @@ def main() -> int:
             ],
         }
 
-        port_geosets = assemble(z_min=28.0, with_fx=False)
+        port_geosets = assemble(parts, z_min=28.0, with_fx=False)
         bg_quad = bam.make_quad_panel((-48.0, -120.0, 8.0), (-48.0, 120.0, 8.0),
                                       (-48.0, 120.0, 175.0), (-48.0, -120.0, 175.0))
         port_geosets.append({"geo": bg_quad, "material_id": 4, "bone_id": 0})

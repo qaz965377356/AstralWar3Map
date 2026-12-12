@@ -30,6 +30,7 @@ from mathutils import Vector
 argv = sys.argv
 user_args = argv[argv.index("--") + 1 :] if "--" in argv else []
 OUT_JSON = Path(user_args[0]).resolve() if user_args else Path("dafeiyu_mesh.json").resolve()
+GAME_MESH = "--game-mesh" in user_args
 OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -216,6 +217,9 @@ def make_swept_strand_bmesh(
     pts = [Vector(p) for p in ctrl_pts]
     hint = Vector(up_hint).normalized()
 
+    if GAME_MESH and n_rad <= 8:
+        n_rad = max(4, n_rad - 1)
+        n_len = max(2, n_len - 1)
     ts = [i / float(n_len) for i in range(n_len + 1)]
     centers = [eval_catmull_rom(pts, t) for t in ts]
     tangents: List[Vector] = []
@@ -386,7 +390,7 @@ def build_head() -> None:
 
 def build_hair() -> None:
     bm_cap = bmesh.new()
-    bmesh.ops.create_uvsphere(bm_cap, u_segments=24, v_segments=16, radius=1.0)
+    bmesh.ops.create_uvsphere(bm_cap, u_segments=20 if GAME_MESH else 24, v_segments=14 if GAME_MESH else 16, radius=1.0)
     cx, cy, cz = -0.8, 0.0, 73.2
     to_del = []
     for v in bm_cap.verts:
@@ -546,6 +550,13 @@ def build_hair() -> None:
         add_bmesh_part(f"Hair_{sname}", "hair", bm_s, None, make_hair_mgrp(bone_lo), existing_uv_layer="UVMap")
 
 
+def small_sphere(mesh, u, v):
+    # 保留头像原始精度，战斗模型只简化小配饰和四肢的截面。
+    if GAME_MESH:
+        u, v = max(6, u - 3), max(4, v - 2)
+    return bmesh.ops.create_uvsphere(mesh, u_segments=u, v_segments=v, radius=1.0)
+
+
 def build_headdress() -> None:
     bm = bmesh.new()
     band_pts = []
@@ -578,7 +589,7 @@ def build_headdress() -> None:
         py = sa * 26.8 + ny_a * (2.8 * end_scale)
         pz = 73.2 + ca * 24.4 + nz_a * (2.8 * end_scale)
 
-        ret = bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=1.0)
+        ret = small_sphere(bm, 8, 6)
         for v in ret["verts"]:
             u_rad = v.co.z * (4.4 * end_scale)
             u_tan = v.co.y * (5.8 * end_scale)
@@ -648,7 +659,7 @@ def build_fin_ears() -> None:
         add_bmesh_part(f"FinEar_{sname}", "hair", bm, None, lambda _p, bn=bname: mgrp(bn), existing_uv_layer="UVMap")
 
         bm_g = bmesh.new()
-        ret = bmesh.ops.create_uvsphere(bm_g, u_segments=10, v_segments=7, radius=1.0)
+        ret = small_sphere(bm_g, 10, 7)
         gx, gy, gz = 3.2, side * 26.6, 74.8
         for v in ret["verts"]:
             v.co = Vector((gx + v.co.x * 2.8, gy + v.co.y * 2.5, gz + v.co.z * 3.3))
@@ -738,13 +749,13 @@ def build_outfit() -> None:
 
     bm_bow = bmesh.new()
     for side in (-1.0, 1.0):
-        ret = bmesh.ops.create_uvsphere(bm_bow, u_segments=10, v_segments=6, radius=1.0)
+        ret = small_sphere(bm_bow, 10, 6)
         for v in ret["verts"]:
             lx = v.co.x * 2.0
             ly = v.co.y * 5.2 + side * 4.8
             lz = v.co.z * (2.6 + 1.0 * abs(v.co.y))
             v.co = Vector((12.0 + lx - abs(ly) * 0.14, ly, 48.2 + lz))
-    ret_k = bmesh.ops.create_uvsphere(bm_bow, u_segments=8, v_segments=6, radius=1.0)
+    ret_k = small_sphere(bm_bow, 8, 6)
     for v in ret_k["verts"]:
         v.co = Vector((13.4 + v.co.x * 1.8, v.co.y * 2.2, 48.2 + v.co.z * 2.2))
     add_bmesh_part("NeckBow", "outfit", bm_bow, lambda _co, _no, _vi, _li: (0.25, 0.25), lambda _p: mgrp("Chest"))
@@ -774,7 +785,7 @@ def build_outfit() -> None:
         bx, by, bz = math.cos(th) * 23.6, math.sin(th) * 25.8, 16.8
         tx, ty, nx_s, ny_s = -math.sin(th), math.cos(th), math.cos(th), math.sin(th)
         for bs in (-1.0, 1.0):
-            ret = bmesh.ops.create_uvsphere(bm_hb, u_segments=8, v_segments=5, radius=1.0)
+            ret = small_sphere(bm_hb, 8, 5)
             for v in ret["verts"]:
                 off_t = v.co.y * 2.3 + bs * 2.1
                 off_n = v.co.x * 1.1
@@ -810,7 +821,7 @@ def build_outfit() -> None:
         add_bmesh_part(f"Cuff_{sname}", "outfit", bm_cf, None, lambda _p, bl=b_lo: mgrp(bl), existing_uv_layer="UVMap")
 
         bm_h = bmesh.new()
-        ret_h = bmesh.ops.create_uvsphere(bm_h, u_segments=10, v_segments=7, radius=1.0)
+        ret_h = small_sphere(bm_h, 10, 7)
         hx, hy, hz = 4.8, side * 22.8, 27.2
         for v in ret_h["verts"]:
             v.co = Vector((hx + v.co.x * 3.1, hy + v.co.y * 3.0, hz + v.co.z * 3.1))
@@ -828,7 +839,7 @@ def build_outfit() -> None:
         add_bmesh_part(f"Sock_{sname}", "outfit", bm_leg, None, lambda _p, bl=b_leg: mgrp(bl), existing_uv_layer="UVMap")
 
         bm_shoe = bmesh.new()
-        ret_s = bmesh.ops.create_uvsphere(bm_shoe, u_segments=12, v_segments=8, radius=1.0)
+        ret_s = small_sphere(bm_shoe, 12, 8)
         for v in ret_s["verts"]:
             nx, ny, nz = v.co.x, v.co.y, v.co.z
             x = 2.2 + nx * (5.9 if nx > 0 else 4.5)

@@ -1,5 +1,5 @@
----[L3] 《碎渊高塔》5 位首发英雄全套原版多段技能特效与音效导演
----100% 复用原防守图制作并已导入 map/resource 的专属 3D 模型与原生音效，
+---[L3] 《碎渊高塔》8 位英雄多段技能特效与音效导演
+---友方技能使用专属纹样，红色危险圈只供敌方预警。
 ---所有定时器和附着光环均统一托管并在 clearAll()/局终时零泄漏清理。
 local Bridge = require "bridge.engine_bridge"
 local Match = require "core.match_state"
@@ -8,7 +8,14 @@ local Director = {}
 
 local VFX = {
     -- 通用
-    telegraph     = [[common\models\VfxTelegraphCircle.mdx]],
+    riftSeal = [[common\models\RiftSeal.mdx]],
+    aegisSeal = [[common\models\AegisSeal.mdx]],
+    emberSeal = [[common\models\EmberSeal.mdx]],
+    galeSeal = [[common\models\GaleSeal.mdx]],
+    lotusSeal = [[common\models\LotusSeal.mdx]],
+    prismSeal = [[common\models\PrismSeal.mdx]],
+    tideSeal = [[common\models\TideSeal.mdx]],
+    lunarSeal = [[common\models\LunarSeal.mdx]],
     shockRing     = [[common\models\VfxShockwaveRing.mdx]],
     holyAura      = [[common\models\VfxSpellHolyAura.mdx]],
     slashCross    = [[common\models\VfxSlashCross.mdx]],
@@ -221,6 +228,41 @@ local function after(delay, fn)
     end
 end
 
+local burstModels = {
+    cleave = VFX.slashCross,
+    blood = VFX.wlQuake, ember = VFX.fireBurst, swords = VFX.siRain,
+    tide = VFX.dfSplash, seal = VFX.jhImpact, frenzy = VFX.shockRing,
+}
+
+function Director.playResonance(kind, hero, posX, posY, targets, limit)
+    if kind == "arrows" or kind == "prism" then
+        local heroX, heroY = Bridge.Unit.getXY(hero)
+        for index = 1, limit do
+            local destX, destY = Bridge.Unit.getXY(targets[index])
+            local yaw = angleDeg(heroX, heroY, destX, destY)
+            timed(kind == "arrows" and VFX.rgSplit or VFX.asLance, destX, destY, 0.48,
+                { scale = 0.68, yawDeg = yaw }, false)
+        end
+        return
+    end
+    local large = kind == "frenzy" or kind == "seal"
+    timed(burstModels[kind], posX, posY, 0.78, large and 1.25 or 0.78, large)
+    if kind == "frenzy" then
+        timed(VFX.slashCross, posX, posY, 0.52, 1.35)
+        sfx(SFX.shockwave, posX, posY, 0.5)
+    elseif kind == "seal" then
+        timed(VFX.jhRing, posX, posY, 0.72, 0.92)
+    end
+end
+
+function Director.playStreak(hero, count, refund)
+    local posX, posY = Bridge.Unit.getXY(hero)
+    local title = count >= 100 and "无双" or (count >= 30 and "破阵" or "连斩")
+    local color = count >= 100 and "ff805b" or (count >= 30 and "ffd166" or "67e8f9")
+    floatText(string.format("%s ×%d  冷却 -%d秒", title, count, refund), posX, posY, color)
+    timed(VFX.holyAura, posX, posY, 0.58, 0.72, false)
+end
+
 function Director.clearAll()
     local timerPairs = {}
     for th, ord in pairs(_timers) do
@@ -251,7 +293,7 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
     opts = opts or {}
     if slot == "q" then
         local isGiant = opts.giantSword == true
-        timed(VFX.telegraph, tx, ty, 0.78, (isGiant and 380 or 300) / 210)
+        timed(VFX.lotusSeal, tx, ty, 0.86, (isGiant and 380 or 320) / 185)
         sfx(SFX.shockwave, tx, ty, 0.06)
         floatText(isGiant and "|cffffe15f太虚巨剑！|r" or "|cff78fadc青莲剑雨|r", tx, ty, isGiant and "ffe15f" or "78fadc")
         for wi, delay in ipairs({ 0.0, 0.20, 0.40 }) do
@@ -262,7 +304,7 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
                     local ox, oy = polar(tx, ty, (k == 1) and 55 or 145, deg)
                     timed(VFX.siRain, ox, oy, 0.62, { scale = (k == 1) and 1.08 or 0.96, yawDeg = deg + 90 })
                 end
-                timed(VFX.thunderClap, tx, ty, 0.70, 0.85)
+                if wi == 3 then timed(VFX.siQi, tx, ty, 0.56, 0.82) end
             end)
         end
         if isGiant then
@@ -392,26 +434,27 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
         end
     elseif slot == "e" then
         timed(VFX.siQi, tx, ty, 0.95, 1.25)
-        onUnit(VFX.innerFire, caster, "overhead", 4.5)
+        onUnit(VFX.lotusSeal, caster, "origin", 0.86)
         floatText("|cff78fadc青莲剑心|r", tx, ty, "78fadc")
     elseif slot == "r" then
         -- 4 阶段真万剑归宗：凌空 12 飞剑双层剑阵 -> 4 波百剑流光穿刺插地 -> 镇渊巨剑天降劈地 + 八方剑气！
         sfx(SFX.holy, tx, ty, 0.05)
         sfx(SFX.cataclysm, tx, ty, 0.05)
         floatText("|cffffd24a万剑归宗！|r", tx, ty, "ffd24a")
-        timed(VFX.siUlt, tx, ty, 1.80, { scale = 1.32, yawDeg = 0 }, true)
+        if caster and Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(caster, "spell channel") end
+        timed(VFX.siUlt, tx, ty, 1.26, { scale = 1.04, yawDeg = 0 }, true)
 
         local waveDelays = { 0.14, 0.36, 0.58, 0.80 }
         for wi = 1, 4 do
             after(waveDelays[wi], function()
                 sfx(SFX.slice, tx, ty, 0.04)
                 local baseYaw = (wi - 1) * 38
-                timed(VFX.siRain, tx, ty, 0.72, { scale = 1.15, yawDeg = baseYaw }, true)
+                if wi == 1 then timed(VFX.lotusSeal, tx, ty, 0.72, 1.60) end
                 local ringR = (wi % 2 == 1) and 135 or 205
-                for k = 1, 4 do
-                    local ang = baseYaw + k * 90 + (wi * 18)
+                for k = 1, 3 do
+                    local ang = baseYaw + k * 120 + (wi * 18)
                     local ox, oy = polar(tx, ty, ringR, ang)
-                    timed(VFX.siRain, ox, oy, 0.72, { scale = 1.12, yawDeg = ang }, true)
+                    timed(VFX.siRain, ox, oy, 0.42, { scale = 0.81, yawDeg = ang }, false)
                 end
             end)
         end
@@ -422,8 +465,8 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
             if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
                 pcall(Bridge.Player.shakeAll, 10, 14, 0.30)
             end
-            timed(VFX.siGiant, tx, ty, 1.48, { scale = 1.38, yawDeg = 0 }, true)
-            timed(VFX.slashCross, tx, ty, 0.72, { scale = 1.85, yawDeg = 25 }, true)
+            timed(VFX.siGiant, tx, ty, 0.96, { scale = 1.02, yawDeg = 0 }, true)
+            timed(VFX.slashCross, tx, ty, 0.40, { scale = 1.05, yawDeg = 25 }, false)
         end)
     end
 end
@@ -443,19 +486,14 @@ local function playWarlord(caster, slot, tx, ty)
             sfx(SFX.cleave, tx, ty, 0.05)
             sfx(SFX.slice, tx, ty, 0.05)
             timed(VFX.wlCleave, hx, hy, 0.65, { scale = 1.32, yawDeg = deg })
-            timed(VFX.fireExplode, tx, ty, 0.65, 1.15)
-            timed(VFX.shockRing, tx, ty, 0.65, 1.1)
+            timed(VFX.riftSeal, tx, ty, 0.86, 1.74)
             floatText("|cffff6633断岳蓄力斩！|r", tx, ty, "ff6633")
         end)
     elseif slot == "w" then
         sfx(SFX.slam, tx, ty, 0.05)
         sfx(SFX.quake, tx, ty, 0.05)
         timed(VFX.wlQuake, tx, ty, 0.95, 1.35)
-        timed(VFX.warStomp, tx, ty, 0.95, 1.45)
-        for k = 1, 4 do
-            local ox, oy = polar(tx, ty, 130, k * 90 + 45)
-            timed(VFX.fireExplode, ox, oy, 0.55, 0.85)
-        end
+        timed(VFX.riftSeal, tx, ty, 0.86, 1.55)
         floatText("|cffff9933破阵碎甲！|r", tx, ty, "ff9933")
     elseif slot == "e" then
         sfx(SFX.berserk, hx, hy, 0.06)
@@ -478,10 +516,8 @@ local function playWarlord(caster, slot, tx, ty)
                 else
                     sfx(SFX.cataclysm, ox, oy, 0.05)
                     sfx(SFX.slam, ox, oy, 0.05)
-                    timed(VFX.wlUlt, ox, oy, 1.10, { scale = 1.55, yawDeg = deg })
-                    timed(VFX.wlQuake, ox, oy, 1.05, 1.60)
-                    timed(VFX.warStomp, ox, oy, 1.05, 1.65)
-                    timed(VFX.fireExplode, ox, oy, 0.85, 1.45)
+                    timed(VFX.wlUlt, ox, oy, 0.80, { scale = 1.10, yawDeg = deg })
+                    timed(VFX.riftSeal, tx, ty, 0.70, 1.38)
                 end
             end)
         end
@@ -500,7 +536,7 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
     if slot == "d" then
         sfx(isDragon and SFX.dragonRoar or SFX.transform, hx, hy, 0.05)
         timed(VFX.dkTransform, hx, hy, 1.05, 1.45)
-        timed(VFX.flameRing, hx, hy, 0.90, 1.30)
+        timed(VFX.emberSeal, hx, hy, 0.86, 1.30)
         if isDragon then onUnit(VFX.dkDomain, caster, "origin", 6.0) end
         floatText(isDragon and "|cffff5522真龙降临！|r" or "|cffffcc66重归人躯|r", hx, hy, "ff5522")
     elseif slot == "q" then
@@ -537,18 +573,19 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
     elseif slot == "e" then
         sfx(SFX.transform, hx, hy, 0.06)
         timed(VFX.dkDomain, hx, hy, 1.20, 1.35)
-        timed(VFX.flameRing, hx, hy, 0.90, 1.25)
+        timed(VFX.emberSeal, hx, hy, 0.86, 1.92)
         onUnit(VFX.innerFire, caster, "overhead", 5.5)
     elseif slot == "r" then
         sfx(SFX.cataclysm, tx, ty, 0.05)
         sfx(SFX.dragonRoar, tx, ty, 0.05)
         floatText("|cffff4411炽焰天灾！|r", tx, ty, "ff4411")
-        timed(VFX.dkUlt, tx, ty, 1.45, 1.55)
+        timed(VFX.emberSeal, tx, ty, 0.86, 2.22)
+        timed(VFX.dkUlt, tx, ty, 1.45, 1.35)
         for k = 1, 6 do
             after((k - 1) * 0.15, function()
                 local ox, oy = polar(tx, ty, 65 + (k % 3) * 85, k * 60)
                 timed(VFX.dkMeteor, ox, oy, 0.82, 1.20)
-                timed(VFX.fireExplode, ox, oy, 0.68, 1.15)
+                -- 陨石模型已有七组喷焰和碎屑，留出落点间的暗部。
                 if k % 2 == 0 then sfx(SFX.fireHit, ox, oy, 0.05) end
             end)
         end
@@ -564,17 +601,14 @@ local function playRanger(caster, slot, tx, ty)
 
     if slot == "q" then
         sfx(SFX.arrow, hx, hy, 0.05)
-        for k = 1, 3 do
-            local ox, oy = polar(hx, hy, 150 * k, deg)
-            timed(VFX.rgPierce, ox, oy, 0.58, { scale = 1.12, yawDeg = deg })
-        end
+        local distance = math.max(100, math.sqrt((tx - hx)^2 + (ty - hy)^2))
+        timed(VFX.rgPierce, hx, hy, 0.58, { scaleX = distance / 273, scaleY = 1, scaleZ = 1, yawDeg = deg })
         after(0.12, function()
             sfx(SFX.arrowHit, tx, ty, 0.05)
-            timed(VFX.slashCross, tx, ty, 0.55, 1.15)
-            timed(VFX.holyBolt, tx, ty, 0.55, 1.0)
+            timed(VFX.galeSeal, tx, ty, 0.86, 1.32)
         end)
     elseif slot == "w" then
-        timed(VFX.telegraph, tx, ty, 0.85, 340 / 210)
+        timed(VFX.galeSeal, tx, ty, 0.86, 340 / 185)
         floatText("|cff74c0fc霜风箭雨|r", tx, ty, "74c0fc")
         for wi = 1, 3 do
             after((wi - 1) * 0.22, function()
@@ -595,7 +629,7 @@ local function playRanger(caster, slot, tx, ty)
     elseif slot == "r" then
         sfx(SFX.cataclysm, tx, ty, 0.05)
         timed(VFX.starfallCast, hx, hy, 0.90, 1.15)
-        timed(VFX.telegraph, tx, ty, 1.10, 420 / 210)
+        timed(VFX.galeSeal, tx, ty, 0.86, 420 / 185)
         floatText("|cff99ddff星陨万箭！|r", tx, ty, "99ddff")
         for wi = 1, 5 do
             after((wi - 1) * 0.20, function()
@@ -603,7 +637,7 @@ local function playRanger(caster, slot, tx, ty)
                 timed(VFX.rgUlt, tx, ty, 0.72, { scale = 1.35, yawDeg = wi * 72 })
                 local ox, oy = polar(tx, ty, 110, wi * 72)
                 timed(VFX.starfallHit, ox, oy, 0.68, 1.15)
-                if wi == 5 then timed(VFX.shockRing, tx, ty, 0.85, 1.65) end
+                if wi == 5 then timed(VFX.galeSeal, tx, ty, 0.86, 2.10) end
             end)
         end
     end
@@ -616,22 +650,18 @@ local function playHawke(caster, slot, tx, ty)
     local hx, hy = getUnitXY(caster, tx, ty)
     if slot == "q" then
         sfx(SFX.slam, tx, ty, 0.05)
-        timed(VFX.warStomp, tx, ty, 0.90, 1.30)
-        timed(VFX.thunderClap, tx, ty, 0.85, 1.20)
-        timed(VFX.shockRing, tx, ty, 0.80, 1.15)
+        timed(VFX.aegisSeal, tx, ty, 0.86, 1.48)
         onUnit(VFX.divineShield, caster, "origin", 1.8)
-        onUnit(VFX.holyBolt, caster, "origin", 0.9)
     elseif slot == "w" then
         sfx(SFX.holy, hx, hy, 0.05)
         timed(VFX.holyAura, hx, hy, 1.15, 1.35)
-        timed(VFX.shockRing, hx, hy, 0.85, 1.25)
+        timed(VFX.aegisSeal, hx, hy, 0.86, 1.74)
         onUnit(VFX.divineShield, caster, "origin", 4.5)
         onUnit(VFX.devotion, caster, "origin", 4.5)
     elseif slot == "e" then
         sfx(SFX.roar, tx, ty, 0.05)
         timed(VFX.warStomp, tx, ty, 0.95, 1.40)
-        timed(VFX.shockRing, tx, ty, 0.85, 1.45)
-        timed(VFX.markChaos, tx, ty, 1.10, 1.25)
+        timed(VFX.aegisSeal, tx, ty, 0.86, 2.14)
     elseif slot == "r" then
         sfx(SFX.roar, hx, hy, 0.05)
         sfx(SFX.holy, hx, hy, 0.05)
@@ -641,8 +671,7 @@ local function playHawke(caster, slot, tx, ty)
         for p = 1, 3 do
             after((p - 1) * 0.75, function()
                 local cx, cy = getUnitXY(caster, hx, hy)
-                timed(VFX.shockRing, cx, cy, 0.80, 1.65)
-                timed(VFX.holyBolt, cx, cy, 0.75, 1.25)
+                timed(VFX.aegisSeal, cx, cy, 0.86, 1.54 + p * 0.43)
             end)
         end
     end
@@ -691,8 +720,7 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
         timed(VFX.asRing, tx, ty, 0.95, 1.58)
         after(0.42, function()
             sfx(SFX.shockwave, tx, ty, 0.05)
-            timed(VFX.shockRing, tx, ty, 0.75, 1.50)
-            timed(VFX.starfallHit, tx, ty, 0.65, 1.15)
+            timed(VFX.prismSeal, tx, ty, 0.86, (opts.actualRadius or 320) / 185)
         end)
     elseif slot == "e" then
         sfx(SFX.holy, tx, ty, 0.05)
@@ -720,7 +748,7 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
         -- 持续 4.0~5.0s 单句柄 3D 光波主体由 SpireSkills 实时驱动，此处播放升空号角与提示
         sfx(SFX.holy, hx, hy, 0.05)
         sfx(SFX.cataclysm, hx, hy, 0.05)
-        timed(VFX.starfallCast, hx, hy, 0.95, 1.25)
+        timed(VFX.prismSeal, hx, hy, 0.86, 1.25)
         floatText("|cffffd24a天穹极光·星冠扫射！|r", hx, hy, "ffd24a")
     end
 end
@@ -761,8 +789,8 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
         timed(VFX.dfVortex, tx, ty, 1.15, wRad / 190.0, true)
         after(0.42, function()
             sfx(SFX.shockwave, tx, ty, 0.05)
-            timed(VFX.dfGeyser, tx, ty, 0.95, wRad / 205.0, true)
-            timed(VFX.dfSplash, tx, ty, 0.72, wRad / 175.0, false)
+            timed(VFX.dfGeyser, tx, ty, 0.95, wRad / 235.0, true)
+            timed(VFX.tideSeal, tx, ty, 0.86, wRad / 185)
         end)
     elseif slot == "e" then
         local eRad = opts.actualRadius or 180
@@ -783,8 +811,8 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
                 }, false)
             end
         end
-        timed(VFX.dfSplash, tx, ty, 0.72, eRad / 175.0, true)
-        onUnit(VFX.divineShield, caster, "origin", 3.4)
+        timed(VFX.tideSeal, tx, ty, 0.86, eRad / 185)
+        timed(VFX.dfSplash, tx, ty, 0.55, 0.68, true)
         floatText("|cff56d4ff鲸尾潜跃！|r", tx, ty, "56d4ff")
     elseif slot == "r" then
         local rRad = opts.actualRadius or 450
@@ -841,13 +869,13 @@ local function playJinhsi(caster, slot, tx, ty, opts)
     elseif slot == "w" then
         sfx(SFX.holy, hx, hy, 0.05)
         timed(VFX.jhRing, hx, hy, 0.92, { scale = 1.35, z = terZ(hx, hy) + 8 }, true)
-        timed(VFX.jhImpact, hx, hy, 0.52, { scale = 0.58, z = terZ(hx, hy) + 12 }, true)
+        timed(VFX.lunarSeal, hx, hy, 0.86, 1.44)
         floatText("|cfffef08a岁华凌空！|r", hx, hy, "fef08a")
     elseif slot == "e" then
         -- 一次性惊龙破空 3D 指向龙息核爆：白龙「角」俯冲 + 3D 俯仰光柱 + 同步落点核爆粒子
         local b = opts.jinhsiBeam or {}
         local consumed = b.consumed or 0
-        local ratio = math.max(0.0, math.min(1.0, consumed / 40.0))
+        local ratio = math.max(0.0, math.min(1.0, consumed / (b.maxStacks or 40)))
         local dragonX = b.dragonX or hx
         local dragonY = b.dragonY or hy
         local dragonZ = b.dragonZ or (terZ(dragonX, dragonY) + 12)
@@ -862,18 +890,14 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         local beamYaw = b.yawDeg or yaw
         local pitchDeg = b.pitchDeg or 0
         local scaleX = b.scaleX or 0.72
-        local widthScale = 0.88 + ratio * 0.62
-        local impactScale = 0.92 + ratio * 0.68
+        local widthScale = 0.74 + ratio * 0.32
+        local impactScale = 0.62 + ratio * 0.22
 
         sfx(SFX.dragonRoar, srcX, srcY, 0.05)
-        sfx(SFX.cataclysm, endX, endY, 0.05)
-        if consumed >= 20 and Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
-            pcall(Bridge.Player.shakeAll, 10 + math.floor(ratio * 6), 14, 0.34)
-        end
-        -- 白龙「角」完整三段出场→龙嘴蓄势→散华退场（1.20s），0.18s 锁定龙嘴后直喷 3D 龙息，0.68s 蓄满终结核爆！
+        -- 先锁定龙嘴，光束淡出后再放终击，保留目标剪影。
         timed(VFX.jhDragonDive, dragonX, dragonY, 1.20, { scale = dragonScale, yawDeg = dragonYaw, z = dragonZ }, true)
         after(0.18, function()
-            timed(VFX.jhBeam, srcX, srcY, 0.68, {
+            timed(VFX.jhBeam, srcX, srcY, 0.46, {
                 z = srcZ,
                 yawDeg = beamYaw,
                 pitchDeg = pitchDeg,
@@ -881,22 +905,22 @@ local function playJinhsi(caster, slot, tx, ty, opts)
                 scaleY = widthScale,
                 scaleZ = widthScale,
             }, true)
-            timed(VFX.jhImpact, endX, endY, 0.74, { scale = impactScale * 0.85, z = dstZ }, true)
+            timed(VFX.jhImpact, endX, endY, 0.29, { scale = impactScale * 0.70, z = dstZ }, true)
         end)
         after(0.68, function()
             sfx(SFX.cataclysm, endX, endY, 0.05)
             sfx(SFX.shockwave, endX, endY, 0.05)
             if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
-                pcall(Bridge.Player.shakeAll, 12 + math.floor(ratio * 6), 15, 0.36)
+                pcall(Bridge.Player.shakeAll, 3 + math.floor(ratio * 3), 9, 0.16)
             end
-            timed(VFX.jhNuke, endX, endY, 1.45, { scale = 1.05 + ratio * 0.52, z = dstZ }, true)
+            timed(VFX.jhNuke, endX, endY, 0.65, { scale = impactScale, z = dstZ }, true)
         end)
         if b.hasFissure then
-            after(1.05, function()
-                timed(VFX.jhImpact, endX, endY, 0.65, { scale = 0.58, z = dstZ }, true)
+            after(1.60, function()
+                timed(VFX.jhRing, endX, endY, 0.38, { scale = 0.63, z = dstZ }, false)
             end)
         end
-        floatText(string.format("|cfffef08a惊龙破空！(%d层韶光)|r", consumed), endX, endY, "fef08a")
+        if consumed >= 30 then floatText("韶光 ×" .. consumed, hx, hy, "fef08a") end
     elseif slot == "r" then
         local rRad = opts.actualRadius or 460
         sfx(SFX.dragonRoar, hx, hy, 0.05)
@@ -907,7 +931,7 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         timed(VFX.jhDragon, tx, ty, 1.90, { scale = rRad / 255.0, yawDeg = yaw, z = terZ(tx, ty) + 12 }, true)
         after(0.45, function()
             sfx(SFX.cataclysm, tx, ty, 0.05)
-            timed(VFX.jhNuke, tx, ty, 1.35, { scale = rRad / 290.0, z = terZ(tx, ty) + 12 }, true)
+            timed(VFX.lunarSeal, tx, ty, 0.86, rRad / 185)
         end)
         after(0.92, function()
             sfx(SFX.cataclysm, tx, ty, 0.05)
@@ -915,7 +939,7 @@ local function playJinhsi(caster, slot, tx, ty, opts)
             if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
                 pcall(Bridge.Player.shakeAll, 14, 15, 0.40)
             end
-            timed(VFX.jhNuke, tx, ty, 1.45, { scale = rRad / 235.0, z = terZ(tx, ty) + 14 }, true)
+            timed(VFX.jhNuke, tx, ty, 0.82, { scale = rRad / 420.0, z = terZ(tx, ty) + 14 }, true)
         end)
         floatText("|cfffef08a移岁诛邪·岁主降临！|r", tx, ty, "fef08a")
     end

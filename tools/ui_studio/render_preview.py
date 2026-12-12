@@ -293,7 +293,7 @@ def _render_frame_list(
             if not raw_text:
                 continue
             fs = float(f.get("fontSize") or 0.0115)
-            font = get_font(fs)
+            font = get_font(fs, f.get("font"))
             h_align, v_align = ALIGN_MAP.get(int(f.get("align") or 2), ("left", "middle"))
             paragraphs = parse_war3_paragraphs(raw_text)
             lines = _wrap_paragraphs(paragraphs, font, pw)
@@ -353,14 +353,16 @@ def render_snapshot_to_image(
         canvas = _make_arena_backdrop(cw, ch, ui_box)
 
     frames = snapshot.get("frames") or []
-    font_cache: Dict[int, ImageFont.ImageFont] = {}
+    font_cache: Dict[Tuple[int, bool], ImageFont.ImageFont] = {}
 
-    def get_font(war3_font_size: float) -> ImageFont.ImageFont:
+    def get_font(war3_font_size: float, face: Optional[str]) -> ImageFont.ImageFont:
         px = max(9, int(round((war3_font_size / WAR3_H) * uh * 0.86)))
-        fnt = font_cache.get(px)
+        display = face == r"resource\ui\spire_serif.ttf"
+        fnt = font_cache.get((px, display))
         if fnt is None:
-            fnt = load_font(px)
-            font_cache[px] = fnt
+            path = STUDIO_DIR.parents[1] / "map/resource/ui/spire_serif.ttf"
+            fnt = ImageFont.truetype(str(path), px) if display else load_font(px)
+            font_cache[px, display] = fnt
         return fnt
 
     # Authentic 3-layer War3 compositing: LowerLevelFrame -> Native ConsoleUI -> GameUI
@@ -423,7 +425,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Render War3 Lua UI scenes to PNG and audit layout.")
     parser.add_argument(
         "--scenes",
-        default="lobby,combat,combat_coop4,unit_target,draft,portals,equip,skills,shop,event,talents,meta,victory",
+        default="lobby,combat,combat_coop4,unit_target,draft,portals,equip,skills,shop,event,talents,meta,victory,tactics,field_event,final_boss",
         help="Comma-separated scene IDs to render",
     )
     parser.add_argument("--hero", default=None, help="Optional hero ID override (e.g. H001, H003, H008)")

@@ -86,6 +86,9 @@ local function makeWorld(activeUsers)
             getHp = function(u) return u.hp end,
             getMaxHp = function(u) return u.maxHp end,
             setHp = function(u, hp) u.hp = hp end,
+            heal = function(unit, amount)
+                if unit.hp > 0 and amount > 0 then unit.hp = math.min(unit.maxHp, unit.hp + amount) end
+            end,
             setMaxHp = function(u, mh, fill)
                 u.maxHp = mh
                 if fill then u.hp = mh end
@@ -330,6 +333,9 @@ do
         end
     end
     assert(rescued and hero.hp > 0, "AI partner rescues fallen leader once per room")
+    Mode.getState().reviveTokens[0] = 0
+    w.killUnit(hero, Mode.getState().roomEnemies[1])
+    assert(w.load("core.match_state").isOver(), "spent rescue cannot leave a dead player spectating the AI")
 end
 
 -- ============================================================================
@@ -415,26 +421,27 @@ do
     end
     assert(hasMelee and hasRanged, "evolution 3-choice guarantees at least 1 melee and 1 ranged option")
 
-    -- 选择第 1 张进化英雄：验证原地无缝换人、继承原被动、保留等级与装备属性
-    local pickedHeroId = choices[1].heroId
-    assert(Draft.pick(0, 1), "pick 1st evolution card")
+    local transfer = choices[1].fusion and 2 or 1
+    local pickedHeroId = choices[transfer].heroId
+    assert(Draft.pick(0, transfer), "pick a change of class")
     local hero1 = Entity.getHero(0)
     assert(hero1 ~= nil and hero1 ~= hero0 and hero1.id == pickedHeroId, "hero seamlessly replaced by evolved hero")
     eq(SpireSkills.getState(hero1).level, 6, "evolved hero preserves level 6")
     eq((AttrManager.getSource(0, "spire_equip") or {}).hp, eqHpBonus, "evolved hero keeps spire_equip attributes")
     assert(#(st.inheritedPassives[0] or {}) >= 2, "evolved hero inherits previous passive + activates new passive")
 
-    -- 到达第 2 阶进化（120 杀）：验证可以点击 Draft.skip 保留当前形态换取全属性+28/攻+22%/血+18%
     st.evoKills[0] = 120
     Mode.stepSimulation(0.5)
     assert(Draft.getPending(0) ~= nil, "120 kills triggers 2nd evolution draft")
     assert(Draft.skip(0), "skip 2nd evolution preserves current form")
     eq(Entity.getHero(0).id, pickedHeroId, "skip keeps current hero morphology")
-    assert((AttrManager.getSource(0, "evo_skip_bonus") or {}).str >= 28, "skip grants +28 all stats")
+    eq(AttrManager.getSource(0, "evo_skip_bonus").str, 10, "awakening grants ten all stats")
+    eq(hero1.maxHp, AttrManager.getTotal(0).hp, "HP percent applied once")
+    eq(hero1.dmg, AttrManager.getTotal(0).dmg, "attack percent applied once")
 
     -- 推进并生成第 4 位最终首领（20m 终焉魔王）：验证 50% 锁血护盾防秒杀 -> 60% 双核心 -> 击杀即胜
     st.elapsedSec = 1199.6
-    st.bossesSpawned = 3
+    st.bossesSpawned, st.bossesKilled = 3, 3
     Mode.stepSimulation(0.5)
     local boss = st.activeBoss
     assert(boss ~= nil and st.activeBossCfg and st.activeBossCfg.isFinal, "20m final boss spawns on schedule")
@@ -1014,6 +1021,9 @@ do
     eq(hero.hp, hpBeforeDodge, "dodging ghoul leap landing avoids damage")
     eq(BuffManager.get(hero, "elite_ghoul_stun"), nil, "dodging ghoul leap avoids stun")
     w.killUnit(ghoul, hero)
+    stepTime(0.50)
+    local rewardShield = SpireSkills.getState(hero).shield
+    assert(rewardShield > 0 and w.load("systems.draft_system").getPending(0))
 
     -- 11B) 冥网魔蛛 (spider_webber) + 投掷蛛网控制 3.0s + 躲避反例
     local spider = w.B.Unit.create(12, "ucry", hero.x + 360, hero.y)
@@ -1024,13 +1034,15 @@ do
     local hpBeforeWeb = hero.hp
     assert(EliteAI.triggerSpiderWeb(spiderRec, hero), "trigger spider web throw")
     stepTime(1.0) -- 0.40s 前摇 + ~0.47s 飞行命中
-    assert(hero.hp < hpBeforeWeb, "spider web missile deals hit damage")
+    eq(hero.hp, hpBeforeWeb, "reward shield protects player while reading")
+    assert(SpireSkills.getState(hero).shield < rewardShield, "spider web missile damages shield")
     assert(BuffManager.get(hero, "elite_spider_web") ~= nil and hero.paused == true, "spider web roots/stuns hero for 3s")
     stepTime(2.5)
     assert(BuffManager.get(hero, "elite_spider_web") ~= nil and hero.paused == true, "spider web still active at 2.5s")
     stepTime(0.7)
     eq(BuffManager.get(hero, "elite_spider_web"), nil, "spider web expires after 3.0s")
     eq(hero.paused, false, "hero freed after 3.0s spider web")
+    eq(SpireSkills.getState(hero).shield, 0, "unpicked reward does not prolong the shield")
 
     -- 反例：躲出蛛网弹道外则不命中不被控
     spider.x, spider.y = hero.x + 360, hero.y
@@ -1250,6 +1262,8 @@ do
     eq(BuffManager.get(hero0, "elite_necro_slow"), nil, "necro slow expires cleanly")
     assert((hero0.spd or 0) >= spdBeforeNecro - 1, "hero movement speed restored after necro slow")
     w.killUnit(necro, hero0)
+    stepTime(w.load("config.spire_balance_cfg").survival.draftShieldDuration + 0.5)
+    eq(SpireSkills.getState(hero0).shield, 0, "start slam test after draft shield expires")
 
     -- 12C & 12D) 炼狱魔卫 (nfgb) 三连砸击/死前取消 + 末日灾厄 (nbal) 扇形三弹/+18% 易伤
     local hell = w.B.Unit.create(12, "nfgb", hero0.x + 240, hero0.y)
@@ -1651,4 +1665,223 @@ do
     eq(#w.errors, 0, w.errors[1])
 end
 
-print("PASS  astral_spire full gameplay & edge-case spec (16 suites)")
+do
+    local world = makeWorld({ 0 })
+    world.load("modules.main").start()
+    local mode = world.load("modes.astral_spire")
+    local skills = world.load("modules.spire_skills")
+    local entity = world.load("core.entity")
+    local draft = world.load("systems.draft_system")
+    local balance = world.load("config.spire_balance_cfg")
+    assert(mode.beginClimb())
+    local state = mode.getState()
+    local hero = entity.getHero(0)
+    assert(skills.hasFlag(hero, "evo_sword_qi"))
+    local skill = skills.getState(hero)
+    local originalMana = skill.maxMana
+    assert(mode.buyOrUpgradeEquip(0, "arcane_staff"))
+    eq(skill.maxMana, originalMana + 35, "staff mana included")
+    local pack = state.roomEnemies
+    assert(skills.cast(hero, "q", { tx = pack[2].x, ty = pack[2].y }))
+    eq(state.playerKills[0], 8, "opening sword rain clears the first group")
+    eq(skill.maxMana, originalMana + 35 + balance.heroes.H008.perLevel.mp, "staff persists across level")
+    local nextPack = mode.spawnHordeWave(22)
+    for _, enemy in ipairs(nextPack) do world.killUnit(enemy, hero) end
+    eq(skill.level, 6, "ultimate available at first evolution")
+    local beforeCooldown = skill.cooldowns.q
+    mode.stepSimulation(0.5)
+    eq(skill.cooldowns.q, math.max(0, beforeCooldown - 3.5), "three milestone refunds")
+    eq(state.resonance[0].best, 30, "best streak recorded")
+    local choices = draft.getPending(0)
+    local fusion
+    for index, card in ipairs(choices) do if card.fusion then fusion = index end end
+    assert(fusion and not draft.reroll(0), "fusion available without dice")
+    local acquired = balance.heroes[choices[fusion].heroId].evoPassive.procKey
+    assert(draft.pick(0, fusion))
+    eq(entity.getHero(0), hero, "fusion retains hero")
+    assert(skills.hasFlag(hero, acquired) and skills.hasFlag(hero, "evo_sword_qi"))
+    assert(not mode.fusePassive(0, choices[fusion].heroId), "no duplicate fusion")
+    mode.stepSimulation(5)
+    eq(state.resonance[0].kills, 0, "streak expires")
+    eq(state.resonance[0].best, 30, "record persists")
+    eq(#world.errors, 0, world.errors[1])
+end
+
+do
+    local world = makeWorld({ 0, 1 })
+    world.load("modules.main").start()
+    local mode = world.load("modes.astral_spire")
+    local draft = world.load("systems.draft_system")
+    local relics = world.load("systems.relic_system")
+    local entity = world.load("core.entity")
+    local equipment = world.load("modules.spire_equip")
+    local skills = world.load("modules.spire_skills")
+    assert(mode.beginClimb())
+    local state = mode.getState()
+    local hero = entity.getHero(0)
+    mode.spawnHordeWave(200)
+    state.eliteTimer, state.spawnTimer = 42, 3
+    mode.stepSimulation(0.5)
+    assert(#state.eliteRecords == 0 and state.eliteTimer >= 42, "full arena keeps elite pending")
+    world.killUnit(state.roomEnemies[1], hero)
+    state.spawnTimer = 3
+    mode.stepSimulation(0.5)
+    assert(#state.eliteRecords == 1 and state.eliteTimer == 0, "one opening reserved for elite")
+    state.evoKills[0] = 29
+    world.killUnit(state.eliteRecords[1].unit, hero)
+    mode.stepSimulation(0.5)
+    assert(draft.getPending(0)[1].heroId and #state.relicQueue[0] == 1, "evolution first, treasure queued")
+    assert(not draft.getPending(1)[1].heroId and not draft.skip(1), "partner receives independent treasure")
+    assert(draft.skip(0))
+    mode.stepSimulation(0.5)
+    assert(draft.pick(0, 1))
+    eq(relics.count(0), 1, "elite reward delivered")
+    eq(relics.count(1), 0, "independent choices")
+    state.stardust[0] = 12000
+    assert(not mode.buyOrUpgradeEquip(0, "forge"), "forge locked before max equipment")
+    for _, slot in ipairs(equipment.SLOTS) do equipment.setLevel(0, slot, 10) end
+    assert(mode.buyOrUpgradeEquip(0, "forge"))
+    assert(not mode.buyOrUpgradeEquip(0, "forge"), "no double purchase")
+    eq(state.stardust[0], 7000, "one forge payment")
+    assert(draft.pick(0, 1))
+    skills.syncLevelTo(hero, 15)
+    skills.getState(hero).exp = 4999
+    world.killUnit(state.roomEnemies[1], hero)
+    eq(state.mastery[0], 1, "overflow XP converted")
+    state.elapsedSec = 299.5
+    mode.stepSimulation(0.5)
+    local firstBoss = state.activeBoss
+    state.elapsedSec = 599.5
+    mode.stepSimulation(0.5)
+    eq(state.activeBoss, firstBoss, "live boss cannot be overwritten")
+    local waiting = draft.getPending(0)
+    assert(waiting and waiting[1].flag, "pending tactical choice before boss kill")
+    world.killUnit(firstBoss, hero)
+    eq(draft.getPending(0), waiting, "boss reward must wait for existing draft")
+    assert(draft.pick(0, 1))
+    mode.stepSimulation(0.5)
+    assert(state.activeBoss ~= firstBoss and state.bossesSpawned == 2)
+    for _, card in ipairs(draft.getPending(0)) do assert(card.id:match("^r_dual_")) end
+    assert(draft.pick(0, 1))
+    eq(relics.count(0), 3, "boss awards dual relic")
+    eq(#world.errors, 0, world.errors[1])
+end
+
+do
+    local world = makeWorld({ 0 })
+    local watched = {}
+    world.B.onUnitDamaged = function(unit, handler)
+        watched[unit] = handler
+        return function() watched[unit] = nil end
+    end
+    world.load("modules.main").start()
+    local mode = world.load("modes.astral_spire")
+    local skills = world.load("modules.spire_skills")
+    local entity = world.load("core.entity")
+    local balance = world.load("config.spire_balance_cfg")
+    local resonance = world.load("modules.spire_resonance")
+    mode.configureLobby({ heroId = "H007", aiEnabled = false })
+    assert(mode.beginClimb())
+    local state = mode.getState()
+    local hero = entity.getHero(0)
+    local record = state.resonance[0]
+    for _, heroId in ipairs(balance.heroOrder) do
+        if heroId ~= "H007" then assert(mode.fusePassive(0, heroId)) end
+        assert(skills.hasFlag(hero, balance.heroes[heroId].evoPassive.procKey))
+    end
+    for _, enemy in ipairs(state.roomEnemies) do enemy.hp, enemy.maxHp = 100000, 100000 end
+    local target = state.roomEnemies[1]
+    hero.hp = 100
+    world.B.Random = { int = function(_, upper) return upper end }
+    for index = 1, 2 do
+        watched[target](100, hero, target)
+        target.hp = target.hp - 100
+    end
+    assert(hero.hp > 100 and #record.pending == 0, "native leech before third hit")
+    local stats = world.load("modules.spire_coop").getStats(0)
+    eq(stats.crits, 0, "normal hits only")
+    world.B.Random.int = function(lower) return lower end
+    watched[target](100, hero, target)
+    eq(stats.crits, 1, "native critical bonus counted once")
+    eq(#record.pending, 3, "third hit queues cleave, arrows and sword rain")
+    eq(record.pending[1].amount, 165, "cleave uses raw attack without squaring critical bonus")
+    local nextEnemy = state.roomEnemies[2]
+    world.killUnit(target, hero)
+    assert(not watched[target], "enemy watcher released")
+    eq(#record.pending, 4, "kill queues explosion")
+    for index = 1, 3 do
+        resonance.cast(record, {unit = hero, slot = "q", tx = target.x, ty = target.y})
+    end
+    eq(#record.pending, 14, "sword, refraction, tide on cast and seal every third cast")
+    mode.stepSimulation(0.5)
+    assert(nextEnemy.hp < nextEnemy.maxHp and #record.pending == 0, "effects hit surviving neighbours")
+    assert(world.load("core.buff_manager").get(nextEnemy, "resonance_tide"))
+    skills.tick(8)
+    assert(skills.getState(hero).shield > 0, "inherited automatic shield")
+    eq(#world.errors, 0, world.errors[1])
+end
+
+for _, heroId in ipairs({ "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011" }) do
+    local world = makeWorld({ 0 })
+    world.load("modules.main").start()
+    local mode = world.load("modes.astral_spire")
+    local skills = world.load("modules.spire_skills")
+    local entity = world.load("core.entity")
+    local state = mode.getState()
+    mode.configureLobby({ heroId = heroId })
+    assert(mode.beginClimb())
+    local hero = entity.getHero(0)
+    world.load("modules.spire_ai_partner").step = noop
+    assert(skills.cast(hero, "q", { tx = hero.x, ty = hero.y + 400 }))
+    mode.stepSimulation(0.5)
+    eq(state.playerKills[0], 8, heroId .. " opening with no purchases")
+    assert(skills.isUnlocked(hero, "w"))
+    mode.stepSimulation(2)
+    local left = state.roomEnemies[1]
+    assert(left.x < hero.x and left.x > hero.x - 700 and left.hp < 200, "first flank in reach")
+    world.killUnit(left, hero)
+    mode.stepSimulation(2.5)
+    local right = state.roomEnemies[#state.roomEnemies]
+    assert(right.x > hero.x and right.x < hero.x + 700, "second flank on the right")
+    world.killUnit(right, hero)
+    eq(state.resonance[0].kills, 10, "opening can chain into both flanks")
+    eq(#world.errors, 0, world.errors[1])
+end
+
+-- 正常潮、精英与首领都避开圣泉、英雄、场景阻挡，并均匀覆盖内外场。
+local function distributionSample()
+    local w = makeWorld({ 0, 1 })
+    w.load("modules.main").start()
+    local mode = w.load("modes.astral_spire")
+    assert(mode.beginClimb())
+    local room = w.load("config.spire_rooms_cfg").byId.arena_main
+    local hero = w.load("core.entity").getHero(1)
+    hero.x, hero.y = 1500, -1550
+    local mobs, elite = mode.spawnHordeWave(36, true)
+    assert(elite and #mobs == 37)
+    mobs[#mobs+1] = assert(mode.spawnScheduledBoss(1))
+    local quadrants, cells, seq = {0,0,0,0}, {}, {}
+    local inner, outer = 0, 0
+    for i, u in ipairs(mobs) do
+        local x, y = u.x, u.y
+        local q = 1 + (x < 0 and 1 or 0) + (y < 0 and 2 or 0)
+        quadrants[q] = quadrants[q] + 1
+        local key = math.floor(x/600) .. "/" .. math.floor(y/600)
+        assert(not cells[key], "new cells before returning to old cells")
+        cells[key] = true
+        local d = math.max(math.abs(x),math.abs(y))
+        assert(d <= 2280 and (x-hero.x)^2 + (y-hero.y)^2 >= 480^2)
+        if d < 1200 then inner = inner+1 elseif d > 1800 then outer = outer+1 end
+        for _, f in ipairs(room.fountains) do assert((x-f.x)^2 + (y-f.y)^2 >= 440^2) end
+        for _, p in ipairs(room.diagonalProps) do
+            assert((math.abs(x)-p)^2 + (math.abs(y)-p)^2 >= 192^2)
+        end
+        seq[i] = x .. "," .. y
+    end
+    assert(inner >= 6 and outer >= 12)
+    for _, n in ipairs(quadrants) do assert(n >= 8 and n <= 11) end
+    return table.concat(seq, "|")
+end
+eq(distributionSample(), distributionSample(), "deterministic multiplayer spawn positions")
+
+print("PASS  astral_spire full gameplay & edge-case spec (20 suites)")

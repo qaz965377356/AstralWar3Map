@@ -339,6 +339,7 @@
         const cfg = ALIGN_CSS[f.align ?? 2] || ALIGN_CSS[2];
         const wrap = document.createElement("div");
         wrap.className = "w3-text";
+        if (f.font === "resource\\ui\\spire_serif.ttf") wrap.style.fontFamily = '"Spire Serif", serif';
         wrap.style.justifyContent = cfg.justify;
         wrap.style.alignItems = cfg.align;
         wrap.style.textAlign = cfg.textAlign;

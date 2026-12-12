@@ -24,6 +24,8 @@ local _cfg = {
     schema = {},
 }
 local _records = {}
+local _saveResults = {}
+local _activeBank = {}
 local _syncRegistered = false
 local _loaded = false
 
@@ -255,11 +257,16 @@ local function loadFromServer(player)
     if code ~= 0 then
         return nil
     end
-    if type(single) == "string" and single ~= "" and not string.match(single, "^s%d+/%d+:") then
+    local prefix = _cfg.mapKey
+    if single == "@b" then
+        prefix = prefix .. "_b"
+        _activeBank[player] = "b"
+    elseif type(single) == "string" and single ~= "" and not string.match(single, "^s%d+/%d+:") then
         return single
     end
+    if single ~= "@b" and single ~= nil then _activeBank[player] = "a" end
     -- 检查分片存储 <mapKey>_1, <mapKey>_2, ...
-    local first, code1 = Bridge.Archive.loadServer(player, shardKey(_cfg.mapKey, 1))
+    local first, code1 = Bridge.Archive.loadServer(player, shardKey(prefix, 1))
     if code1 ~= 0 or type(first) ~= "string" then
         return nil
     end
@@ -270,7 +277,7 @@ local function loadFromServer(player)
     end
     local chunks = { body1 }
     for i = 2, total do
-        local part, codeI = Bridge.Archive.loadServer(player, shardKey(_cfg.mapKey, i))
+        local part, codeI = Bridge.Archive.loadServer(player, shardKey(prefix, i))
         if codeI ~= 0 or type(part) ~= "string" then
             return nil
         end
@@ -292,15 +299,16 @@ local function saveToServer(player, encoded)
     if #shards == 1 then
         return Bridge.Archive.saveServer(player, _cfg.mapKey, shards[1])
     end
-    -- 清空单槽标记，改写分片槽
-    Bridge.Archive.saveServer(player, _cfg.mapKey, "")
-    local allOk = true
+    -- 先写非活动分片，全部成功后再切换主键。空值沿用旧版 A 组。
+    if #shards > 64 then return false end
+    local nextBank = _activeBank[player] == "a" and "b" or "a"
+    local prefix = _cfg.mapKey .. (nextBank == "b" and "_b" or "")
     for i = 1, #shards do
-        if not Bridge.Archive.saveServer(player, shardKey(_cfg.mapKey, i), shards[i]) then
-            allOk = false
-        end
+        if not Bridge.Archive.saveServer(player, shardKey(prefix, i), shards[i]) then return false end
     end
-    return allOk
+    if not Bridge.Archive.saveServer(player, _cfg.mapKey, nextBank == "b" and "@b" or "") then return false end
+    _activeBank[player] = nextBank
+    return true
 end
 
 local function canUseLocalFallback()
@@ -342,6 +350,8 @@ function Archive.configure(opts)
         localPath = opts.localPath,
     }
     _records = {}
+    _saveResults = {}
+    _activeBank = {}
     _loaded = false
     ensureSyncRegistered()
 end
@@ -480,7 +490,13 @@ function Archive.save(pid)
         local localOk = Bridge.Archive.saveLocalFile(path, serializeLocalMap(map))
         saved = saved or localOk
     end
+    _saveResults[pid] = saved == true
     return saved
+end
+
+---仅用于展示回执，禁止作为同步玩法分支。
+function Archive.lastSaveSucceeded(pid)
+    return _saveResults[pid] == true
 end
 
 ---保存全部在线人类玩家存档
@@ -510,6 +526,8 @@ end
 ---清空内存存档状态（测试用）
 function Archive.resetState()
     _records = {}
+    _saveResults = {}
+    _activeBank = {}
     _loaded = false
 end
 

@@ -608,6 +608,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
     # --- Simulate pre-hit/mid-cast attribute mutations exactly matching SpireSkills.cast ---
     if slot == "auto":
         raw_auto = float(max(1, lua_round(totals.get("dmg", hcfg["base"]["dmg"]))))
+        attack_mult = float(catalog["combat"]["autoEliteMult" if target_kind == "elite" else "autoMult"])
         crit_cap = float(catalog["attrCaps"]["crit"])
         phys_crit_chance = min(crit_cap, max(0.0, float(totals.get("crit") or 0.0))) / 100.0
         base_crit_pct = float(catalog["combat"]["baseCritMult"]) * 100.0
@@ -624,7 +625,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
             "critChance": phys_crit_chance,
             "critMult": crit_mult,
             "skipPipelineSpellAmp": True,
-            "formulaNote": f"总面板攻击={raw_auto:.0f} (含dmgPct), 物暴={phys_crit_chance*100:.1f}%, 暴伤={crit_mult:.2f}x",
+            "formulaNote": f"单次普攻={raw_auto:.0f}×{attack_mult:.2f} (不含第三击震荡), 物暴={phys_crit_chance*100:.1f}%, 暴伤={crit_mult:.2f}x",
         })
     else:
         scfg = hcfg["skills"].get(slot)
@@ -1156,7 +1157,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         t_sec = float(spec.get("time") or 0.0)
         pre_raw = float(spec["baseRaw"])
         if spec.get("isNativeAuto"):
-            bg_amt = pre_raw
+            bg_amt = pre_raw * attack_mult
             crit_raw = bg_amt * spec["critMult"] if spec["critChance"] > 0 else bg_amt
             if use_custom_resist:
                 no_crit_res = apply_physical_resist(bg_amt, target_phys_res, min_phys_dmg)

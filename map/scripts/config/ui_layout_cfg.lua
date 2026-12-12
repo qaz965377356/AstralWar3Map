@@ -1,5 +1,5 @@
----UI 布局与视觉规格（对应「曜金黑曜 Sunlit Obsidian」半屏高可读设计）
----纯数据表：Design Tokens、品质/元素色、自定义无损 BLP 贴图、HUD 安全区坐标。
+---UI 布局与视觉规格（对应「星夜与古金」半屏高可读设计）
+---纯数据表：Design Tokens、品质/元素色、自定义 BLP 贴图、HUD 安全区坐标。
 ---坐标系：魔兽原生 UI（宽 0.80 × 高 0.60，左下角为原点）。
 
 local UiLayoutCfg = {}
@@ -9,45 +9,52 @@ UiLayoutCfg.fullCustomHud = true
 
 -- ===== Design Tokens（黑曜石底 + 曜金描边 + 高对比度字色）=====
 UiLayoutCfg.colors = {
-    panelBg    = "0C1018", -- 主面板黑曜底
-    cardBg     = "171E2D", -- 次级卡片底
-    hoverBg    = "243047", -- 悬浮高亮
-    borderGold = "B5924D", -- 主边框（曜金）
-    divider    = "2E3950", -- 次级分隔线
-    textMain   = "F5F2EB", -- 主文本（象牙白）
-    textSub    = "C5D0E0", -- 次级文本（高对比银蓝）
-    danger     = "F87171", -- 警示红
-    gold       = "FFD166", -- 增益金
-    ok         = "4ADE80", -- 正向绿
-    cyan       = "38BDF8", -- 冰青亮色
-    purple     = "C084FC", -- 史诗紫
-    orange     = "FB923C", -- 橙色数值
+    panelBg    = "0D1823", -- 主面板黑曜底
+    cardBg     = "192C3C", -- 次级卡片底
+    hoverBg    = "2B4557", -- 悬浮高亮
+    borderGold = "907A57", -- 主边框（曜金）
+    divider    = "354A5C", -- 次级分隔线
+    textMain   = "F9F1DD", -- 主文本（象牙白）
+    textSub    = "BECFDA", -- 次级文本（高对比银蓝）
+    danger     = "F18C7B", -- 警示红
+    gold       = "F0D39B", -- 增益金
+    ok         = "8CD5BC", -- 正向绿
+    cyan       = "94CBE4", -- 冰青亮色
+    purple     = "CBB2E5", -- 史诗紫
+    orange     = "F2B58D", -- 橙色数值
 }
 
 -- 品质色（1普通/2优秀/3精良/4史诗/5传说/6暗金）
 UiLayoutCfg.rarityColors = {
     [1] = "E2E8F0",
-    [2] = "4ADE80",
-    [3] = "38BDF8",
-    [4] = "C084FC",
-    [5] = "F59E0B",
-    [6] = "EF4444",
+    [2] = "8CD5BC",
+    [3] = "94CBE4",
+    [4] = "CBB2E5",
+    [5] = "EBC079",
+    [6] = "F59286",
 }
 
 -- 元素色（火/冰/雷/水/光）
 UiLayoutCfg.elementColors = {
     fire    = "FF6B4A",
     frost   = "5CE1E6",
-    thunder = "C084FC",
-    water   = "38BDF8",
+    thunder = "CBB2E5",
+    water   = "94CBE4",
     light   = "FFF3B0",
 }
 
--- ===== 贴图资源（26 张自定义 BLP1 无损贴图，登记于 map/table/imp.ini）=====
+-- ===== 贴图资源（自定义 BLP1 贴图，登记于 map/table/imp.ini）=====
 UiLayoutCfg.tex = {
     -- 填充渐变
     fillObsidian     = [[ui\fill_obsidian.blp]],
     fillObsidianHud  = [[ui\fill_obsidian_hud.blp]],
+    consoleSocket    = [[ui\console_socket.blp]],
+    consoleHeader    = [[ui\console_header.blp]],
+    portraitMount    = [[ui\portrait_mount.blp]],
+    statPanel        = [[ui\stat_panel.blp]],
+    skyline          = [[ui\skyline.blp]],
+    oracle           = [[ui\oracle.blp]],
+    oracleHover      = [[ui\oracle_hover.blp]],
     fillHeader       = [[ui\fill_header.blp]],
     fillSlate        = [[ui\fill_slate.blp]],
     fillSlateHover   = [[ui\fill_slate_hover.blp]],
@@ -93,7 +100,18 @@ UiLayoutCfg.rarityTex = {
 }
 
 -- ===== 半屏清晰度字号阶梯（0.80×0.60 坐标）=====
+-- 仅展示字使用静态 TTF 子集。下列字表同时供 docs/py/build_spire_type.py 与运行时回退判断使用。
+-- w3x2lni 的 obj 模式按普通文件导入 TTF，保留 resource 前缀。
+UiLayoutCfg.displayFont = [[resource\ui\spire_serif.ttf]]
+UiLayoutCfg.displayGlyphs = [[
+碎渊高塔生存进化首发英雄同行伙伴试炼难度出征开启战斗准备就绪已等待房主单人独行组队成员塔魂天赋局外档案
+斗神破军铁幕统帅霍克炽焰龙裔赤龙骑士逐风游侠希尔维娅青莲剑仙清玄星穹圣女露米娜深海蓝鲸大肥鱼岁华令尹今汐
+常规噩梦炼狱深渊融合血怒圣盾连矢意折射共振韶光印本体觉醒断岳甲心猎虚棱镜分流驻停淬全属性
+狂战巨斧疾风刃泰坦重甲嗜血魔面秘法星杖迅影神靴兵装备金币遗物超越技能突破等级星穹祭坛永久跨局效成长对绩结算
+选择一项强化三构筑阶杀伤害提高额外造成易龙形击回蓝增期间双暴率每次都召唤太虚剑上限翻倍同时射出道激流延长秒浮空自动落炼与生命技
+星穹雷达快捷操作行囊技能指令进化被动队伍战报当前目标·，。（）]]
 UiLayoutCfg.fonts = {
+    brand   = 0.0270,
     title   = 0.0158,
     heading = 0.0132,
     body    = 0.0118,
@@ -117,6 +135,7 @@ UiLayoutCfg.hud = {
     spireTopBanner = { anchor = "TOP", x = 0.400, y = 0.592, w = 0.296, h = 0.030 },
     -- 《碎渊高塔》顶中下方折叠战报 / 选门提示挂件钮
     spireTopToggle = { anchor = "TOP", x = 0.400, y = 0.558, w = 0.092, h = 0.020 },
+    spireBossNow = { anchor = "TOP", x = 0.500, y = 0.558, w = 0.096, h = 0.020 },
     -- 《碎渊高塔》顶部右侧精简资源条（星尘 / 命数 / 等级与难度）
     spireResStrip = { right = 0.792, top = 0.592, w = 0.214, h = 0.026 },
     -- 右上角自绘战局情报卡（头像+分列对齐；弹窗开启时自动避让隐藏）
@@ -125,10 +144,9 @@ UiLayoutCfg.hud = {
     questCard = { right = 0.792, top = 0.386, w = 0.214, fullH = 0.104, miniH = 0.024 },
     -- 左侧窄条可折叠流派羁绊徽章列（悬停显示 2/4/6 阶共鸣）
     synergyDock = { left = 0.008, top = 0.540, w = 0.098, fullH = 0.162, miniH = 0.024 },
-    -- 底栏上方左侧 6 格悬浮遗物栏（左移至 0.156..0.324，彻底避开右侧技能 Tooltip 区）
-    relicBar = { left = 0.156, bottom = 0.156, w = 0.168, h = 0.030 },
-    -- 底栏上方右侧 5 键快捷功能带（右缘止于 0.514，确保 0.520~0.794 技能/物品 Tooltip 绝无遮挡）
-    actionDock = { left = 0.328, bottom = 0.156, w = 0.186, h = 0.030 },
+    -- 图标、等级和费用分列，右边缘保留原生命令提示区。
+    relicBar = { left = 0.008, bottom = 0.155, w = 0.322, h = 0.038 },
+    actionDock = { left = 0.334, bottom = 0.155, w = 0.182, h = 0.038 },
     -- 底部英雄状态栏上方 6 键系统功能横条（兼容旧模式）
     sysRibbon = { left = 0.194, bottom = 0.148, w = 0.320, h = 0.026 },
     -- 全自定义底部控制台 4 大区块（小地图 / 左工具栏 / 6格背包框 / 12格技能框）
@@ -164,7 +182,7 @@ UiLayoutCfg.hud = {
         buffSize = 0.024,
         buffGap = 0.004,
         buffLeft = 0.156,
-        buffBottom = 0.190,
+        buffBottom = 0.198,
         -- 显示自绘栏时按名称隐藏的原生 SimpleFrame（退出/隐藏时全部恢复）
         hideNames = {
             "SimpleNameValue", "SimpleClassValue",

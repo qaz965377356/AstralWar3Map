@@ -12,6 +12,8 @@ local function makeWorld()
     local w = {
         modules = {},
         deaths = {},
+        fountains = {},
+        bursts = {},
         spellHandlers = {},
         chatHandlers = {},
         syncHandlers = {},
@@ -65,12 +67,14 @@ local function makeWorld()
         Unit = {
             create = function(p, id, x, y)
                 w.nextHid = w.nextHid + 1
-                return {
+                local unit = {
                     hid = w.nextHid, owner = p, id = id,
                     hp = 800, maxHp = 800, dmg = 35, spd = 300,
                     x = x or 0, y = y or 0, str = 20, agi = 20, int = 20,
                     abilities = {},
                 }
+                if id == "nFtn" then w.fountains[#w.fountains + 1] = unit end
+                return unit
             end,
             remove = function(u) u.hp = 0 end,
             handleId = function(u) return u and u.hid or 0 end,
@@ -120,6 +124,7 @@ local function makeWorld()
             saveLocalFile = function() return true end,
         },
         Event = {
+            onTargetOrder = function(fn) w.onOrder = fn end,
             onUnitDeath = function(fn) w.deaths[#w.deaths + 1] = fn end,
             onSpellEffect = function(_, fn) w.spellHandlers[#w.spellHandlers + 1] = fn end,
             onChat = function(prefix, exact, fn)
@@ -150,9 +155,9 @@ local function makeWorld()
             end,
             setYaw = noop,
             destroy = function() w.effectsDestroyed = w.effectsDestroyed + 1 end,
-            attach = function() return {} end,
+            attach = function(path) w.effectsCreated = w.effectsCreated + 1; return { path = path } end,
             burst = noop,
-            timed = noop,
+            timed = function(path) w.bursts[#w.bursts + 1] = path end,
             floatText = noop,
             staticLabel = function() return { label = true } end,
             destroyLabel = noop,
@@ -173,6 +178,52 @@ local function makeWorld()
         },
     }
     return w
+end
+
+-- 固定标题走地图内字体。未收录字符整行回退，再切回同一控件时恢复标题字体。
+do
+    local w = makeWorld()
+    local kit = w.load("ui_core.ui_kit")
+    local ui = w.load("bridge.engine_bridge").UI
+    local cfg = w.load("config.ui_layout_cfg")
+    local calls = {}
+    ui.setFont = function(frame, font, size)
+        calls[#calls + 1] = font or "default"
+        eq(size, cfg.fonts.title, "font fallback retains size")
+    end
+    ui.setText = function(frame, txt) frame.text = txt end
+    local f = {}
+    local set = kit.bindHeading(f, cfg.fonts.title, "|cffedcd91碎渊高塔|r")
+    eq(calls[1], cfg.displayFont, "bundled heading font")
+    set("甲乙丙")
+    eq(calls[2], "default", "unsupported text uses original game font")
+    eq(f.text, "甲乙丙", "fallback retains text")
+    set("局外档案")
+    set("试炼难度")
+    eq(calls[3], cfg.displayFont, "reused title returns to display font")
+    eq(#calls, 3, "no redundant setFont")
+    local balance = w.load("config.spire_balance_cfg")
+    for _, hid in ipairs(balance.heroOrder) do
+        local hero = balance.heroes[hid]
+        eq(kit.supportsHeading(hero.name), true, hid .. " full title")
+        eq(kit.supportsHeading("融合·" .. hero.evoPassive.shortName), true, hid .. " fusion")
+        eq(kit.supportsHeading(balance.survival.awakenings[hid].text), true, hid .. " awakening")
+    end
+end
+
+-- HUD 英雄格、左侧装备和原生安全区互不覆盖。
+do
+    local w = makeWorld()
+    local cfg = w.load("config.ui_layout_cfg")
+    local hud = cfg.hud
+    local gear, actions, status = hud.relicBar, hud.actionDock, hud.heroStatus
+    assert(gear.left + gear.w <= actions.left and actions.left + actions.w <= 0.520)
+    assert(status.dock.bottom + status.dock.h <= gear.bottom)
+    assert(status.buffBottom >= math.max(gear.bottom + gear.h, actions.bottom + actions.h))
+    assert(status.dock.left + status.dock.w <= hud.consoleInventory.left)
+    local kit = w.load("ui_core.ui_kit")
+    eq(kit.supportsHeading("青莲剑仙·清玄"), true, "hero heading")
+    eq(kit.supportsHeading("骷髅战士"), false, "enemy uses full font")
 end
 
 -- ============================================================================
@@ -207,7 +258,7 @@ do
         "camera bounds must enclose hero Y coordinate")
     eq(w.lastCameraXY[1], heroCheck.x, "camera pans directly to hero X")
     eq(w.lastCameraXY[2], heroCheck.y, "camera pans directly to hero Y")
-    assert(w.effectsCreated >= 8, "spawnArenaFountains created 4 fountain effects")
+    eq(#w.fountains, 4, "four selectable springs")
 
     -- 模拟 War3 原生技能栏触发破军 Q（A005）
     local hero = Entity.getHero(0)
@@ -220,6 +271,7 @@ do
 
     -- 验证霍克 AI 靠近怪物后能自动施放 Q 裂阵盾击并造成伤害
     local aiUnit = w.load("modules.spire_ai_partner").getUnit()
+    mob = Mode.spawnHordeWave(1)[1]
     aiUnit.x, aiUnit.y = mob.x + 80, mob.y
     local mobHpBeforeAI = mob.hp
     local aiRes = w.load("modules.spire_ai_partner").step(0.5, { leader = hero, enemies = Mode.getState().roomEnemies })
@@ -234,9 +286,9 @@ do
     eq(SpireEquip.getLevel(0, "weapon"), 2, "spire_equip_click upgrades weapon to Lv.2")
 
     -- 触发进化 3 选 1 并通过 draft_pick 字符串同步选择第 1 张进化英雄
-    Mode.triggerEvolutionDraft(0, false)
+    local choices = Mode.triggerEvolutionDraft(0, false)
     local beforeHeroId = Mode.getState().heroChoices[0]
-    UiSync.request("draft_pick", "1")
+    UiSync.request("draft_pick", choices[1].fusion and "2" or "1")
     local afterHeroId = Mode.getState().heroChoices[0]
     assert(afterHeroId ~= beforeHeroId, "draft_pick evolves hero to selected candidate")
     assert(#(Mode.getState().inheritedPassives[0] or {}) >= 2, "inheritedPassives records old and new passives")
@@ -244,6 +296,7 @@ do
     -- UI 快照校验（20m 计时、下位首领倒计时、进化进度、6 件装备视图、难度）
     local snap = SpireUI.getSnapshot(0)
     assert(snap ~= nil and snap.durationSec == 1200, "UI snapshot exposes 20m duration")
+    eq(snap.reviveTokens, 3, "UI shows available revive tokens")
     assert(snap.nextBossSec ~= nil and snap.nextBossSec <= 300, "UI snapshot exposes next boss countdown")
     assert(#snap.skillRows == 4 and snap.skillRows[1].unlocked == true, "UI snapshot exposes Q/W/E/R progression")
     assert(type(snap.equipViews) == "table" and #snap.equipViews == 6, "UI snapshot exposes 6 simple equip views")
@@ -343,6 +396,68 @@ do
     Mode.finishMatch("victory")
     eq(w.effectsCreated, w.effectsDestroyed, "all world effects destroyed cleanly on match finish")
     eq(#w.errors, 0, w.errors[1])
+end
+
+do
+    local w = makeWorld()
+    w.load("modules.main").start()
+    local mode = w.load("modes.astral_spire")
+    local world = w.load("modules.spire_world")
+    local skills = w.load("modules.spire_skills")
+    mode.configureLobby({ heroId = "H001", aiHeroId = "H004", aiEnabled = true })
+    assert(mode.beginClimb())
+    local state = mode.getState()
+    local hero = w.load("core.entity").getHero(0)
+    local ai = w.load("modules.spire_ai_partner").getUnit()
+    local north, south = w.fountains[1], w.fountains[2]
+    eq(north.owner, 15, "passive neutral building")
+    eq(#world.getActivePortals(), 0, "springs never trigger travel gates")
+    local before = w.effectsCreated
+    world.tick(.5, state)
+    world.tick(.5, state)
+    eq(w.effectsCreated, before + 2, "each mantle attaches only once")
+    local timers = #w.afterTimers
+    w.onOrder(ai, 851971, north)
+    w.onOrder(hero, 851971, state.roomEnemies[1])
+    w.onOrder(hero, 851983, north)
+    eq(#w.afterTimers, timers, "only smart on a spring by a player hero")
+    w.onOrder(hero, 851971, north)
+    hero.hp = 0
+    w.afterTimers[#w.afterTimers].fn()
+    assert(hero.y < 0, "death during order cancels travel")
+    hero.hp = 120
+    w.onOrder(hero, 851971, north)
+    w.afterTimers[#w.afterTimers].fn()
+    local r2 = (hero.x - north.x)^2 + (hero.y - north.y)^2
+    assert(r2 > 128^2 and r2 < 260^2, "safe arrival in healing range")
+    eq(w.lastCameraXY[2], hero.y, "pid zero camera follows")
+    timers = #w.afterTimers
+    w.onOrder(hero, 851971, south)
+    eq(#w.afterTimers, timers, "cooldown shared across four springs")
+    world.tick(20, state)
+    w.onOrder(hero, 851971, south)
+    local pending = w.afterTimers[#w.afterTimers]
+    eq(#w.afterTimers, timers + 1, "travel unlocked")
+    mode.finishMatch("victory")
+    assert(pending.cancelled)
+    for _, u in ipairs(w.fountains) do eq(u.hp, 0, "building removed") end
+    eq(w.effectsCreated, w.effectsDestroyed, "no spring or mantle leaks")
+end
+
+do
+    local w = makeWorld()
+    local director = w.load("modules.spire_vfx_director")
+    for _, test in ipairs({
+        {"H001","w","Rift"}, {"H004","q","Aegis"}, {"H005","e","Ember"}, {"H007","w","Gale"},
+        {"H008","q","Lotus"}, {"H009","r","Prism"}, {"H010","e","Tide"}, {"H011","w","Lunar"},
+    }) do
+        w.bursts = {}
+        director.playHeroSkill(test[1],test[2],180,0,{ caster = { x = 0, y = 0 } })
+        local paths = table.concat(w.bursts,",")
+        assert(paths:find(test[3].."Seal.mdx",1,true), test[1])
+        assert(not paths:find("TelegraphCircle",1,true), "no hostile marker for ally casts")
+    end
+    director.clearAll()
 end
 
 print("PASS  spire_ui_world_spec: UiSync, native cast, 6-equip click, evolution, boss shock & cleanup passed!")

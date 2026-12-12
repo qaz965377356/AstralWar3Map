@@ -941,17 +941,13 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
         "geosets": [
             # 0: Blend 玄墨高对比护鞘（紧凑流线，绝不钝重）
-            {"geo": bam.merge_meshes([
-                bam.make_beam_cross_x(0.0, 760.0, 24.0, 72.0, planes=3),
-                bam.make_beam_tube_x(0.0, 760.0, 20.0, 62.0, segs=16, twist_deg=-90.0, u_reps=2.0),
-            ]), "material_id": 0, "bone_id": 1},
+            {"geo": bam.make_profiled_tube_x(0.0, 760.0, lambda t: 5+21*math.sin(math.pi*t)**0.55,
+                     segs=16, twist_deg=-90.0, u_reps=2.0), "material_id": 0, "bone_id": 1},
             # 1: AddAlpha 炽白锐利核芯
-            {"geo": bam.merge_meshes([
-                bam.make_beam_cross_x(0.0, 760.0, 12.0, 34.0, planes=4),
-                bam.make_beam_tube_x(0.0, 760.0, 10.0, 28.0, segs=16, twist_deg=120.0, u_reps=2.0),
-            ]), "material_id": 1, "bone_id": 1},
+            {"geo": bam.make_beam_cross_x(0.0, 760.0, 9.0, 12.0, planes=2), "material_id": 1, "bone_id": 1},
             # 2: AddAlpha 金青螺旋高能外焰
-            {"geo": bam.make_beam_tube_x(6.0, 756.0, 18.0, 54.0, segs=18, twist_deg=-160.0, u_reps=2.5), "material_id": 1, "bone_id": 1},
+            {"geo": bam.make_profiled_tube_x(6.0, 756.0, lambda t: 4+(23+12*t)*math.sin(math.pi*t)**0.65,
+                     segs=18, twist_deg=-160.0, u_reps=2.5), "material_id": 1, "bone_id": 1},
         ],
         "geoset_anims": [
             {"geoset_id": 0, "color": (0.10, 0.16, 0.28), "alpha": [(0, 0.0), (40, 0.84), (1180, 0.80), (1450, 0.0)]},
@@ -998,8 +994,7 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         "geosets": [
             {"geo": bam.make_quad_panel((-215, -215, 6), (215, -215, 6), (215, 215, 6), (-215, 215, 6)), "material_id": 0, "bone_id": 0},
             {"geo": bam.merge_meshes([
-                bam.make_crossed_planes(250.0, 290.0, 145.0, planes=4),
-                bam.make_crossed_planes(185.0, 180.0, 80.0, planes=3),
+                bam.make_crossed_planes(160.0, 220.0, 114.0, planes=2),
             ]), "material_id": 1, "bone_id": 1},
             {"geo": make_shatter_lances_mesh(8), "material_id": 2, "bone_id": 2},
             {"geo": bam.make_crossed_planes(150.0, 150.0, 40.0, planes=3), "material_id": 3, "bone_id": 3},
@@ -1133,8 +1128,7 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         "geosets": [
             {"geo": bam.make_quad_panel((-260, -260, 6), (260, -260, 6), (260, 260, 6), (-260, 260, 6)), "material_id": 0, "bone_id": 0},
             {"geo": bam.merge_meshes([
-                bam.make_crossed_planes(310.0, 340.0, 165.0, planes=4),
-                bam.make_crossed_planes(230.0, 220.0, 95.0, planes=3),
+                bam.make_crossed_planes(215.0, 265.0, 137.0, planes=2),
             ]), "material_id": 1, "bone_id": 2},
             {"geo": make_shatter_lances_mesh(12), "material_id": 2, "bone_id": 1},
         ],
@@ -1157,6 +1151,23 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 480.0))
 
+    # 多张交叉片、外焰和粒子在实机 AddAlpha 下会一起饱和。保留水墨底层及金色晶裂。
+    exposure = {
+        "JinhsiDragonBeam": (0.72, 0.48, 0.60),
+        "JinhsiDragonDive": (1.00, 0.25),
+        "JinhsiDragonImpact": (0.76, 0.31, 0.72, 0.26),
+        "JinhsiNuclearBurst": (0.88, 0.35, 0.78, 0.55),
+        "JinhsiJuSpiritUlt": (1.00, 0.32),
+    }
+    for _, spec, _ in specs:
+        if spec["name"] not in exposure:
+            continue
+        for mat, opacity in zip(spec["materials"], exposure[spec["name"]]):
+            mat["alpha"] = opacity
+        for emitter in spec.get("emitters", []):
+            if emitter.get("filter_mode") != "Blend":
+                emitter["alpha"] = tuple(round(a * 0.52) for a in emitter["alpha"])
+                emitter["scale"] = tuple(s * 0.69 for s in emitter["scale"])
     return specs
 
 

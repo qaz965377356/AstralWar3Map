@@ -53,6 +53,10 @@ Rooms.byId = {
             maxX = 2560,
             maxY = 2560,
         },
+        diagonalProps = { 960, 1240, 2448 },
+        courtArt = true, -- 星盘、四泉镶嵌与外沿遗迹
+        fountainUnit = "nFtn",
+        fountainTravelCooldown = 20,
         fountains = {
             { id = "north", label = "北境星辉圣泉", x = 0,     y = 2048 },
             { id = "south", label = "南境星辉圣泉", x = 0,     y = -2048 },
@@ -110,8 +114,10 @@ Rooms.eliteAffixes = {
     { key = "swift",         name = "迅捷",   spdBonus = 55,  color = "66ddff" },
     { key = "tough",         name = "坚韧",   hpMult = 1.28,  armorBonus = 4, color = "ffcc44" },
     { key = "elementshield", name = "元素盾", shieldPct = 0.25, color = "5ce1e6" },
-    { key = "thorns",        name = "荆棘",   reflectPct = 0.08, color = "ff8a5c" },
+    { key = "thorns",        name = "雷棘",   color = "ff8a5c" },
     { key = "regenaura",     name = "再生",   regenPct = 0.02, color = "66ff88" },
+    { key = "berserker",     name = "疾怒",   atkMult = 1.18, spdBonus = 42, color = "ff8263" },
+    { key = "bulwark",       name = "魔铠",   hpMult = 1.15, magBonus = 22, color = "b39cff" },
 }
 
 ---三大特色精英怪原型（与词缀叠加，赋予鲜明可交互战斗机制）

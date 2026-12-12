@@ -1,4 +1,4 @@
----[L2/UI] 组件化 UI 积木（「曜金黑曜 Sunlit Obsidian」高可读组件库，通用 ui_core）
+---[L2/UI] 组件化 UI 积木（「星夜与古金」高可读组件库，通用 ui_core）
 ---核心积木：CreateBox / CreateButton / CreateDrawerTabs / CreatePanel / CreateCard /
 ---          CreateCooldownBtn / CreateProgressBar / Tooltip。
 ---铁律：
@@ -7,12 +7,38 @@
 ---  * Tooltip 全局唯一实例、鼠标穿透（TEXT 不拦截点击）、大数字格式化。
 
 local Bridge = require "bridge.engine_bridge"
+local Motion = require "ui_core.ui_motion"
 local UiLayoutCfg = require "config.ui_layout_cfg"
 
 ---@class UiKit
 local UiKit = {}
 
 UiKit.cfg = UiLayoutCfg
+
+-- 不将玩家名或未收录的动态标题交给子集字库。整行回退保留原有字号、颜色与对齐。
+function UiKit.supportsHeading(text)
+    local plain = (text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    for ch in plain:gmatch("[\128-\255][\128-\191]*") do
+        if not UiLayoutCfg.displayGlyphs:find(ch, 1, true) then return false end
+    end
+    return true
+end
+
+function UiKit.bindHeading(frame, size, initial)
+    local usingDisplay, previous
+    local function update(text)
+        text = text or ""
+        if previous == text then return end
+        local display = UiKit.supportsHeading(text)
+        if display ~= usingDisplay and Bridge.UI.setFont then
+            Bridge.UI.setFont(frame, display and UiLayoutCfg.displayFont or nil, size, 0)
+        end
+        Bridge.UI.setText(frame, text)
+        previous, usingDisplay = text, display
+    end
+    update(initial)
+    return update
+end
 
 ------------------------------------------------------------------
 -- 基础工具
@@ -72,7 +98,7 @@ function UiKit.CreateBox(opts)
     local parent = opts.parent or Bridge.UI.getGameUI()
     local w = opts.w or 0.10
     local h = opts.h or 0.04
-    local inset = opts.inset or 0.0014
+    local inset = opts.inset or 0.0008
     local borderTex = opts.borderTex or UiLayoutCfg.tex.borderGold
     local fillTex = opts.fillTex or UiLayoutCfg.tex.fillObsidian
 
@@ -186,8 +212,29 @@ function UiKit.CreateButton(opts)
         h = h,
         borderTex = active and st.activeBorder or st.border,
         fillTex = active and st.activeFill or st.fill,
-        inset = opts.inset or 0.0012,
+        inset = opts.inset or 0.0008,
     })
+
+    -- 预建下沿流光，保持按钮命中区和文字位置不动。
+    local shine, shining
+    local function sweep(t)
+        local phase = math.min(1, t * 2.2)
+        Bridge.UI.setAlpha(shine, math.floor(224 * math.sin(math.pi * phase)))
+        Bridge.UI.setRelPos(shine, Bridge.UI.Anchor.BOTTOM, box.root, Bridge.UI.Anchor.BOTTOM,
+            (phase - 0.5) * w * 0.75, 0.0014)
+    end
+    local function showShine(show)
+        if not shine or shining == show then return end
+        shining = show
+        if show then Motion.play(shine, 2.60, sweep, true)
+        else Motion.stop(shine) end
+    end
+    if opts.shine then
+        shine = Bridge.UI.createBackdrop(opts.name .. "_shine", box.root,
+            UiLayoutCfg.tex.accentWhite, w * 0.19, 0.0012)
+        Bridge.UI.setIgnoreTrackEvents(shine, true)
+        showShine(true)
+    end
 
     local iconFrame = nil
     local textOx = 0
@@ -197,10 +244,14 @@ function UiKit.CreateButton(opts)
         local icSize = opts.iconSize or math.min(0.018, h - 0.006)
         local icPad = opts.iconPad or 0.003
         iconFrame = Bridge.UI.createBackdrop((opts.name or "kit_btn") .. "_ico", box.root, opts.icon, icSize, icSize)
-        Bridge.UI.setRelPos(iconFrame, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, icPad, 0)
+        if opts.stacked then
+            Bridge.UI.setRelPos(iconFrame, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -icPad)
+        else
+            Bridge.UI.setRelPos(iconFrame, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, icPad, 0)
+            textOx = (icSize + icPad) * 0.5
+            textW = math.max(0.02, w - icSize - icPad - 0.003)
+        end
         Bridge.UI.setIgnoreTrackEvents(iconFrame, true)
-        textOx = (icSize + icPad) * 0.5
-        textW = math.max(0.02, w - icSize - icPad - 0.003)
     end
 
     local label = Bridge.UI.createText(
@@ -210,13 +261,19 @@ function UiKit.CreateButton(opts)
         opts.fontSize or UiLayoutCfg.fonts.sub,
         align,
         textW,
-        h - 0.004
+        opts.stacked and 0.021 or h - 0.004
     )
-    Bridge.UI.setRelPos(label, Bridge.UI.Anchor.CENTER, box.root, Bridge.UI.Anchor.CENTER, textOx, 0)
+    local labelAnchor = opts.stacked and Bridge.UI.Anchor.BOTTOM or Bridge.UI.Anchor.CENTER
+    Bridge.UI.setRelPos(label, labelAnchor, box.root, labelAnchor, textOx, opts.stacked and 0.003 or 0)
+    local writeLabel = opts.heading and UiKit.bindHeading(label, opts.fontSize or UiLayoutCfg.fonts.sub, opts.text)
+        or function(txt) Bridge.UI.setText(label, txt) end
     Bridge.UI.setIgnoreTrackEvents(label, true)
 
     local function syncVisual()
-        if active then
+        if not enabled then
+            box.setBorderTex(UiLayoutCfg.tex.borderDim)
+            box.setFillTex(UiLayoutCfg.tex.fillInset)
+        elseif active then
             box.setBorderTex(st.activeBorder)
             box.setFillTex(st.activeFill)
         elseif hovered and enabled then
@@ -229,7 +286,7 @@ function UiKit.CreateButton(opts)
         if enabled then
             box.setAlpha(255, 255)
         else
-            box.setAlpha(170, 150)
+            box.setAlpha(235, 210)
         end
     end
 
@@ -242,6 +299,7 @@ function UiKit.CreateButton(opts)
             Bridge.UI.setRelPos(btn, Bridge.UI.Anchor.CENTER, box.root, Bridge.UI.Anchor.CENTER, 0, 0)
         end
         Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, function()
+            if enabled then Motion.fadeIn(box.fill, 95, 0.17) end
             if type(opts.onClick) == "function" then
                 opts.onClick()
             end
@@ -249,6 +307,7 @@ function UiKit.CreateButton(opts)
         Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
             hovered = true
             syncVisual()
+            if enabled then Motion.fadeIn(box.fill, 155, 0.20) end
             if type(opts.onEnter) == "function" then
                 opts.onEnter()
             end
@@ -269,9 +328,7 @@ function UiKit.CreateButton(opts)
         label = label,
         icon = iconFrame,
         btn = btn,
-        setText = function(txt)
-            Bridge.UI.setText(label, txt)
-        end,
+        setText = writeLabel,
         setIcon = function(tex)
             if iconFrame ~= nil and tex ~= nil then
                 Bridge.UI.setTexture(iconFrame, tex)
@@ -283,9 +340,11 @@ function UiKit.CreateButton(opts)
         end,
         setEnabledStyle = function(flag)
             enabled = flag == true
+            Motion.stop(box.fill)
             syncVisual()
         end,
         setVisible = function(show)
+            showShine(show)
             box.setVisible(show)
         end,
     }
@@ -376,7 +435,7 @@ function UiKit.CreatePanel(opts)
         h = opts.h,
         borderTex = UiLayoutCfg.tex.borderGold,
         fillTex = UiLayoutCfg.tex.fillObsidian,
-        inset = 0.0018,
+        inset = 0.0009,
         fillAlpha = opts.alpha or 255,
     })
     local root = box.root
@@ -384,25 +443,26 @@ function UiKit.CreatePanel(opts)
     Bridge.UI.setAbsPos(root, pos.anchor, pos.x, pos.y)
 
     -- 顶栏背景 + 金色分隔线
-    local titleH = 0.032
-    local headerBar = Bridge.UI.createBackdrop(panelName .. "_tbar", root, UiLayoutCfg.tex.fillHeader,
-        opts.w - 0.004, titleH)
+    local titleH = opts.headerHeight or 0.032
+    local headerBar = Bridge.UI.createBackdrop(panelName .. "_tbar", root, opts.headerTex or UiLayoutCfg.tex.fillHeader,
+        opts.w - 0.002, titleH)
     Bridge.UI.setAlpha(headerBar, 255)
-    Bridge.UI.setRelPos(headerBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -0.002)
+    Bridge.UI.setRelPos(headerBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -0.001)
     Bridge.UI.setIgnoreTrackEvents(headerBar, true)
 
     local goldBar = Bridge.UI.createBackdrop(panelName .. "_gbar", root, UiLayoutCfg.tex.borderGold,
-        opts.w - 0.004, 0.0016)
+        opts.w - 0.002, 0.0007)
     Bridge.UI.setAlpha(goldBar, 230)
-    Bridge.UI.setRelPos(goldBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -(0.002 + titleH))
+    Bridge.UI.setRelPos(goldBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -(0.001 + titleH))
     Bridge.UI.setIgnoreTrackEvents(goldBar, true)
 
     local titleText = ""
     if opts.title ~= nil and opts.title ~= "" then
-        titleText = string.find(opts.title, "|c", 1, true) ~= nil and opts.title or UiKit.Color("gold", opts.title)
+        titleText = string.find(opts.title, "|c", 1, true) ~= nil and opts.title or UiKit.Color("textMain", opts.title)
     end
 
     local title
+    local titleSize = opts.drawerTab and UiLayoutCfg.fonts.body or UiLayoutCfg.fonts.title
     if opts.drawerTab ~= nil then
         -- 抽屉面板：页签占顶栏左侧，标题/警示移至分隔线下方（仅非空时显示）
         title = Bridge.UI.createText(panelName .. "_title", root,
@@ -418,6 +478,7 @@ function UiKit.CreatePanel(opts)
         Bridge.UI.setIgnoreTrackEvents(title, true)
     end
 
+    local writeTitle = UiKit.bindHeading(title, titleSize, titleText)
     local closeBtnObj = nil
     if opts.closable ~= false then
         closeBtnObj = UiKit.CreateButton({
@@ -425,9 +486,9 @@ function UiKit.CreatePanel(opts)
             parent = root,
             w = 0.026,
             h = 0.022,
-            text = UiKit.Color("danger", "X"),
+            text = UiKit.Color("textSub", "X"),
             fontSize = 0.0112,
-            style = "red",
+            style = "slate",
         })
         Bridge.UI.setRelPos(closeBtnObj.root, Bridge.UI.Anchor.TOP_RIGHT, root, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.005)
     end
@@ -445,9 +506,7 @@ function UiKit.CreatePanel(opts)
         closeBtnObj = closeBtnObj,
         w = opts.w,
         h = opts.h,
-        setTitle = function(text)
-            Bridge.UI.setText(title, text)
-        end,
+        setTitle = writeTitle,
         setVisible = function(show)
             Bridge.UI.setVisible(root, show)
         end,
@@ -478,15 +537,15 @@ function UiKit.CreateCard(opts)
         w = w,
         h = h,
         borderTex = UiLayoutCfg.tex.borderSlate,
-        fillTex = UiLayoutCfg.tex.fillSlate,
-        inset = 0.0015,
+        fillTex = UiLayoutCfg.tex.oracle,
+        inset = 0.0008,
     })
     local card = box.root
 
     -- 品质光带（顶条，随品质换色）
     local band = Bridge.UI.createBackdrop((opts.name or "kit_card") .. "_band", card,
-        UiLayoutCfg.tex.accentWhite, w - 0.004, 0.004)
-    Bridge.UI.setRelPos(band, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.002)
+        UiLayoutCfg.tex.accentWhite, w * 0.42, 0.0014)
+    Bridge.UI.setRelPos(band, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.001)
     Bridge.UI.setIgnoreTrackEvents(band, true)
 
     local iconBox = UiKit.CreateBox({
@@ -496,10 +555,10 @@ function UiKit.CreateCard(opts)
         h = 0.052,
         borderTex = UiLayoutCfg.tex.borderGold,
         fillTex = UiLayoutCfg.tex.fillInset,
-        inset = 0.0015,
+        inset = 0.0008,
         ignoreTrack = true,
     })
-    Bridge.UI.setRelPos(iconBox.root, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.014)
+    Bridge.UI.setRelPos(iconBox.root, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.019)
 
     local icon = Bridge.UI.createBackdrop((opts.name or "kit_card") .. "_icon", iconBox.root,
         UiLayoutCfg.tex.fillSlate, 0.046, 0.046)
@@ -507,15 +566,24 @@ function UiKit.CreateCard(opts)
     Bridge.UI.setIgnoreTrackEvents(icon, true)
 
     local title = Bridge.UI.createText((opts.name or "kit_card") .. "_title", card, "",
-        UiLayoutCfg.fonts.heading, Bridge.UI.Align.CENTER, w - 0.012, 0.018)
-    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.072)
+        UiLayoutCfg.fonts.heading, Bridge.UI.Align.CENTER, w - 0.012, 0.021)
+    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.080)
     Bridge.UI.setIgnoreTrackEvents(title, true)
 
+    local writeTitle = UiKit.bindHeading(title, UiLayoutCfg.fonts.heading, "")
     local desc = Bridge.UI.createText((opts.name or "kit_card") .. "_desc", card, "",
-        UiLayoutCfg.fonts.sub, Bridge.UI.Align.CENTER, w - 0.016, h - 0.098)
-    Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.094)
+        UiLayoutCfg.fonts.sub, Bridge.UI.Align.CENTER, w - 0.018, h - 0.129)
+    Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.113)
     Bridge.UI.setIgnoreTrackEvents(desc, true)
 
+    local bandRatio = 0.42
+    local function stretch(target)
+        local from = bandRatio
+        Motion.play(band, 0.20, function(t)
+            bandRatio = target + (from-target)*(1-t)^3
+            Bridge.UI.setSize(band, w * bandRatio, 0.0014)
+        end)
+    end
     local normalBorder = UiLayoutCfg.tex.borderSlate
     local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", (opts.name or "kit_card") .. "_btn", card, "", 0)
     if btn ~= nil and btn ~= 0 then
@@ -528,14 +596,16 @@ function UiKit.CreateCard(opts)
         end
         Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
             box.setBorderTex(UiLayoutCfg.tex.borderGoldBright)
-            box.setFillTex(UiLayoutCfg.tex.fillSlateHover)
+            stretch(0.90)
+            box.setFillTex(UiLayoutCfg.tex.oracleHover)
             if opts.onEnter ~= nil then
                 opts.onEnter()
             end
         end)
         Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
             box.setBorderTex(normalBorder)
-            box.setFillTex(UiLayoutCfg.tex.fillSlate)
+            stretch(0.42)
+            box.setFillTex(UiLayoutCfg.tex.oracle)
             if opts.onLeave ~= nil then
                 opts.onLeave()
             end
@@ -552,18 +622,26 @@ function UiKit.CreateCard(opts)
         title = title,
         desc = desc,
         btn = btn,
+        setWidth = function(width)
+            w = width
+            box.setSize(width, h)
+            Bridge.UI.setSize(band, width * bandRatio, 0.0014)
+            Bridge.UI.setSize(title, width - 0.012, 0.021)
+            Bridge.UI.setSize(desc, width - 0.018, h - 0.129)
+            if btn and btn ~= 0 then Bridge.UI.setSize(btn, width, h) end
+        end,
         setQuality = function(rarity)
             local tex = UiLayoutCfg.rarityTex[rarity] or UiLayoutCfg.rarityTex[1]
             Bridge.UI.setTexture(band, tex)
             Bridge.UI.setAlpha(band, 255)
-            normalBorder = (rarity ~= nil and rarity >= 4) and tex or UiLayoutCfg.tex.borderSlate
+            iconBox.setBorderTex(tex)
             box.setBorderTex(normalBorder)
         end,
         setIcon = function(tex)
             Bridge.UI.setTexture(icon, tex)
         end,
         setTexts = function(titleText, descText)
-            Bridge.UI.setText(title, titleText)
+            writeTitle(titleText)
             Bridge.UI.setText(desc, descText)
         end,
         setVisible = function(show)
@@ -649,7 +727,7 @@ function UiKit.CreateProgressBar(opts)
         Bridge.UI.setIgnoreTrackEvents(label, true)
     end
 
-    local ratio = 1.0
+    local ratio, target = 1.0, nil
     local function applyRatio()
         Bridge.UI.setSize(fill, math.max(0.001, innerW * ratio), innerH)
     end
@@ -663,8 +741,21 @@ function UiKit.CreateProgressBar(opts)
         w = w,
         h = h,
         setRatio = function(r)
-            ratio = math.max(0, math.min(1, r or 0))
-            applyRatio()
+            r = math.max(0, math.min(1, r or 0))
+            if r == target then return end
+            local from = ratio
+            local animate = opts.animate and target ~= nil and r >= target
+            target = r
+            if animate then
+                Motion.play(fill, 0.24, function(t)
+                    ratio = r + (from-r)*(1-t)^3
+                    applyRatio()
+                end)
+            else
+                Motion.stop(fill)
+                ratio = r
+                applyRatio()
+            end
         end,
         setText = function(txt)
             if label ~= nil then

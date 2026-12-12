@@ -135,7 +135,7 @@ end
             if tcfg.burstEvery and c.flameHits >= tcfg.burstEvery then
                 c.flameHits = 0
                 local dealt = dealSynergyDamage(hero, tx, ty, 340, synBase * (tcfg.burstMult or 1.4), "fire", nil, 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "flame", tier = ft, mult = tcfg.burstMult, dealt = dealt })
+                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "flame", tier = ft, mult = tcfg.burstMult, dealt = dealt, tx = tx, ty = ty })
             end
         end
 
@@ -150,7 +150,7 @@ end
                     SpireSkills.reduceCooldowns(hero, tcfg.cdrRefund)
                 end
                 local dealt = dealSynergyDamage(hero, tx, ty, 420, synBase * (tcfg.boltMult or 0.9), "thunder", tt >= 6 and 3 or 1, 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "thunder", tier = tt, mult = tcfg.boltMult, dealt = dealt })
+                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "thunder", tier = tt, mult = tcfg.boltMult, dealt = dealt, tx = tx, ty = ty })
             end
         end
 
@@ -174,7 +174,7 @@ end
             if tcfg.echoEvery and c.arcaneCasts >= tcfg.echoEvery then
                 c.arcaneCasts = 0
                 local dealt = dealSynergyDamage(hero, tx, ty, 460, synBase * (tcfg.echoMult or 0.55), "light", at >= 6 and 5 or 3, 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "arcane", tier = at, mult = tcfg.echoMult, dealt = dealt })
+                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "arcane", tier = at, mult = tcfg.echoMult, dealt = dealt, tx = tx, ty = ty })
             end
         end
     end, 10)
@@ -330,7 +330,7 @@ function SpireSynergy.formatSummary(pid)
         local n = counts[sid] or 0
         if n > 0 then
             local name = Content.synergies[sid].name
-            parts[#parts + 1] = string.format("%s(%d/%d)", name, n, tiers[sid] > 0 and tiers[sid] or 2)
+            parts[#parts + 1] = string.format("%s %d件%s", name, n, tiers[sid] > 0 and ("·" .. tiers[sid] .. "阶") or "")
         end
     end
     return #parts > 0 and table.concat(parts, " · ") or "暂未激活流派羁绊"

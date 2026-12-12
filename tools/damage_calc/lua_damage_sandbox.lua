@@ -795,6 +795,9 @@ local function simulateSingle(req, critMode)
                 if source ~= nil and Entity.hasTag(source, "hero") then
                     local sSt = SpireSkills.getState(source)
                     local stats = sSt and AttrManager.getTotal(sSt.attrKey) or nil
+                    if sSt and not sSt.isAI then
+                        finalDmg = finalDmg * (targetKind == "elite" and Balance.combat.autoEliteMult or Balance.combat.autoMult)
+                    end
                     if stats ~= nil then
                         local triggered, mult = Damage.rollPhysicalCrit(stats)
                         if triggered and mult > 1 then

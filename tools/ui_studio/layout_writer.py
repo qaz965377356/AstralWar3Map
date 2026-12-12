@@ -45,6 +45,12 @@ LAYOUT_BINDINGS: Dict[str, Dict[str, Any]] = {
         "label": "UiLayoutCfg.hud.spireTopToggle",
         "fields": {"x": "x", "y": "y", "w": "w", "h": "h"},
     },
+    "spire_boss_now": {
+        "path": ["hud", "spireBossNow"],
+        "mode": "top_center_wh",
+        "label": "UiLayoutCfg.hud.spireBossNow",
+        "fields": {"x": "x", "y": "y", "w": "w", "h": "h"},
+    },
     "spire_res_strip": {
         "path": ["hud", "spireResStrip"],
         "mode": "right_top_wh",

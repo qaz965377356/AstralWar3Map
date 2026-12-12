@@ -1,4 +1,4 @@
----[L3] 《碎渊高塔》三幕差异化合作 Boss 机制引擎（P2）
+---[L3] 《碎渊高塔》三幕首领与终焉决战
 ---  * Act 1 (5F 骸骨领主): 8.5s 多点名地刺红圈 + 13.5s 狂袭冲锋与 2.2s 失衡易伤 (+20%)
 ---  * Act 2 (10F 霜骸大巫妖): 9.5s 极寒分摊圈(2人减伤+激励) + 15s 寒冰囚笼(击碎解冻返全队20%CD)
 ---  * Act 3 (15F+ 深渊魔王): 9s 双火环 + 14s 深渊炽链(拉断反噬3.5%HP) + 19s 末日陨石与星穹庇护圈
@@ -177,8 +177,8 @@ function BossAI.start(bossUnit, floor, room, humanPids, fstats)
         room = room,
         humanPids = humanPids or { 0 },
         fstats = fstats,
-        shockTimer = 0,
-        specialTimer = 0,
+        shockTimer = act == 2 and 5 or 0,
+        specialTimer = act == 1 and 8.5 or 0,
         meteorTimer = 0,
         targetCursor = 0,
         staggerVulnRemain = 0,
@@ -521,6 +521,75 @@ end
 -- ============================================================================
 -- 主 Tick 推进（每 0.5s 由模式驱动）
 -- ============================================================================
+-- 终焉首领独立循环。预警记录施法位置，移动离开后不会被追踪。
+local function echo(c, x, y, radius, label, fraction)
+    SpireWorld.triggerHazardRing(x, y, radius, 1.8, label, function()
+        if _ctx ~= c or not Bridge.Unit.isAlive(c.boss) then return end
+        for _, unit in ipairs(collectAliveAllies(c.humanPids, true)) do
+            local ux, uy = Bridge.Unit.getXY(unit)
+            if dist(x, y, ux, uy) <= radius then
+                dealBossSkillDamage(c.boss, unit, math.floor(Bridge.Unit.getMaxHp(unit) * fraction))
+            end
+        end
+    end)
+end
+
+function BossAI.isFountainSealed(index)
+    return _ctx and _ctx.sealed == index or false
+end
+
+function BossAI.onHeroCast(event)
+    local c = _ctx
+    if not c or not c.finalPhase or c.finalPhase < 3 or event.isAI or not event.slot
+        or event.slot == "d" or not event.unit or c.echoCd > 0 or BuffManager.isPaused(c.boss)
+        or not Bridge.Unit.isAlive(c.boss) then return end
+    c.echoCd = 4
+    local x, y = Bridge.Unit.getXY(event.unit)
+    local radius = event.slot == "r" and 420 or 280
+    echo(c, event.fromX or x, event.fromY or y, radius, "镜像回响 · 离开施法点", 0.32)
+end
+
+local function tickFinal(c, dt, state, humans)
+    local pct = Bridge.Unit.getHp(c.boss) / math.max(1, Bridge.Unit.getMaxHp(c.boss))
+    local phase = pct <= 0.15 and 4 or pct <= 0.40 and 3 or pct <= 0.60 and 2 or 1
+    if phase > (c.finalPhase or 0) then
+        c.finalPhase, c.pulse, c.echoCd = phase, 0, 0
+        c.sealed = nil
+        if state then state.finalPhase = phase end
+        if phase == 3 then
+            Bridge.Player.broadcast("【镜像回响】魔王模仿你的施法，施法后立即移动。", 4)
+        elseif phase == 4 then
+            Bridge.Player.broadcast("【终焉狂暴】每 3 秒落下一轮冲击，散开并持续移动！", 4)
+        end
+    end
+    if BuffManager.isPaused(c.boss) then return end
+    c.meteorTimer = c.meteorTimer + dt
+    if c.meteorTimer >= 19 and c.finalPhase < 4 then
+        c.meteorTimer = 0
+        BossAI.triggerDoomMeteor()
+    end
+    c.echoCd = math.max(0, c.echoCd-dt)
+    c.pulse = c.pulse-dt
+    if c.pulse > 0 or c.sanctuary then return end
+    if c.finalPhase == 1 then
+        c.sealed = (c.sealed or 0) % #c.room.fountains + 1
+        Bridge.Player.broadcast("【侵蚀】" .. c.room.fountains[c.sealed].label .. " 暂停恢复 8 秒，前往其他圣泉。", 4)
+        c.pulse = 8
+    elseif c.finalPhase == 2 then
+        c.pulse = 7
+    elseif c.finalPhase == 3 then
+        c.pulse = 6
+    else
+        c.pulse = 3
+    end
+    local count = c.finalPhase == 4 and #humans or 1
+    for _ = 1, count do
+        c.targetCursor = c.targetCursor % #humans + 1
+        local x, y = Bridge.Unit.getXY(humans[c.targetCursor])
+        echo(c, x, y, 320, "终焉冲击", c.finalPhase == 4 and 0.40 or 0.28)
+    end
+end
+
 function BossAI.tick(dt, modeState)
     if not _ctx or Match.isOver() then
         return
@@ -583,6 +652,10 @@ function BossAI.tick(dt, modeState)
         return
     end
 
+    if c.fstats.boss.isFinal then
+        tickFinal(c, dt, modeState, aliveHumans)
+        return
+    end
     c.shockTimer = c.shockTimer + dt
     c.specialTimer = c.specialTimer + dt
     c.meteorTimer = c.meteorTimer + dt

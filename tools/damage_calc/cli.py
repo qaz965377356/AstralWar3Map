@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from pathlib import Path
 import sys
 from typing import Any, Dict, List
@@ -14,7 +15,7 @@ if str(CALC_DIR) not in sys.path:
 
 from damage_audit import collect_system_diagnostics, run_cross_verification, run_hero_parity_matrix  # noqa: E402
 from formula_engine import calculate_damage, cross_verify  # noqa: E402
-from sandbox_client import DamageSandboxClient  # noqa: E402
+from sandbox_client import DamageSandboxClient, resolve_lua_bin  # noqa: E402
 
 
 def _parse_csv(val: str) -> List[str]:
@@ -288,7 +289,20 @@ def main() -> int:
     p_ver = sub.add_parser("verify", help="Run full 75-scenario Live-Lua cross-verification")
     p_ver.add_argument("--json", action="store_true")
 
+    sim = sub.add_parser("survival", help="Live survival run with scripted kills, shopping and boss rotations")
+    sim.add_argument("--difficulty", type=int, choices=range(1, 5), default=1)
+    sim.add_argument("--humans", type=int, choices=range(1, 5), default=1)
+    sim.add_argument("--hero", default="all")
+    sim.add_argument("--no-ai", action="store_true")
+    sim.add_argument("--kills-per-minute", type=int, choices=range(1, 601), metavar="1..600", default=90)
+
     args = parser.parse_args()
+    if args.cmd == "survival":
+        return subprocess.run([
+            resolve_lua_bin(), str(CALC_DIR / "survival.lua"), args.hero,
+            str(args.difficulty), str(args.humans), "0" if args.no_ai else "1",
+            str(args.kills_per_minute),
+        ], cwd=CALC_DIR.parents[1]).returncode
     if args.cmd == "calc":
         return cmd_calc(args)
     if args.cmd == "compare":

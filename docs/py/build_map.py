@@ -94,6 +94,28 @@ def run_w2l_obj(w2l_root: Path, map_dir: Path, out_path: Path) -> None:
         raise RuntimeError("w3x2lni 打包报错，请查看上方 stderr")
 
 
+def verify_display_font(w2l_root: Path, map_dir: Path, out_path: Path) -> None:
+    """Check the actual runtime path. w3x2lni strips resource/ for BLP but keeps it for TTF."""
+    runner = r"""
+package.path = '?.lua;?/init.lua;' .. package.path
+package.cpath = '../bin/?.dll;' .. package.cpath
+local fs = require 'bee.filesystem'
+package.loaded['backend.w2l_path'] = fs.current_path():parent_path()
+local archive = assert(require('ffi.stormlib').open(fs.path([[ARCHIVE]]), true))
+local config = assert(archive:load_file([[scripts\config\ui_layout_cfg.lua]]))
+local cfg = assert(load(config, 'ui_layout_cfg', 't', {}))()
+local font = assert(archive:load_file(cfg.displayFont), 'Missing packed font: ' .. cfg.displayFont)
+local src = assert(io.open([[MAP_DIR/resource/ui/spire_serif.ttf]], 'rb'))
+assert(font == src:read('a'), 'Packed font differs from source')
+src:close()
+assert(archive:load_file([[resource\ui\OFL.txt]]), 'Missing bundled font license')
+archive:close()
+""".replace("MAP_DIR", map_dir.as_posix()).replace("ARCHIVE", str(out_path))
+    subprocess.run([str(w2l_root / "bin" / "w3x2lni-lua.exe"), "-"], input=runner,
+                   text=True, encoding="utf-8", cwd=w2l_root / "script", check=True)
+    print("[OK] Verified bundled title font and license in MPQ.")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="《碎渊高塔》一键校验并打包 .w3x")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="输出 .w3x 路径")
@@ -130,6 +152,7 @@ def main() -> int:
     header = out_path.read_bytes()[:4]
     if header != b"HM3W":
         raise RuntimeError(f"输出文件头异常（预期 HM3W，实际 {header!r}）")
+    verify_display_font(w2l_root, MAP_DIR, out_path)
     size_mb = out_path.stat().st_size / (1024.0 * 1024.0)
     # 同步维护 map.w3x（供 tools/运行.lua 启动）与 AstralSpire.w3x 双副本
     mirror_out = ROOT / ("AstralSpire.w3x" if out_path.name.lower() == "map.w3x" else "map.w3x")

@@ -6,6 +6,7 @@ tools/*
 
 # 打包镜像副产物（保留主产出 AstralSpire.w3x，忽略重复镜像）
 map.w3x
+AstralSpire-Court.w3x
 
 # Python / Node / 编辑器缓存与系统临时文件
 __pycache__/

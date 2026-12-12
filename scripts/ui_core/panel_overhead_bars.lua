@@ -126,7 +126,7 @@ local function layoutSlot(sl, c)
     Bridge.UI.setSize(sl.mpFill, math.max(0.001, innerW * (sl.mpRatio or 1)), innerMpH)
     Bridge.UI.setRelPos(sl.mpFill, Bridge.UI.Anchor.LEFT, sl.mpBg, Bridge.UI.Anchor.LEFT, pad, 0)
 
-    Bridge.UI.setSize(sl.titleTxt, math.max(w + 0.024, 0.080), 0.012)
+    Bridge.UI.setSize(sl.titleTxt, math.max(w + 0.024, 0.100), 0.012)
     Bridge.UI.setRelPos(sl.titleTxt, Bridge.UI.Anchor.BOTTOM, sl.root, Bridge.UI.Anchor.TOP, 0, 0.0012)
 
     local subAnchor = (c.showMp ~= false) and sl.mpBg or sl.root
@@ -330,7 +330,7 @@ function PanelOverheadBars.init()
         Bridge.UI.setIgnoreTrackEvents(mpFill, true)
 
         local titleTxt = Bridge.UI.createText("overhead_bar_title_" .. i, root, "", 0.0092,
-            Bridge.UI.Align.CENTER, math.max(w + 0.024, 0.080), 0.012)
+            Bridge.UI.Align.CENTER, math.max(w + 0.024, 0.100), 0.012)
         Bridge.UI.setIgnoreTrackEvents(titleTxt, true)
 
         local subTxt = Bridge.UI.createText("overhead_bar_sub_" .. i, root, "", 0.0076,

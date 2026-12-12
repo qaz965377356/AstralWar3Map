@@ -70,7 +70,7 @@ Content.relics = {
     { id = "r_flame_3", name = "熔核吊坠", tags = { "flame" }, rarity = 2, attrs = { dmg = 26, spellCrit = 8 }, desc = "攻击 +26，法术暴击 +8%" },
     { id = "r_flame_4", name = "炎魔指环", tags = { "flame" }, rarity = 2, attrs = { spellAmp = 18, hp = 160 }, desc = "技能增伤 +18%，生命 +160" },
     { id = "r_flame_5", name = "烈日圣杯", tags = { "flame" }, rarity = 3, attrs = { dmgPct = 14, spellAmp = 22 }, desc = "攻击 +14%，技能增伤 +22%" },
-    { id = "r_flame_6", name = "焚天龙鳞", tags = { "flame" }, rarity = 4, attrs = { dmgPct = 22, spellAmp = 30, armor = 5 }, desc = "攻击 +22%，技能增伤 +30%，护甲 +5" },
+    { id = "r_flame_6", name = "焚天龙鳞", tags = { "flame" }, rarity = 4, attrs = { dmgPct = 22, spellAmp = 30, physRes = 10 }, desc = "攻击 +22%，技能增伤 +30%，物抗 +10" },
     -- 疾雷 (6)
     { id = "r_thunder_1", name = "静电护腕", tags = { "thunder" }, rarity = 1, attrs = { aspd = 12, agi = 8, atkIntervalReduce = 0.04 }, desc = "攻速 +12%，敏捷 +8，攻间 -0.04s" },
     { id = "r_thunder_2", name = "雷鸟羽箭", tags = { "thunder" }, rarity = 1, attrs = { crit = 7, dmg = 12 }, desc = "暴击 +7%，攻击 +12" },
@@ -101,9 +101,9 @@ Content.relics = {
     { id = "r_arcane_6", name = "时空秘钥", tags = { "arcane" }, rarity = 4, attrs = { cdr = 18, spellAmp = 34, spellCrit = 14 }, desc = "冷却缩减 +18%，技能增伤 +34%，法暴 +14%" },
     -- 传说双标签遗物 (5)
     { id = "r_dual_1", name = "雷火太极印", tags = { "flame", "thunder" }, rarity = 4, attrs = { dmgPct = 16, spellAmp = 24, aspd = 18 }, desc = "[炽焰+疾雷] 攻击 +16%，技伤 +24%，攻速 +18%" },
-    { id = "r_dual_2", name = "冰火双生冠", tags = { "flame", "frost" },   rarity = 4, attrs = { spellAmp = 28, armor = 8, hp = 320 }, desc = "[炽焰+极寒] 技伤 +28%，护甲 +8，生命 +320" },
+    { id = "r_dual_2", name = "冰火双生冠", tags = { "flame", "frost" },   rarity = 4, attrs = { spellAmp = 28, physRes = 16, hp = 320 }, desc = "[炽焰+极寒] 技伤 +28%，物抗 +16，生命 +320" },
     { id = "r_dual_3", name = "血雷战斧纹", tags = { "blood", "thunder" }, rarity = 4, attrs = { dmgPct = 20, crit = 14, leech = 8 }, desc = "[嗜血+疾雷] 攻击 +20%，暴击 +14%，吸血 +8%" },
-    { id = "r_dual_4", name = "寒渊秘法镜", tags = { "frost", "arcane" },  rarity = 4, attrs = { cdr = 14, armor = 8, spellCritDmg = 32 }, desc = "[极寒+秘法] CDR +14%，护甲 +8，法暴伤 +32%" },
+    { id = "r_dual_4", name = "寒渊秘法镜", tags = { "frost", "arcane" },  rarity = 4, attrs = { cdr = 14, physRes = 16, spellCritDmg = 32 }, desc = "[极寒+秘法] 冷却缩减 +14%，物抗 +16，法暴伤 +32%" },
     { id = "r_dual_5", name = "绯红奥术核", tags = { "blood", "arcane" },  rarity = 4, attrs = { hp = 420, spellAmp = 28, leech = 8 }, desc = "[嗜血+秘法] 生命 +420，技伤 +28%，吸血 +8%" },
 }
 
@@ -120,16 +120,16 @@ Content.blessings = {
     { id = "b_gen_mastery", hero = nil, title = "武艺精进", rarity = 3, grantSkillPoint = 1, attrs = { dmgPct = 10, spellAmp = 10 }, desc = "立刻获得 +1 技能点，全伤害 +10%" },
 
     -- 通用机制祝福与高风险禁忌契约 (10，全部带实战主动触发机制！)
-    { id = "b_mech_chain",      hero = nil, pool = "tactical", title = "【机制】雷链传导", rarity = 3, flag = "mech_chain_bolt", attrs = { spellAmp = 10 }, desc = "技能命中时在目标 320 码内弹射连锁雷弧，造成额外 45% 技能雷伤" },
-    { id = "b_mech_execute",    hero = nil, pool = "tactical", title = "【机制】星穹斩杀", rarity = 3, flag = "mech_execute", attrs = { crit = 8 }, desc = "对 32% 血量以下敌人造成 +42% 斩杀伤（对 Boss +20%）" },
-    { id = "b_mech_nova",       hero = nil, pool = "tactical", title = "【机制】寒霜施法环", rarity = 2, flag = "mech_cast_nova", attrs = { armor = 3 }, desc = "每施放 3 次技能以自身为中心引爆 360 码霜星新星并减速敌群" },
-    { id = "b_mech_overclock",  hero = nil, pool = "tactical", title = "【机制】星核超频", rarity = 3, flag = "mech_crit_cdr", attrs = { cdr = 12 }, desc = "冷却缩减 +12%，每次技能暴击立刻缩减全部技能 0.45 秒冷却" },
-    { id = "b_mech_glass",      hero = nil, pool = "tactical", title = "【禁忌】狂厄双刃", rarity = 4, flag = "mech_glass_cannon", attrs = { dmgPct = 34, spellAmp = 34, hp = -140 }, desc = "高风险爆发契约：总攻击与技能增伤 +34%，但最大生命 -140" },
-    { id = "b_mech_thorns",     hero = nil, pool = "tactical", title = "【机制】星甲反震", rarity = 2, flag = "mech_thorns_burst", attrs = { armor = 5, dmgReduce = 6 }, desc = "护甲 +5、减伤 +6%，受击时向周身 260 码反震星光冲击波" },
-    { id = "b_mech_orbit",      hero = nil, pool = "tactical", title = "【机制】御星追猎", rarity = 3, flag = "mech_auto_orb", attrs = { spd = 25 }, desc = "战斗中每 3 秒自动发射追踪星弹轰击最近敌人，移速 +25" },
-    { id = "b_mech_siphon",     hero = nil, pool = "tactical", title = "【机制】灵能虹吸", rarity = 2, flag = "mech_kill_siphon", attrs = { mp = 60 }, desc = "击杀敌人回复 7% 生命与 14% 法力，并短暂提速" },
-    { id = "b_mech_bosskiller", hero = nil, pool = "tactical", title = "【机制】破阵弑神", rarity = 3, flag = "mech_boss_slayer", attrs = { dmgPct = 10 }, desc = "对精英与守层首领伤害 +26%，大幅加快击破首领护盾与核心" },
-    { id = "b_mech_mana_surge", hero = nil, pool = "tactical", title = "【禁忌】极速咏唱", rarity = 4, flag = "mech_mana_surge", attrs = { cdr = 18, spellCrit = 14, armor = -3 }, desc = "禁忌施法契约：CDR +18%、法暴 +14%、耗蓝 -25%，但护甲 -3" },
+    { id = "b_mech_chain",      hero = nil, pool = "tactical", title = "【机制】雷链传导", rarity = 3, flag = "mech_chain_bolt", attrs = { spellAmp = 10 }, icon = [[common\icons\BTNCommonArcaneStaff.blp]], desc = "技能增伤 +10%\n命中后向附近敌人传导 45% 雷伤\n每 0.5 秒最多一次" },
+    { id = "b_mech_execute",    hero = nil, pool = "tactical", title = "【机制】星穹斩杀", rarity = 3, flag = "mech_execute", attrs = { crit = 8 }, icon = [[common\icons\BTNCommonBattleAxe.blp]], desc = "暴击率 +8%\n敌人生命低于 32% 时增伤 42%\n对首领改为增伤 20%" },
+    { id = "b_mech_nova",       hero = nil, pool = "tactical", title = "【机制】寒霜施法环", rarity = 2, flag = "mech_cast_nova", attrs = { physRes = 6 }, icon = [[common\icons\BTNCommonRubyRing.blp]], desc = "物抗 +6\n每施放 3 次技能引爆霜环\n周围 360 码敌人减速 35%，持续 2 秒" },
+    { id = "b_mech_overclock",  hero = nil, pool = "tactical", title = "【机制】星核超频", rarity = 3, flag = "mech_crit_cdr", attrs = { cdr = 12 }, icon = [[common\icons\BTNCommonRuneBelt.blp]], desc = "冷却缩减 +12%\n法术暴击缩短技能冷却 0.45 秒\n每 0.5 秒最多一次" },
+    { id = "b_mech_glass",      hero = nil, pool = "tactical", title = "【禁忌】狂厄双刃", rarity = 4, flag = "mech_glass_cannon", attrs = { dmgPct = 34, spellAmp = 34, hp = -140 }, icon = [[common\icons\BTNCommonLongsword.blp]], desc = "攻击与技伤各 +34%\n最大生命 -140\n与「星甲反震」互斥" },
+    { id = "b_mech_thorns",     hero = nil, pool = "tactical", title = "【机制】星甲反震", rarity = 2, flag = "mech_thorns_burst", attrs = { physRes = 10, dmgReduce = 6 }, icon = [[common\icons\BTNCommonTowerShield.blp]], desc = "物抗 +10，减伤 +6%\n受击后反震周围 260 码敌人\n与「狂厄双刃」互斥" },
+    { id = "b_mech_orbit",      hero = nil, pool = "tactical", title = "【机制】御星追猎", rarity = 3, flag = "mech_auto_orb", attrs = { spd = 25 }, icon = [[common\icons\BTNCommonWarBow.blp]], desc = "移速 +25\n每 3 秒自动轰击最近敌人\n范围 950 码" },
+    { id = "b_mech_siphon",     hero = nil, pool = "tactical", title = "【机制】灵能虹吸", rarity = 2, flag = "mech_kill_siphon", attrs = { mp = 60 }, icon = [[common\icons\BTNCommonHealthPotion.blp]], desc = "法力上限 +60\n击杀回 7% 血、14% 蓝，提速 2 秒\n与「极速咏唱」互斥" },
+    { id = "b_mech_bosskiller", hero = nil, pool = "tactical", title = "【机制】破阵弑神", rarity = 3, flag = "mech_boss_slayer", attrs = { dmgPct = 10 }, icon = [[common\icons\BTNCommonSunAmulet.blp]], desc = "攻击 +10%\n对精英、首领和共振核心\n额外造成 26% 伤害" },
+    { id = "b_mech_mana_surge", hero = nil, pool = "tactical", title = "【禁忌】极速咏唱", rarity = 4, flag = "mech_mana_surge", attrs = { cdr = 18, spellCrit = 14, physRes = -6 }, icon = [[common\icons\BTNCommonManaPotion.blp]], desc = "冷却缩减 +18%，法暴 +14%\n耗蓝 -25%，物抗 -6\n与「灵能虹吸」互斥" },
 
     -- H001 斗神·破军专属
     { id = "b_h001_q", hero = "H001", title = "【觉醒】浴血狂澜", rarity = 4, flag = "warlord_q_wave", attrs = { dmgPct = 16 }, desc = "Q 断岳蓄力斩附带额外烈焰冲击波，伤害 +30%" },
@@ -223,6 +223,13 @@ Content.equipTemplates = {
     },
 }
 
+local LEGENDARY_ICONS = {
+    r_dual_1 = [[common\icons\BTNCommonSunAmulet.blp]],
+    r_dual_2 = [[common\icons\BTNCommonIronHelm.blp]],
+    r_dual_3 = [[common\icons\BTNCommonBattleAxe.blp]],
+    r_dual_4 = [[common\icons\BTNCommonArcaneStaff.blp]],
+    r_dual_5 = [[common\icons\BTNCommonRubyRing.blp]],
+}
 local SYNERGY_ICONS = {
     flame   = [[common\icons\BTNCommonSunAmulet.blp]],
     thunder = [[common\icons\BTNCommonLongsword.blp]],
@@ -234,9 +241,7 @@ for i = 1, #Content.relics do
     local r = Content.relics[i]
     if not r.icon then
         local tag = r.tags and r.tags[1] or "arcane"
-        r.icon = (r.rarity == 4 and r.tags and #r.tags > 1)
-            and [[common\icons\BTNCommonRubyRing.blp]]
-            or (SYNERGY_ICONS[tag] or [[common\icons\BTNCommonScrollTome.blp]])
+        r.icon = LEGENDARY_ICONS[r.id] or SYNERGY_ICONS[tag] or [[common\icons\BTNCommonScrollTome.blp]]
     end
 end
 for i = 1, #Content.blessings do

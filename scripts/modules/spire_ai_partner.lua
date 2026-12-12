@@ -15,10 +15,9 @@ local SpireSkills = require "modules.spire_skills"
 
 local AIPartner = {}
 
-local _partner = nil -- { unit, pid, ownerPid, heroId, tactic, rescueUsedInRoom, rescueProgress, timer, dangerZones }
+local _partner = nil
 
 local RESCUE_DURATION = 3.0
-local TICK_DT = 0.5
 
 local function dist(x1, y1, x2, y2)
     local dx, dy = (x2 or 0) - (x1 or 0), (y2 or 0) - (y1 or 0)
@@ -102,16 +101,7 @@ function AIPartner.spawn(ownerPid, heroId, spawnX, spawnY)
         rescueProgress = 0,
         dangerZones = {},
         roomBounds = nil,
-        timer = nil,
     }
-
-    _partner.timer = Bridge.Timer.every(TICK_DT, function()
-        if Match.isOver() then
-            AIPartner.destroy()
-            return
-        end
-        AIPartner.step(TICK_DT)
-    end)
 
     Match.onFinish(function()
         AIPartner.destroy()
@@ -416,9 +406,6 @@ end
 function AIPartner.destroy()
     if not _partner then
         return
-    end
-    if _partner.timer and _partner.timer.cancel then
-        _partner.timer.cancel()
     end
     if _partner.unit then
         SpireSkills.unregisterUnit(_partner.unit)

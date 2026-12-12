@@ -122,11 +122,12 @@ function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids)
     hx, hy = hx or 0, hy or 0
 
     -- A) 复活徽记自动原地复活
-    if type(reviveTokens) == "table" and (reviveTokens[pid] or 0) > 0 then
+    if type(reviveTokens) == "table" and (reviveTokens[pid] or 0) > 0
+        and Bridge.Unit.reviveHero and Bridge.Unit.reviveHero(hero, hx, hy, true) ~= false
+        and Bridge.Unit.isAlive(hero) then
         reviveTokens[pid] = reviveTokens[pid] - 1
-        if Bridge.Unit.reviveHero then
-            Bridge.Unit.reviveHero(hero, hx, hy, true)
-        end
+        destroyDownedVisuals(_downed[pid])
+        _downed[pid] = nil
         SpireSkills.syncHeroBaseStats(hero)
         local mh = Bridge.Unit.getMaxHp(hero) or 600
         Bridge.Unit.setHp(hero, math.max(1, math.floor(mh * 0.65)))
@@ -136,7 +137,7 @@ function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids)
         end
         playSfx(RESCUE_SFX, hx, hy)
         if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-            Bridge.Player.broadcast(string.format("|cff4ade80【复活徽记生效！】|r玩家 %d 原地满血重燃（剩余徽记：%d）", pid + 1, reviveTokens[pid]), 4.5)
+            Bridge.Player.broadcast(string.format("|cff4ade80【复活徽记生效！】|r玩家 %d 原地恢复 65%% 生命并获得 30%% 护盾（剩余徽记：%d）", pid + 1, reviveTokens[pid]), 4.5)
         end
         return "token_revived"
     end

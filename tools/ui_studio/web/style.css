@@ -1,3 +1,9 @@
+@font-face {
+  font-family: "Spire Serif";
+  src: url("/api/spire_serif.ttf") format("truetype");
+  font-display: swap;
+}
+
 :root {
   --bg: #0b0e14;
   --panel: #121722;

@@ -412,6 +412,17 @@ def audit_terrain(bp: Dict[str, Any]) -> List[str]:
     if issues:
         return issues
 
+    if bp.get("art") == "astral_court":
+        # 只读检查原生底面。不能让局部相机视野重新露出旧版混合地砖。
+        cells = int(bp["grid"]["cells"])
+        raw = (MAP_DIR / "war3map.w3e").read_bytes()
+        points = (cells+1)**2
+        offset = 37 + 4*(len(bp["grid"]["ground_tiles"])+len(bp["grid"]["cliff_tiles"]))
+        if len(raw) != offset + 7*points or raw[:4] != b"W3E!" or raw[17:21] != b"Yblm":
+            issues.append("星庭 W3E 尺寸或底层地砖不匹配")
+        elif any(x & 15 for x in raw[offset+4::7]) or max(raw[offset+5::7]) > 15:
+            issues.append("星庭出现非原生底面或地砖变体越界")
+
     wpm_raw = (MAP_DIR / "war3map.wpm").read_bytes()
     if wpm_raw[:4] != b"MP3W":
         return ["war3map.wpm 文件头无效"]
@@ -501,7 +512,10 @@ def main() -> int:
     args = parser.parse_args()
 
     bp = json.loads(BLUEPRINT_PATH.read_text(encoding="utf-8"))
-    if args.bake:
+    if args.bake and bp.get("art") == "astral_court":
+        import build_court_preview as court
+        court.bake(ROOT/"map", court.PLAN)
+    elif args.bake:
         t = build_terrain(bp)
         MAP_DIR.mkdir(parents=True, exist_ok=True)
         (MAP_DIR / "war3map.w3e").write_bytes(encode_w3e(t))
@@ -519,7 +533,7 @@ def main() -> int:
         if issues:
             print("[FAIL] 地形审计未通过:\n" + "\n".join(issues), file=sys.stderr)
             return 1
-        print("[OK] Terrain audit passed: 12 isolated rooms, internal connectivity OK, 0 unflyable bits, w3i synced.")
+        print(f"[OK] Terrain audit passed: {len(bp['rooms'])} room(s), internal connectivity OK, 0 unflyable bits, w3i synced.")
     return 0
 
 

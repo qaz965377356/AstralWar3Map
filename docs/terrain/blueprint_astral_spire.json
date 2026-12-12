@@ -1,5 +1,6 @@
 {
   "name": "Astral Spire Survival Arena",
+  "art": "astral_court",
   "grid": {
     "cells": 96,
     "tile_size": 128,

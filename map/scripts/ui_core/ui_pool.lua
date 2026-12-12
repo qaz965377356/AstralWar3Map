@@ -6,6 +6,7 @@
 ---  * HUD 状态回调（onModalStateChanged：有弹窗打开时自动隐退左右/底部 HUD）
 
 local Bridge = require "bridge.engine_bridge"
+local Motion = require "ui_core.ui_motion"
 local UiLayoutCfg = require "config.ui_layout_cfg"
 
 ---@class UiPool
@@ -228,6 +229,7 @@ function UiPool.open(name)
     if rec.layer < 3 then
         _suspendedDrawer = nil
     end
+    if not rec.visible then Motion.fadeIn(rec.root, 86, 0.20) end
     Bridge.UI.setVisible(rec.root, true)
     rec.visible = true
     removeFromStack(name)

@@ -38,7 +38,7 @@ from server import StudioRuntime, make_handler  # noqa: E402
 
 ALL_SCENES = [
     "lobby", "combat", "combat_coop4", "unit_target", "draft", "portals",
-    "equip", "skills", "shop", "event", "talents", "meta", "victory",
+    "equip", "skills", "shop", "event", "talents", "meta", "victory", "tactics", "field_event", "final_boss",
 ]
 
 
@@ -74,6 +74,76 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
             self.assertGreater(len(vis), 20, f"scene {sc} had too few visible frames")
             issues = audit_snapshot(snap)
             self.assertEqual(issues, [], f"Layout audit issues in {sc}: {issues}")
+
+    def test_lobby_selection_font_and_coop(self) -> None:
+        def visible(snap):
+            self.assertEqual(snap["meta"]["luaErrors"], [])
+            self.assertEqual(audit_snapshot(snap), [])
+            return {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+
+        frames = visible(self.client.set_scene("lobby"))
+        self.assertEqual(frames["spire_lobby_brand"]["font"], r"resource\ui\spire_serif.ttf")
+        self.assertFalse(frames["spire_lobby_rules"].get("font"))
+        self.assertNotIn("spire_lobby_ready_hit", frames)
+        for key in ("h_H007", "ai_SOLO", "d_4"):
+            frames = visible(self.client.click(frames[f"spire_lobby_{key}_hit"]["id"]))
+            self.assertEqual(frames[f"spire_lobby_{key}_fill"]["texture"], r"ui\fill_tab_active.blp")
+        self.assertIn("希尔维娅", frames["spire_lobby_sum"]["text"])
+        self.assertIn("独行", frames["spire_lobby_ai_info"]["text"])
+        self.assertIn("195%", frames["spire_lobby_diff_info"]["text"])
+        frames = visible(self.client.call({"cmd": "set_scene", "scene": "lobby", "coop4": True}))
+        self.assertNotIn("spire_lobby_ai_SOLO_hit", frames)
+        self.assertIn("P4", frames["spire_lobby_roster"]["text"])
+        frames = visible(self.client.click(frames["spire_lobby_ready_hit"]["id"]))
+        self.assertIn("1 / 4", frames["spire_lobby_ai_info"]["text"])
+
+    def test_hero_text_layout(self) -> None:
+        for hid in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011"):
+            for scene in ("skills", "draft"):
+                snap = self.client.set_scene(scene, hero_id=hid)
+                self.assertEqual(snap["meta"]["luaErrors"], [])
+                self.assertEqual(audit_snapshot(snap), [], (scene, hid))
+                frames = {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+                self.assertNotIn("spire_top_banner", frames)
+                if scene == "draft":
+                    self.assertEqual(frames["draft_modal_title"]["font"], r"resource\ui\spire_serif.ttf")
+                    self.assertIn("oracle.blp", frames["draft_modal_card_1_fill"]["texture"])
+
+    def test_live_motion_does_not_move_hit_targets(self) -> None:
+        def frames(snap):
+            self.assertEqual(snap["meta"]["luaErrors"], [])
+            return {f["name"]: f for f in snap["frames"]}
+
+        first = frames(self.client.set_scene("combat"))
+        tick = lambda: frames(self.client.call({"cmd": "tick", "dt": .04}))
+        second = tick()
+        self.assertEqual(first["spire_boss_now_hit"]["rect"], second["spire_boss_now_hit"]["rect"])
+        self.assertNotEqual(first["spire_boss_now_shine"]["rect"], second["spire_boss_now_shine"]["rect"])
+        engaged = frames(self.client.click(second["spire_boss_now_hit"]["id"]))
+        self.assertTrue(engaged["spire_boss_health"]["effectiveVisible"])
+        self.assertFalse(engaged["spire_boss_now_shine"]["effectiveVisible"])
+        first = frames(self.client.set_scene("draft"))
+        name = "draft_modal_card_1"
+        self.client.hover(first[name+"_btn"]["id"])
+        middle = tick()
+        self.assertGreater(middle["draft_modal"]["alpha"],first["draft_modal"]["alpha"])
+        self.assertGreater(middle[name+"_band"]["rect"]["w"],first[name+"_band"]["rect"]["w"])
+        self.client.hover(None)
+        for _ in range(7):
+            last = tick()
+        self.assertEqual(last["draft_modal"]["alpha"],255)
+        self.assertAlmostEqual(last[name+"_band"]["rect"]["w"],first[name+"_band"]["rect"]["w"])
+
+    def test_boss_challenge_button(self) -> None:
+        def visible(snap):
+            return {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+        snap = self.client.set_scene("combat")
+        hit = visible(snap)["spire_boss_now_hit"]
+        active = self.client.click(hit["id"])
+        self.assertEqual(active["meta"]["luaErrors"], [])
+        self.assertIn("激战", visible(active)["spire_top_txt"]["text"])
+        self.assertNotIn("spire_boss_now_hit", visible(active))
+        self.assertNotIn("spire_boss_now_hit", visible(self.client.set_scene("draft")))
 
     def test_battle_card_toggle_click(self) -> None:
         snap = self.client.set_scene("combat_coop4")
@@ -117,6 +187,63 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         lv_txt_after = next(f for f in snap_click["frames"] if f["name"] == "spire_relic_more_1")["text"]
         self.assertIn("L6", lv_txt_after)
 
+    def test_combat_attribute_grid_and_inspection(self) -> None:
+        for hero, gems in (("H001", 0), ("H004", 0), ("H005", 0), ("H007", 0),
+                           ("H008", 2), ("H009", 4), ("H010", 4), ("H011", 5)):
+            with self.subTest(hero=hero):
+                snap = self.client.set_scene("combat", hero_id=hero)
+                self.assertEqual(audit_snapshot(snap), [])
+                frames = {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+                self.assertEqual(frames["hero_status_name"]["font"], r"resource\ui\spire_serif.ttf")
+                icon = frames["hero_status_icon"]["rect"]
+                self.assertAlmostEqual(icon["w"], icon["h"])
+                self.assertEqual(sum(n.startswith("hero_status_prism_") for n in frames), gems)
+                for i in range(1, 10):
+                    key = frames[f"hero_stat_key_{i}"]["rect"]
+                    val = frames[f"hero_stat_value_{i}"]["rect"]
+                    self.assertLessEqual(key["x"] + key["w"], val["x"] + 0.00001)
+                    self.assertAlmostEqual(val["x"], frames[f"hero_stat_value_{1+(i-1)%3}"]["rect"]["x"])
+                tip = self.client.hover(frames["hero_status_inspect"]["id"])
+                self.assertEqual(audit_snapshot(tip), [])
+                body = {f["name"]: f for f in tip["frames"] if f["effectiveVisible"]}
+                self.assertIn("攻击加成", body["hero_status_tip_body"]["text"])
+                self.assertIn("护盾", body["hero_status_tip_right"]["text"])
+                modal = self.client.click(frames["spire_act_equip_hit"]["id"])
+                visible = {f["name"] for f in modal["frames"] if f["effectiveVisible"]}
+                self.assertNotIn("hero_status_tip", visible)
+                self.assertNotIn("spire_relic_bar", visible)
+
+    def test_equipment_readability_and_live_cost(self) -> None:
+        snap = self.client.set_scene("combat")
+        frames = {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+        for i in range(1, 7):
+            icon = frames[f"spire_relic_ico_{i}"]["rect"]
+            for key in ("more", "stk"):
+                txt = frames[f"spire_relic_{key}_{i}"]["rect"]
+                self.assertLessEqual(icon["x"] + icon["w"], txt["x"])
+        self.assertIn("满级", frames["spire_relic_stk_5"]["text"])
+        self.assertIn("购入", frames["spire_relic_more_6"]["text"])
+        hit = frames["spire_relic_hit_1"]["id"]
+        self.client.hover(hit)
+        after = self.client.click(hit)
+        self.assertEqual(audit_snapshot(after), [])
+        view = {f["name"]: f for f in after["frames"] if f["effectiveVisible"]}
+        self.assertIn("425金", view["spire_relic_stk_1"]["text"])
+        self.assertIn("还差 105 金", view["kit_tooltip_body"]["text"])
+        denied = self.client.click(hit)
+        self.assertIn("L6", next(f["text"] for f in denied["frames"] if f["name"] == "spire_relic_more_1"))
+
+    def test_full_set_shortcut_opens_forge_without_spending(self) -> None:
+        shop = self.client.set_scene("shop")
+        close = next(f["id"] for f in shop["frames"] if f["name"] == "spire_equip_close_hit")
+        combat = self.client.click(close)
+        frames = {f["name"]: f for f in combat["frames"] if f["effectiveVisible"]}
+        self.assertIn("星铸", frames["spire_relic_stk_1"]["text"])
+        reopened = self.client.click(frames["spire_relic_hit_1"]["id"])
+        visible = {f["name"]: f for f in reopened["frames"] if f["effectiveVisible"]}
+        self.assertIn("金币 5820", visible["spire_equip_title"]["text"])
+        self.assertNotIn("draft_modal", visible)
+
     def test_lobby_meta_mutex_and_reopen(self) -> None:
         snap = self.client.set_scene("lobby")
         lobby = next(f for f in snap["frames"] if f["name"] == "spire_lobby")
@@ -141,6 +268,21 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         meta3 = next(f for f in snap3["frames"] if f["name"] == "ui_core_meta_modal")
         self.assertFalse(meta3["effectiveVisible"])
         self.assertTrue(lobby3["effectiveVisible"], "closing meta in hub must auto-reopen lobby to avoid soft-lock")
+
+    def test_journal_pages(self) -> None:
+        snap = self.client.set_scene("meta")
+        def frame(name):
+            return next(f for f in snap["frames"] if f["effectiveVisible"] and f["name"] == name)
+        visited = set()
+        for _ in range(10):
+            visited.add(frame("ui_core_meta_rule_val")["text"])
+            snap = self.client.click(frame("ui_core_meta_next_hit")["id"])
+            self.assertEqual(audit_snapshot(snap), [])
+            self.assertFalse(snap["meta"].get("luaErrors"))
+        self.assertEqual(len(visited), 10)
+        self.assertIn("最长生存", frame("ui_core_meta_rule_val")["text"])
+        snap = self.client.click(frame("ui_core_meta_prev_hit")["id"])
+        self.assertIn("双系传说", frame("ui_core_meta_rule_val")["text"])
 
     def test_buff_hover_tooltip(self) -> None:
         snap = self.client.set_scene("combat")
@@ -189,6 +331,25 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         snap2 = self.client.click(card1_btn["id"])
         modal2 = next(f for f in snap2["frames"] if f["name"] == "draft_modal")
         self.assertFalse(modal2["effectiveVisible"])
+
+    def test_forge_pick_returns_to_readable_combat_hud(self) -> None:
+        for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011"):
+            with self.subTest(hero=hero):
+                self.check_forge_pick(hero)
+
+    def check_forge_pick(self, hero: str) -> None:
+        snap = self.client.set_scene("shop", hero_id=hero)
+        for prefix in ("spire_eq_btn_weapon", "draft_modal_card_1"):
+            button = next(frame for frame in snap["frames"] if frame["effectiveVisible"]
+                          and frame["hasClick"] and frame["name"].startswith(prefix))
+            snap = self.client.click(button["id"])
+            self.assertFalse(snap["meta"]["luaErrors"])
+            self.assertEqual(audit_snapshot(snap), [])
+        frames = {frame["name"]: frame for frame in snap["frames"]}
+        self.assertFalse(frames["draft_modal"]["effectiveVisible"])
+        self.assertTrue(frames["hero_status_ext"]["effectiveVisible"])
+        self.assertTrue(any("金币 820" in (frame.get("text") or "") and "遗物 11" in frame["text"]
+                            for frame in snap["frames"]))
 
     def test_override_syncs_fill_and_clears(self) -> None:
         snap = self.client.set_scene("combat")
@@ -360,6 +521,9 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
             with urllib.request.urlopen(base + "/") as r:
                 self.assertEqual(r.status, 200)
                 self.assertIn("War3 UI Studio", r.read().decode("utf-8"))
+
+            with urllib.request.urlopen(base + "/api/spire_serif.ttf") as r:
+                self.assertEqual(r.read(4), b"\x00\x01\x00\x00")
 
             # 2) GET /api/state
             with urllib.request.urlopen(base + "/api/state") as r:

@@ -28,6 +28,7 @@ from software_eval import (  # noqa: E402
 from vfx_audit import audit_parsed_model  # noqa: E402
 
 FONT_CANDIDATES = (
+    "C:/Windows/Fonts/msyh.ttc",
     "/System/Library/Fonts/STHeiti Medium.ttc",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
     "/System/Library/Fonts/PingFang.ttc",

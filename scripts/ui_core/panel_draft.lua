@@ -11,6 +11,8 @@ local PanelDraft = {}
 
 local PANEL_NAME = "draft_modal"
 local MAX_CARDS = 4
+local CARD_GAP = 0.012
+local PANEL_WIDTH = 0.696
 
 local _built = false
 local _syncBound = false
@@ -86,11 +88,10 @@ function PanelDraft.init(opts)
         return
     end
 
-    local cardW = 0.148
-    local cardH = 0.205
-    local gap = 0.012
-    local panelW = MAX_CARDS * cardW + (MAX_CARDS + 1) * gap
-    local panelH = 0.305
+    local cardW = 0.193
+    local cardH = 0.242
+    local panelW = PANEL_WIDTH
+    local panelH = 0.355
 
     local panel = UiKit.CreatePanel({
         name = PANEL_NAME,
@@ -123,7 +124,7 @@ function PanelDraft.init(opts)
         name = PANEL_NAME .. "_reroll",
         parent = panel.root,
         w = 0.148,
-        h = 0.026,
+        h = 0.030,
         text = UiKit.Color("gold", "重随选项"),
         fontSize = 0.0108,
         style = "gold",
@@ -138,10 +139,11 @@ function PanelDraft.init(opts)
         name = PANEL_NAME .. "_skip",
         parent = panel.root,
         w = 0.172,
-        h = 0.026,
-        text = UiKit.Color("green", "保留形态·属性+28"),
-        fontSize = 0.0104,
-        style = "green",
+        h = 0.030,
+        text = UiKit.Color("ok", "保留形态·属性+28"),
+        fontSize = UiKit.cfg.fonts.body,
+        style = "gold",
+        heading = true,
         onClick = function()
             UiSync.request("draft_skip", "1")
         end,
@@ -176,11 +178,11 @@ function PanelDraft.show(targetPid, payload)
 
     if _panel ~= nil then
         if payload.title ~= nil then
-            _panel.setTitle(UiKit.Color("gold", payload.title))
+            _panel.setTitle(UiKit.Color("textMain", payload.title))
         end
         local count = math.min(#choices, MAX_CARDS)
-        local cardW = 0.148
-        local gap = 0.014
+        local gap = CARD_GAP
+        local cardW = math.min(0.193, (PANEL_WIDTH - (count + 1) * gap) / count)
         local totalW = count * cardW + math.max(0, count - 1) * gap
         local startX = -totalW * 0.5 + cardW * 0.5
 
@@ -188,6 +190,7 @@ function PanelDraft.show(targetPid, payload)
             local card = _cards[i]
             if i <= count then
                 local ch = choices[i]
+                card.setWidth(cardW)
                 card.setQuality(ch.rarity or 1)
                 if ch.icon ~= nil and ch.icon ~= "" then
                     card.setIcon(ch.icon)

@@ -1,0 +1,2 @@
+# Shadow maps contain raw bytes, including occasional CR/LF pairs.
+*.shd binary

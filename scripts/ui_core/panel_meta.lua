@@ -12,6 +12,8 @@ local MetaProgression = require "systems.meta_progression"
 
 ---@class PanelMeta
 local PanelMeta = {}
+local UiSync = require "core.ui_sync"
+local _page = 1
 
 local MODAL_NAME = "meta"
 local DEFAULT_ICON = [[ReplaceableTextures\CommandButtons\BTNTome.blp]]
@@ -125,6 +127,7 @@ function PanelMeta.configure(opts)
             _panel.setTitle(UiKit.Color("gold", _opts.title))
         end
     end
+    if opts.pages then _opts.pages = opts.pages end
     if opts.ruleText ~= nil then
         _opts.ruleText = opts.ruleText
     end
@@ -165,7 +168,7 @@ function PanelMeta.getSnapshot(pid)
         nextText = "已达成满级永久荣耀加成"
     elseif per > 0 then
         local curAll = tonumber(bonus.str) or (clears * per)
-        nextText = string.format("下一次通关获胜：全属性将提升至 +%d（每次 +%d）",
+        nextText = string.format("下次通关后，全属性提升至 +%d（每次 +%d）",
             math.floor(curAll + per + 0.5), math.floor(per + 0.5))
     else
         nextText = string.format("进度：%d / %d", math.floor(clears + 0.5), math.floor(maxClears + 0.5))
@@ -300,7 +303,7 @@ local function build(gameUI)
     Bridge.UI.setRelPos(bonusBox.root, Bridge.UI.Anchor.TOP, panel.root, Bridge.UI.Anchor.TOP, 0, -0.140)
 
     _bonusHeader = Bridge.UI.createText("ui_core_meta_bonus_hd", bonusBox.root,
-        UiKit.Color("gold", "已激活永久属性加成（开局出生 & 复活自动同步）"),
+        UiKit.Color("gold", "永久加成   /   开局与复活时生效"),
         UiLayoutCfg.fonts.body, Bridge.UI.Align.LEFT, boxW - 0.020, 0.018)
     Bridge.UI.setRelPos(_bonusHeader, Bridge.UI.Anchor.TOP_LEFT, bonusBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.010, -0.010)
     Bridge.UI.setIgnoreTrackEvents(_bonusHeader, true)
@@ -347,6 +350,24 @@ local function build(gameUI)
     })
     Bridge.UI.setRelPos(closeBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0, 0.010)
 
+    if _opts.pages then
+        UiSync.register("meta_page", function(player, payload)
+            if not Bridge.Player.isLocal(player) or not PanelMeta.isVisible() then return end
+            local count = #_opts.pages(PanelMeta.getSnapshot().record)
+            _page = (_page - 1 + (payload == "prev" and -1 or 1)) % count + 1
+            PanelMeta.refresh()
+        end)
+        for _, key in ipairs({"prev", "next"}) do
+            local btn = UiKit.CreateButton({
+                name = "ui_core_meta_" .. key, parent = panel.root, w = 0.119, h = 0.026,
+                text = key == "prev" and "上一页" or "挑战与图鉴  >", style = "slate",
+                fontSize = UiLayoutCfg.fonts.body,
+                onClick = function() UiSync.request("meta_page", key) end,
+            })
+            Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM,
+                key == "prev" and -0.141 or 0.141, 0.010)
+        end
+    end
     UiPool.register(MODAL_NAME, panel.root, { layer = 2, group = _opts.group or "drawer", visible = false })
     Bridge.UI.setVisible(panel.root, false)
 end
@@ -364,7 +385,7 @@ function PanelMeta.refresh()
         UiKit.Color("gold", string.format("累计通关：%d / %d 次",
             math.floor((snap.clears or 0) + 0.5), math.floor((snap.maxClears or 50) + 0.5))))
     Bridge.UI.setText(_storageText,
-        UiKit.Color("cyan", "存档媒介：" .. snap.storageLabel))
+        UiKit.Color("cyan", "存档位置   /   " .. snap.storageLabel))
     _progressBar.setRatio(snap.ratio)
     _progressBar.setText(UiKit.Color("textMain", string.format("荣耀进度 %d / %d（%.0f%%）",
         math.floor((snap.clears or 0) + 0.5), math.floor((snap.maxClears or 50) + 0.5), (snap.ratio or 0) * 100)))
@@ -375,6 +396,14 @@ function PanelMeta.refresh()
     Bridge.UI.setText(_nextText,
         UiKit.Color(snap.isMaxed and "gold" or "textSub", snap.nextText))
 
+    if _opts.pages then
+        local pages = _opts.pages(snap.record)
+        snap.page, snap.ruleText = _page, pages[_page]
+        Bridge.UI.setText(_ruleText, snap.ruleText)
+        Bridge.UI.setText(_storageText, UiKit.Color("cyan", string.format("存档位置   /   %s      档案 %d/%d",
+            snap.storageLabel, _page, #pages)))
+        return snap
+    end
     local rules = snap.ruleText or ""
     if snap.milestones ~= nil then
         local ms = snap.milestones
@@ -446,6 +475,7 @@ function PanelMeta.init()
 end
 
 function PanelMeta.open()
+    _page = 1
     PanelMeta.init()
     PanelMeta.refresh()
     _visible = true

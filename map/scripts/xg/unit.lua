@@ -100,6 +100,27 @@ function Unit.setXY(u, x, y)
     end
 end
 
+---IsTerrainPathable 返回 true 表示该路径类型受阻。只读同步寻路网格。
+function Unit.canStandAt(x, y)
+    if type(jass.IsTerrainPathable) ~= "function" or jass.PATHING_TYPE_WALKABILITY == nil then
+        return false
+    end
+    return not jass.IsTerrainPathable(x, y, jass.PATHING_TYPE_WALKABILITY)
+end
+
+function Unit.isHidden(u)
+    return isValidHandle(u) and type(jass.IsUnitHidden) == "function" and jass.IsUnitHidden(u)
+end
+
+function Unit.finishBlink(u)
+    if not isValidHandle(u) then return end
+    if Unit.isHidden(u) then jass.ShowUnit(u, true) end
+    if type(jass.GetUnitCurrentOrder) == "function" and jass.GetUnitCurrentOrder(u) == 0
+        and type(jass.ResetUnitAnimation) == "function" then
+        jass.ResetUnitAnimation(u)
+    end
+end
+
 ---不打断当前施法/移动指令设置单位坐标（使用 SetUnitX/SetUnitY，供瞬步技能在 SPELL_EFFECT 内位移而不吞原生 CD）
 ---@param u unit
 ---@param x number

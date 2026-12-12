@@ -222,6 +222,13 @@ end
 ------------------------------------------------------------------
 Bridge.Player = setmetatable({}, { __index = XG.Player })
 
+---全队事件信号
+function Bridge.Player.pingObjective(x, y)
+    if type(jass.PingMinimapEx) == "function" then
+        jass.PingMinimapEx(x, y, 3, 255, 196, 72, true)
+    end
+end
+
 ---单位/玩家句柄 -> 玩家索引
 function Bridge.Player.idOf(p)
     if p == nil or p == 0 then
@@ -2212,6 +2219,12 @@ end
 
 ---护栏特效门面（签名与 xg.Effect 完全一致；timed/create/onUnit 均纳入并发上限管理）
 Bridge.Effect = setmetatable({}, { __index = XG.Effect })
+
+function Bridge.Effect.moveLabel(tag, x, y, z)
+    if tag ~= nil and type(jass.SetTextTagPos) == "function" then
+        jass.SetTextTagPos(tag, x, y, z)
+    end
+end
 
 ---获取当前受追踪的活跃特效数（供性能压测与调试诊断）
 function Bridge.Effect.activeCount()

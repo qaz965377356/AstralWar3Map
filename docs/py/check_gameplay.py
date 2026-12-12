@@ -15,6 +15,8 @@ REQUIRED_SUITES = {
     'spire_balance_spec.lua',
     'spire_coop_boss_spec.lua',
     'spire_ui_world_spec.lua',
+    'spire_survival_spec.lua',
+    'spire_simulation_spec.lua',
 }
 TOKEN = re.compile(r'''(?P<comment>--\[(?P<ce>=*)\[.*?\](?P=ce)\]|--[^\r\n]*)
     |(?P<space>\s+)|(?P<quoted>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')

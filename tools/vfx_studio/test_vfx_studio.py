@@ -53,6 +53,39 @@ class TestMdxParserAndColors(unittest.TestCase):
         self.assertGreaterEqual(types["portrait"], 3)
         self.assertGreaterEqual(types["vfx"], 60)
 
+    def test_court_opaque_meshes_test_and_write_depth(self) -> None:
+        stems = ["Compass","Causeway"]
+        stems += [f"{kind}_{side}" for side in ("north","east","south","west")
+                  for kind in ("Gate","Rim","Well")]
+        for stem in stems:
+            p = RESOURCE_DIR / "court" / (stem + ".mdx")
+            model = parse_mdx_file(p, RESOURCE_DIR)
+            for mesh in model["geosets"]:
+                layer = model["materials"][mesh["materialId"]]["layers"][0]
+                self.assertEqual(layer["filterMode"], 0, p.name)
+                self.assertEqual(layer["shadingFlags"] & 0xC0, 0, p.name)
+
+    def test_spire_cast_fades_and_mantles(self) -> None:
+        seals = ["Rift", "Aegis", "Ember", "Gale", "Lotus", "Prism", "Tide", "Lunar"]
+        models = [name + "Seal" for name in seals] + ["SpringArrival", "SpringTide"]
+        models += [name + "Mantle" for name in seals[:4]]
+        for name in models:
+            parsed = parse_mdx_file(RESOURCE_DIR / f"common/models/{name}.mdx", RESOURCE_DIR)
+            self.assertTrue(parsed["emitters"], name)
+            for emitter in parsed["emitters"]:
+                self.assertEqual(emitter["segmentAlphas"][::2], [0, 0], name)
+            for mat in parsed["materials"]:
+                layer = mat["layers"][0]
+                self.assertIn(layer["filterMode"], (2, 4))
+                keys = layer["kmta"]["keys"]
+                self.assertEqual(keys[0]["v"], 0, name)
+                self.assertEqual(keys[-1]["v"], 0, name)
+                self.assertGreater(max(k["v"] for k in keys), .3, name)
+                if name.endswith("Mantle") or name == "SpringTide":
+                    alpha = {k["t"]: k["v"] for k in keys}
+                    stand = parsed["seqs"][1]
+                    self.assertEqual(alpha[stand["start"]], alpha[stand["end"]], name)
+
     def test_mdx800_binary_color_order_rgb_and_kgac_bgr(self) -> None:
         # Fire enchantment must remain orange-red (R > B), Water jet must remain blue (B > R)
         fire = parse_mdx_file(RESOURCE_DIR / "elements/models/ElementEnchantFire.mdx", RESOURCE_DIR)

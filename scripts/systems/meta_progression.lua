@@ -404,7 +404,8 @@ local function bindEvents()
                 local p = users[i]
                 local pid = Bridge.Player.idOf(p)
                 Meta.grantClear(pid, 1)
-                showToPlayer(p, "|cff4ade80[局外成长]|r 本局通关！永久加成已保存：" .. Meta.getSummaryText(pid))
+                local status = Archive.lastSaveSucceeded(pid) and "永久加成已保存" or "未能保存本局进度"
+                showToPlayer(p, "|cff4ade80[局外成长]|r 本局通关！" .. status .. "  " .. Meta.getSummaryText(pid))
             end
         end)
     end

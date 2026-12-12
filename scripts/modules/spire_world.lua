@@ -71,6 +71,40 @@ local _roomProps = {}       -- 房间装饰特效句柄列表（商店建筑/祭
 local _tempEffects = {}     -- 临时持久特效集合（key=fx, val=单调序号，切房按确定性顺序回收）
 local _pendingTimers = {}   -- 待清理的定时器集合（key=timer, val=单调序号）
 local _worldSeq = 0
+local _fountains = {}
+local _travelReady = {}
+local _worldTime = 0
+-- 底面由 W3E 原生地砖承载。立体镶件各自以本地中心为锚，不依赖相机或地面 image。
+local courtProps = {}
+local function drawCourt(room)
+    local function place(name, x, y, yaw, scale)
+        local fx = Bridge.Effect.create([[court\]] .. name .. ".mdx", x, y,
+            {yawDeg=yaw, scale=scale or 1, core=true})
+        if fx then courtProps[#courtProps+1] = fx end
+    end
+    place("Compass",room.cx,room.cy,0)
+    for i = 1, #room.fountains do
+        local f = room.fountains[i]
+        local dx, dy = (f.x-room.cx)/2048, (f.y-room.cy)/2048
+        local yaw = math.deg(math.atan(dy, dx)) - 90
+        place("Causeway",room.cx+dx*1216,room.cy+dy*1216,yaw)
+        place("Well_"..f.id,f.x,f.y,yaw)
+        place("Gate_"..f.id,room.cx+dx*2950,room.cy+dy*2950,yaw,dy<0 and 0.65 or 1)
+        place("Rim_"..f.id,room.cx+dx*2560,room.cy+dy*2560,yaw)
+    end
+end
+
+local function clearFountains()
+    for i = 1, #courtProps do Bridge.Effect.destroy(courtProps[i]) end
+    courtProps = {}
+    for i = 1, #_fountains do
+        local rec = _fountains[i]
+        Bridge.Unit.remove(rec.unit)
+        if rec.tag and Bridge.Effect.destroyLabel then Bridge.Effect.destroyLabel(rec.tag) end
+        if rec.fx then Bridge.Effect.destroy(rec.fx) end
+    end
+    _fountains, _travelReady = {}, {}
+end
 
 local function nextWorldSeq()
     _worldSeq = _worldSeq + 1
@@ -89,6 +123,29 @@ local function safeDestroyFx(fx)
     end
 end
 
+-- 原生英雄使用独立肩背饰件。只在换人、死亡和复活时更换绑定。
+local mantleModels = {
+    H001 = [[common\models\RiftMantle.mdx]],
+    H004 = [[common\models\AegisMantle.mdx]],
+    H005 = [[common\models\EmberMantle.mdx]],
+    H007 = [[common\models\GaleMantle.mdx]],
+}
+local mantles = {}
+local function syncMantle(slot, u)
+    local st = u and Bridge.Unit.isAlive(u) and SpireSkills.getState(u)
+    local model = st and mantleModels[st.heroId]
+    local old = mantles[slot]
+    if old and old.unit == u and old.model == model then return end
+    if old then
+        safeDestroyFx(old.fx)
+        mantles[slot] = nil
+    end
+    if model and Bridge.Effect and Bridge.Effect.attach then
+        local fx = Bridge.Effect.attach(model, u, "origin")
+        if fx then mantles[slot] = { unit = u, model = model, fx = fx } end
+    end
+end
+
 local function createFxAt(modelPath, x, y, scale)
     if not Bridge.Effect then
         return nil
@@ -99,12 +156,12 @@ local function createFxAt(modelPath, x, y, scale)
     return nil
 end
 
-local function playBurstAt(modelPath, x, y, scale)
+local function playBurstAt(modelPath, x, y, scale, duration)
     if not Bridge.Effect then
         return
     end
     if type(Bridge.Effect.timed) == "function" then
-        Bridge.Effect.timed(modelPath, x, y, 1.2, scale)
+        Bridge.Effect.timed(modelPath, x, y, duration or 1.2, scale)
     elseif type(Bridge.Effect.burst) == "function" then
         Bridge.Effect.burst(modelPath, x, y, scale and { scale = scale } or nil)
     end
@@ -157,6 +214,8 @@ end
 
 ---清理全部当前房间的传送门光柱、常驻铭牌、商店建筑装饰与延迟红圈定时器
 function SpireWorld.clearRoomVisuals()
+    clearFountains()
+    for slot = 0, 12 do syncMantle(slot, nil) end
     for i = 1, #_activePortals do
         safeDestroyFx(_activePortals[i].fx)
         if _activePortals[i].labelTag ~= nil and Bridge.Effect and type(Bridge.Effect.destroyLabel) == "function" then
@@ -276,27 +335,68 @@ function SpireWorld.spawnRoomProps(roomId, roomKind)
     end
 end
 
----在生存战场四边圣泉坐标生成治疗之泉光效与常驻铭牌（受 _tempEffects / _activePortals 托管清理）
+---实体圣泉独立管理，避免铭牌混入需要坐标和索引的传送门数组。
 function SpireWorld.spawnArenaFountains(room)
-    if not room or not room.fountains then
-        return
-    end
+    clearFountains()
+    if not room or not room.fountains then return end
+    if room.courtArt then drawCourt(room) end
     for i = 1, #room.fountains do
         local f = room.fountains[i]
-        local fx = createFxAt(VFX.holyAura, f.x, f.y, 1.45)
-        if fx ~= nil then
-            _tempEffects[fx] = nextWorldSeq()
-        end
-        local fxBeam = createFxAt(VFX.portalBeam, f.x, f.y, 0.95)
-        if fxBeam ~= nil then
-            _tempEffects[fxBeam] = nextWorldSeq()
-        end
-        if Bridge.Effect and type(Bridge.Effect.staticLabel) == "function" then
-            local tag = Bridge.Effect.staticLabel("|cff4ade80【" .. (f.label or "治疗圣泉") .. "】|r\n|cffffffff靠近快速回血回蓝|r",
-                f.x - 120, f.y + 40, { size = 0.018, z = 95 })
-            if tag ~= nil then
-                _activePortals[#_activePortals + 1] = { labelTag = tag }
+        local u = Bridge.Unit.create(Bridge.Player.get(15), room.fountainUnit, f.x, f.y, 270)
+        if u and u ~= 0 then
+            local rec = { unit = u, point = f, cooldown = room.fountainTravelCooldown }
+            _fountains[#_fountains + 1] = rec
+            rec.fx = createFxAt([[common\models\SpringTide.mdx]], f.x, f.y, 1.0)
+            if Bridge.Effect and Bridge.Effect.staticLabel then
+                local text = "|cff83ffe1" .. f.label .. "|r\n|cffffffff右键传送 · " .. rec.cooldown .. "秒冷却  靠近恢复|r"
+                rec.tag = Bridge.Effect.staticLabel(text, f.x - 132, f.y + 48, { size = 0.017, z = 170 })
             end
+        end
+    end
+end
+
+local function canTravel(u, pid)
+    local st = SpireSkills.getState(u)
+    return not Match.isOver() and st and not st.isAI and Entity.getHero(pid) == u
+        and Bridge.Unit.isAlive(u) and not SpireSkills.isBeaming(u)
+        and not (Bridge.Unit.isPaused and Bridge.Unit.isPaused(u))
+end
+
+-- 只响应同步的 smart（右键）指令，延后一帧执行，避免原指令把英雄拉回建筑中心。
+local function onFountainOrder(u, order, target)
+    if order ~= 851971 or not target then return end
+    local pid = Entity.getHeroPid(u)
+    if pid == nil then return end
+    for i = 1, #_fountains do
+        local rec = _fountains[i]
+        if rec.unit == target and canTravel(u, pid) then
+            local f = rec.point
+            local x, y = Bridge.Unit.getXY(u)
+            if (x - f.x)^2 + (y - f.y)^2 <= Balance.survival.horde.fountainRadius^2 then return end
+            local player = Bridge.Player.get(pid)
+            local remaining = (_travelReady[pid] or 0) - _worldTime
+            if remaining > 0 then
+                Bridge.Player.msg(player, "圣泉传送还需 " .. math.ceil(remaining) .. " 秒", 1.5)
+                return
+            end
+            local timer
+            timer = Bridge.Timer.after(0.03, function()
+                _pendingTimers[timer] = nil
+                if _fountains[i] ~= rec or not canTravel(u, pid) or not Bridge.Unit.isAlive(target)
+                    or (_travelReady[pid] or 0) > _worldTime then return end
+                _travelReady[pid] = _worldTime + rec.cooldown
+                local dist = math.sqrt(f.x * f.x + f.y * f.y)
+                local dx, dy = f.x / dist, f.y / dist
+                local side = (pid % 4 - 1.5) * 76
+                local tx, ty = f.x - dx * 168 + dy * side, f.y - dy * 168 - dx * side
+                playBurstAt([[common\models\SpringArrival.mdx]], x, y, 0.72, 0.86)
+                Bridge.Unit.setXY(u, tx, ty)
+                local ux, uy = Bridge.Unit.getXY(u)
+                playBurstAt([[common\models\SpringArrival.mdx]], ux, uy, 1.0, 0.86)
+                if Bridge.Player.panCamera then Bridge.Player.panCamera(player, ux, uy, 0.15) end
+            end)
+            if timer then _pendingTimers[timer] = nextWorldSeq() end
+            return
         end
     end
 end
@@ -483,6 +583,9 @@ function SpireWorld.tick(dt, modeState)
     if not modeState or Match.isOver() then
         return
     end
+    _worldTime = _worldTime + dt
+    for pid = 0, 11 do syncMantle(pid, Entity.getHero(pid)) end
+    syncMantle(12, AIPartner.getUnit())
     -- 1. 检测主角是否步入北侧传送门（<= 165 码触发；若全队任一玩家仍有未完成三选一则暂缓切房）
     if #_activePortals > 0 and type(_onPortalEntered) == "function" then
         local Draft = require "systems.draft_system"
@@ -532,6 +635,7 @@ function SpireWorld.init(opts)
         return
     end
     _inited = true
+    if Bridge.Event and Bridge.Event.onTargetOrder then Bridge.Event.onTargetOrder(onFountainOrder) end
 
     if Bridge.Event and type(Bridge.Event.onSpellEffect) == "function" then
         Bridge.Event.onSpellEffect(nil, function(caster, abilId, tx, ty, targetUnit)
@@ -550,7 +654,7 @@ function SpireWorld.init(opts)
             local fx, fy = tx, ty
             if targetUnit ~= nil and targetUnit ~= 0 then
                 fx, fy = Bridge.Unit.getXY(targetUnit)
-            elseif fx == nil or fy == nil or (fx == 0 and fy == 0) then
+            elseif fx == nil or fy == nil or (fx == 0 and fy == 0 and not (st.heroId == "H010" and info.slot == "e")) then
                 fx, fy = cx or 0, cy or 0
             end
             -- 保留 Lua 冷却校验作为双保险（0.25s 容差防原生计时器提前 1 帧），彻底杜绝 0 CD 漏洞
@@ -622,11 +726,12 @@ function SpireWorld.init(opts)
             local synVfx = evt.synergy == "flame" and VFX.fireBurst
                 or (evt.synergy == "frost" and VFX.frostNova
                 or (evt.synergy == "arcane" and VFX.arcaneOrb or VFX.slashCross))
-            playBurstAt(synVfx, hx, hy, 1.25)
+            local posX, posY = evt.tx or hx, evt.ty or hy
+            playBurstAt(synVfx, posX, posY, 1.25)
             if Bridge.PlaySoundAt then
-                pcall(Bridge.PlaySoundAt, [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]], hx or 0, hy or 0, 70, 0.12)
+                pcall(Bridge.PlaySoundAt, [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]], posX, posY, 55, 0.12)
             end
-            if (evt.tier or 0) >= 4 and Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
+            if evt.cheatDeath and Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
                 Bridge.Player.shakeAll(5, 9, 0.18)
             end
         end

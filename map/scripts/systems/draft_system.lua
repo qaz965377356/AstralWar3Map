@@ -141,6 +141,8 @@ function Draft.roll(pid, opts)
         filter = opts.filter,
         canReroll = opts.canReroll == true,
         maxRerolls = opts.maxRerolls,
+        rebuildPool = opts.rebuildPool,
+        canSelect = opts.canSelect,
         skipText = opts.skipText,
         onSkip = opts.onSkip,
         showUI = opts.showUI ~= false,
@@ -164,7 +166,7 @@ end
 ---@return table[]|nil
 function Draft.reroll(pid)
     local pending = _pending[pid]
-    if pending == nil or not pending.canReroll then
+    if pending == nil or not pending.canReroll or (pending.canSelect and not pending.canSelect(pid)) then
         return nil
     end
     local curRerolls = pending.rerolls or 0
@@ -175,6 +177,9 @@ function Draft.reroll(pid)
     local stillCanReroll = pending.canReroll and (pending.maxRerolls == nil or nextRerolls < pending.maxRerolls)
     local savedSkipText = pending.skipText
     local savedOnSkip = pending.onSkip
+    if pending.rebuildPool then
+        Draft.registerPool(pending.poolId, pending.rebuildPool(pid, pending.choices))
+    end
     local choices = Draft.roll(pid, {
         poolId = pending.poolId,
         count = pending.count,
@@ -182,6 +187,8 @@ function Draft.reroll(pid)
         filter = pending.filter,
         canReroll = stillCanReroll,
         maxRerolls = pending.maxRerolls,
+        rebuildPool = pending.rebuildPool,
+        canSelect = pending.canSelect,
         skipText = savedSkipText,
         onSkip = savedOnSkip,
         showUI = pending.showUI,
@@ -232,7 +239,7 @@ end
 ---@return boolean
 function Draft.skip(pid, ctx)
     local pending = _pending[pid]
-    if pending == nil then
+    if pending == nil or not pending.onSkip or (pending.canSelect and not pending.canSelect(pid)) then
         return false
     end
     _pending[pid] = nil
@@ -259,7 +266,7 @@ end
 ---@return boolean, table|nil
 function Draft.pick(pid, index, ctx)
     local pending = _pending[pid]
-    if pending == nil then
+    if pending == nil or (pending.canSelect and not pending.canSelect(pid)) then
         return false, nil
     end
     local item = pending.choices[index]

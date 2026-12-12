@@ -485,7 +485,12 @@ local function runPipeline(ctx)
             end
         end
     end
+    -- 最终减免与锁血按暴击、反应、抗性结算后的数值处理。
     ctx.finalAmount = amount
+    EventBus.emit("ON_DAMAGE_RESOLVED", ctx)
+    amount = math.max(0, ctx.finalAmount)
+    ctx.finalAmount = amount
+    if amount == 0 or ctx.cancel then return nil end
 
     -- 4) 引擎结算（启用自定义双抗时走 damageTrue 绕过原版护甲避免二次减免；否则由引擎按攻击/伤害类型减免）
     -- 元素反应回调也可能结束对局；此时尚未扣血，不派发伤后钩子。

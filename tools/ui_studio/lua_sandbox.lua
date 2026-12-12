@@ -56,16 +56,19 @@ local ALIGN = {
 }
 
 local SCENE_LIST = {
-    { id = "lobby",        label = "塔底大厅",        desc = "6 英雄选择 / AI 伙伴 / N1~N4 难度 / 起手流派" },
+    { id = "lobby",        label = "塔底大厅",        desc = "8 名英雄 / AI 伙伴 / N1~N4 难度" },
     { id = "combat",       label = "单人战斗 HUD",    desc = "1F 常规战斗 + 底部英雄状态栏 + 活跃 Buff + 右上战报" },
     { id = "combat_coop4", label = "4 人联机战报",    desc = "4 名玩家实时 DPS / 1 名倒地进度 / 精英悬赏 / 8 Buff 换行" },
     { id = "unit_target",  label = "选中普通单位",    desc = "点击敌方小怪展示攻击/护甲/血量/魔法/攻间/移速" },
+    { id = "tactics", label = "战术刻印", desc = "第一轮互斥刻印" },
+    { id = "field_event", label = "战场事件", desc = "中央封印进度" },
+    { id = "final_boss", label = "终焉决战", desc = "施法回响阶段" },
     { id = "draft",        label = "三选一构筑",      desc = "PanelDraft 三选一卡牌 + 重随按钮" },
     { id = "portals",      label = "路线选门",        desc = "3 扇下层能量门卡片抉择" },
     { id = "equip",        label = "2×2 装备面板",    desc = "武器/护甲/饰品/机动 4 槽不同阶位装备" },
     { id = "skills",       label = "技能加点",        desc = "Lv.6 含可升级 / 等级不足 / 未解锁技能状态" },
-    { id = "shop",         label = "黑市营地",        desc = "3 卡商品 + 底部 5 项补给按钮" },
-    { id = "event",        label = "虚空奇遇",        desc = "3 选 1 奇遇与诅咒契约抉择" },
+    { id = "shop",         label = "星铸遗物",        desc = "六件满级后的星铸入口" },
+    { id = "event",        label = "首领遗珍",        desc = "三选一双系传说遗物" },
     { id = "talents",      label = "塔魂天赋",        desc = "局外魂尘永久升级面板" },
     { id = "meta",         label = "局外档案",        desc = "PanelMeta 通关进度条与永久加成" },
     { id = "victory",      label = "15F 凯旋抉择",    desc = "通关 15F 凯旋落幕 / 无尽深渊二选一" },
@@ -1104,7 +1107,8 @@ local function createWorld(opts)
             resetAbilityCooldown = noop,
             issueMove = function(u, x, y) if u then u.x, u.y = x, y end end,
             issueAttackTarget = noop,
-            setPaused = noop,
+            isPaused = function(u) return u and u.paused == true end,
+            setPaused = function(u, flag) if u then u.paused = flag end end,
             setInvulnerable = noop,
             setVertexColor = noop,
             setScale = noop,
@@ -1400,6 +1404,7 @@ local function createWorld(opts)
                         texture = texVal,
                         text = txtVal,
                         fontSize = fSize,
+                        font = f.font,
                         align = alignVal,
                         boundToUnit = (f.boundUnit ~= nil),
                         hasClick = f.events[EVENT.CLICK] ~= nil,
@@ -1564,7 +1569,10 @@ local function seedSamplePassives(w, pid, mode)
     local st = mode.getState()
     local Balance = w.load("config.spire_balance_cfg")
     st.evoStage[pid] = 2
-    st.evoKills[pid] = 85
+    st.evoKills[pid] = 168
+    st.resonance[pid].kills = 28
+    st.resonance[pid].best = 52
+    st.resonance[pid].expires = st.elapsedSec + 3
     st.nextEvoKills[pid] = Balance.getNextEvolutionKills(2)
     st.inheritedPassives[pid] = {
         { id = "evo_h008", heroId = "H008", name = Balance.heroes.H008.evoPassive.name, shortName = Balance.heroes.H008.evoPassive.shortName, icon = Balance.heroes.H008.icon, desc = Balance.heroes.H008.evoPassive.desc },
@@ -1628,7 +1636,7 @@ end
 
 local function buildScene(sceneId, opts)
     opts = opts or {}
-    local isCoop4 = (sceneId == "combat_coop4")
+    local isCoop4 = (sceneId == "combat_coop4") or (sceneId == "lobby" and opts.coop4)
     local w = createWorld({
         scene = sceneId,
         heroId = opts.heroId or "H008",
@@ -1721,10 +1729,23 @@ local function buildScene(sceneId, opts)
         SpireUI.refresh()
         PanelHeroStatus.refreshNow()
 
+    elseif sceneId == "tactics" or sceneId == "field_event" or sceneId == "final_boss" then
+        local sec = ({tactics=60, field_event=240, final_boss=1200})[sceneId]
+        local mode = startCombatBase(w, {heroId=opts.heroId or "H001", level=15, elapsedSec=sec-0.5})
+        local state = mode.getState()
+        state.tacticsPicked[0] = sceneId == "tactics" and 0 or 4
+        if sceneId == "final_boss" then
+            state.bossesSpawned, state.bossesKilled = 4, 3
+            local boss = mode.spawnScheduledBoss(4)
+            state.bossCorePhase, state.bossPhaseTriggered = true, true
+            boss.hp = boss.maxHp*0.36
+        end
+        mode.stepSimulation(0.5)
+        SpireUI.refresh()
     elseif sceneId == "draft" then
-        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 6, buffCount = 2 })
+        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 6, buffCount = 2, seedPassives = false })
         local st = Mode.getState()
-        st.evoStage[0] = 1
+        st.evoKills[0] = st.nextEvoKills[0]
         Mode.triggerEvolutionDraft(0, true)
         SpireUI.refresh()
 
@@ -1740,19 +1761,28 @@ local function buildScene(sceneId, opts)
 
     elseif sceneId == "skills" then
         startCombatBase(w, { heroId = opts.heroId or "H001", level = 6, skillPoints = 2 })
+        local hero = w.load("core.entity").getHero(0)
+        for _, flag in ipairs({"mech_chain_bolt","mech_cast_nova","mech_crit_cdr","mech_mana_surge"}) do
+            w.load("modules.spire_skills").setFlag(hero, flag)
+        end
         UiPool.open("spire_skills")
         SpireUI.refresh()
 
     elseif sceneId == "shop" then
-        startCombatBase(w, { heroId = opts.heroId or "H001", level = 7, stardust = 820 })
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 15, stardust = 5820 })
+        local equipment = w.load("modules.spire_equip")
+        for _, slot in ipairs(equipment.SLOTS) do equipment.setLevel(0, slot, 10) end
+        local synergy = w.load("modules.spire_synergy")
+        for _, tag in ipairs(w.load("config.spire_content_cfg").synergyOrder) do
+            synergy.grantRelic(0, "r_" .. tag .. "_1")
+            synergy.grantRelic(0, "r_" .. tag .. "_2")
+        end
         UiPool.open("spire_equip")
         SpireUI.refresh()
 
     elseif sceneId == "event" then
-        local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 7, stardust = 650 })
-        local st = Mode.getState()
-        st.evoStage[0] = 1
-        Mode.triggerEvolutionDraft(0, true)
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 7, stardust = 650 })
+        w.load("modules.spire_rewards").offer(0, "boss")
         SpireUI.refresh()
 
     elseif sceneId == "talents" then
@@ -1808,7 +1838,7 @@ local function handleRequest(req)
         return { ok = true, pong = true, scenes = SCENE_LIST }
     elseif cmd == "set_scene" then
         local prevOverrides = req.keepOverrides and activeWorld and activeWorld.overrides or {}
-        activeWorld = buildScene(req.scene or "lobby", { heroId = req.heroId, seed = req.seed })
+        activeWorld = buildScene(req.scene or "lobby", { heroId = req.heroId, seed = req.seed, coop4 = req.coop4 })
         if req.keepOverrides then
             activeWorld.overrides = prevOverrides
         end
