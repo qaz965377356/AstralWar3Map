@@ -201,6 +201,7 @@ function PanelDraft.show(targetPid, payload)
                 Bridge.UI.setRelPos(card.root, Bridge.UI.Anchor.TOP, _panel.root, Bridge.UI.Anchor.TOP,
                     startX + (i - 1) * (cardW + gap), -0.044)
                 card.setVisible(true)
+                card.reveal(i)
             else
                 card.setVisible(false)
             end

@@ -215,25 +215,15 @@ function UiKit.CreateButton(opts)
         inset = opts.inset or 0.0008,
     })
 
-    -- 预建下沿流光，保持按钮命中区和文字位置不动。
-    local shine, shining
-    local function sweep(t)
-        local phase = math.min(1, t * 2.2)
-        Bridge.UI.setAlpha(shine, math.floor(224 * math.sin(math.pi * phase)))
-        Bridge.UI.setRelPos(shine, Bridge.UI.Anchor.BOTTOM, box.root, Bridge.UI.Anchor.BOTTOM,
-            (phase - 0.5) * w * 0.75, 0.0014)
+    local shine
+    if opts.shine then
+        shine = Motion.sweep(opts.name.."_shine",box.fill,UiLayoutCfg.tex.sunSweep,1.65,168,0.42)
     end
     local function showShine(show)
-        if not shine or shining == show then return end
-        shining = show
-        if show then Motion.play(shine, 2.60, sweep, true)
-        else Motion.stop(shine) end
-    end
-    if opts.shine then
-        shine = Bridge.UI.createBackdrop(opts.name .. "_shine", box.root,
-            UiLayoutCfg.tex.accentWhite, w * 0.19, 0.0012)
-        Bridge.UI.setIgnoreTrackEvents(shine, true)
-        showShine(true)
+        if shine then
+            if show and enabled then shine(w-box.inset*2,h-box.inset*2)
+            else shine() end
+        end
     end
 
     local iconFrame = nil
@@ -329,6 +319,7 @@ function UiKit.CreateButton(opts)
         icon = iconFrame,
         btn = btn,
         setText = writeLabel,
+        setShine = showShine,
         setIcon = function(tex)
             if iconFrame ~= nil and tex ~= nil then
                 Bridge.UI.setTexture(iconFrame, tex)
@@ -340,11 +331,12 @@ function UiKit.CreateButton(opts)
         end,
         setEnabledStyle = function(flag)
             enabled = flag == true
+            if not enabled then showShine(false) end
             Motion.stop(box.fill)
             syncVisual()
         end,
         setVisible = function(show)
-            showShine(show)
+            if opts.shine == true then showShine(show) end
             box.setVisible(show)
         end,
     }
@@ -622,6 +614,18 @@ function UiKit.CreateCard(opts)
         title = title,
         desc = desc,
         btn = btn,
+        reveal = function(index)
+            local delay = (index-1)*0.075
+            Motion.play(iconBox.root, 0.32+delay, function(t)
+                local u = math.max(0,(t*(0.32+delay)-delay)/0.32)
+                local bounce = 1-(1-u)^3 + 0.17*math.sin(math.pi*u)
+                local size = 0.030+0.022*bounce
+                Bridge.UI.setSize(iconBox.root,size,size)
+                Bridge.UI.setSize(icon,size-0.006,size-0.006)
+                Bridge.UI.setAlpha(iconBox.root,math.floor(115+140*u+0.5))
+                Bridge.UI.setRelPos(iconBox.root,Bridge.UI.Anchor.TOP,card,Bridge.UI.Anchor.TOP,0,-0.019-0.016*(1-u)^2)
+            end)
+        end,
         setWidth = function(width)
             w = width
             box.setSize(width, h)
@@ -713,12 +717,23 @@ function UiKit.CreateProgressBar(opts)
 
     local innerW = math.max(0.002, w - inset * 2)
     local innerH = math.max(0.002, h - inset * 2)
+    local trail, trailRatio
+    if opts.damageTrail then
+        trail = Bridge.UI.createBackdrop(opts.name.."_loss",bg,UiLayoutCfg.tex.barFlame,innerW,innerH)
+        Bridge.UI.setIgnoreTrackEvents(trail,true)
+        Bridge.UI.setRelPos(trail,Bridge.UI.Anchor.LEFT,bg,Bridge.UI.Anchor.LEFT,inset,0)
+        Bridge.UI.setVisible(trail,false)
+    end
     local fill = Bridge.UI.createBackdrop((opts.name or "kit_bar") .. "_fill", bg,
         opts.fillTex or UiLayoutCfg.tex.barGold, innerW, innerH)
     Bridge.UI.setAlpha(fill, 255)
     Bridge.UI.setRelPos(fill, Bridge.UI.Anchor.LEFT, bg, Bridge.UI.Anchor.LEFT, inset, 0)
     Bridge.UI.setIgnoreTrackEvents(fill, true)
 
+    local sheen, lit
+    if opts.sweep then
+        sheen = Motion.sweep(opts.name.."_shine",fill,opts.sweep,opts.period or 2.2,136,0.27)
+    end
     local label = nil
     if opts.text ~= nil then
         label = Bridge.UI.createText((opts.name or "kit_bar") .. "_txt", bg, opts.text,
@@ -729,7 +744,9 @@ function UiKit.CreateProgressBar(opts)
 
     local ratio, target = 1.0, nil
     local function applyRatio()
-        Bridge.UI.setSize(fill, math.max(0.001, innerW * ratio), innerH)
+        local extent = math.max(0.001, innerW * ratio)
+        Bridge.UI.setSize(fill,extent,innerH)
+        if lit and sheen then sheen(extent,innerH) end
     end
 
     ---@class KitProgressBar
@@ -740,9 +757,44 @@ function UiKit.CreateProgressBar(opts)
         label = label,
         w = w,
         h = h,
-        setRatio = function(r)
+        setMotion = function(on)
+            if lit == on then return end
+            lit = on
+            if not lit then
+                if sheen then sheen() end
+                if trail then
+                    Motion.stop(trail)
+                    Bridge.UI.setVisible(trail,false)
+                    trailRatio = nil
+                end
+            end
+            applyRatio()
+        end,
+        setRatio = function(r, reset)
             r = math.max(0, math.min(1, r or 0))
+            if reset and trail then
+                Motion.stop(trail)
+                Bridge.UI.setVisible(trail,false)
+                trailRatio = nil
+            end
             if r == target then return end
+            if trail and lit and target and not reset then
+                Motion.stop(trail)
+                local before = math.max(trailRatio or 0, target)
+                trailRatio = nil
+                Bridge.UI.setVisible(trail,r<target)
+                if r < target then
+                    Motion.play(trail,0.52,function(t)
+                        local u = math.max(0,(t-0.23)/0.77)
+                        trailRatio = r+(before-r)*(1-u)^2
+                        Bridge.UI.setSize(trail,math.max(.001,innerW*trailRatio),innerH)
+                        if t >= 1 then
+                            Bridge.UI.setVisible(trail,false)
+                            trailRatio = nil
+                        end
+                    end)
+                end
+            end
             local from = ratio
             local animate = opts.animate and target ~= nil and r >= target
             target = r

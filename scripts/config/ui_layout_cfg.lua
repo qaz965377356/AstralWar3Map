@@ -64,6 +64,9 @@ UiLayoutCfg.tex = {
     fillBtnRed       = [[ui\fill_btn_red.blp]],
     fillTabActive    = [[ui\fill_tab_active.blp]],
     fillScrim        = [[ui\fill_scrim.blp]],
+    sunSweep         = [[ui\sun_sweep.blp]],
+    tideSweep        = [[ui\tide_sweep.blp]],
+    starTrail        = [[ui\star_trail.blp]],
     -- 语义进度条
     barTrack         = [[ui\bar_track.blp]],
     barHp            = [[ui\bar_hp.blp]],

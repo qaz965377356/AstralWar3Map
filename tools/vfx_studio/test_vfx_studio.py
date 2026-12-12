@@ -56,14 +56,42 @@ class TestMdxParserAndColors(unittest.TestCase):
     def test_court_opaque_meshes_test_and_write_depth(self) -> None:
         stems = ["Compass","Causeway"]
         stems += [f"{kind}_{side}" for side in ("north","east","south","west")
-                  for kind in ("Gate","Rim","Well")]
+                  for kind in ("Gate","Well")]
+        stems += [f"Rim_{side}_{k}" for side in ("north","east","south","west") for k in range(6)]
+        self.assertEqual(set(stems), {p.stem for p in (RESOURCE_DIR/"court").glob("*.mdx")})
         for stem in stems:
             p = RESOURCE_DIR / "court" / (stem + ".mdx")
             model = parse_mdx_file(p, RESOURCE_DIR)
+            self.assertLessEqual(sum(g["vertexCount"] for g in model["geosets"]),7500,stem)
             for mesh in model["geosets"]:
+                self.assertLessEqual(mesh["vertexCount"],1500,stem)
+                self.assertLess(max(mesh["indices"]),mesh["vertexCount"],stem)
+                v = np.array(mesh["verts"]).reshape(-1,3)
+                tri = v[np.array(mesh["indices"]).reshape(-1,3)]
+                edges = tri - np.roll(tri,1,axis=1)
+                self.assertTrue(np.isfinite(v).all())
+                self.assertLess(np.linalg.norm(edges,axis=2).max(),600,stem)
                 layer = model["materials"][mesh["materialId"]]["layers"][0]
                 self.assertEqual(layer["filterMode"], 0, p.name)
                 self.assertEqual(layer["shadingFlags"] & 0xC0, 0, p.name)
+
+    def test_rim_seams_and_animated_islands(self) -> None:
+        for side in ("north","east","south","west"):
+            area = 0
+            for sector in range(6):
+                path = RESOURCE_DIR/"court"/f"Rim_{side}_{sector}.mdx"
+                model = parse_mdx_file(path,RESOURCE_DIR)
+                sky = [m for m in model["geosets"] if m["materialId"] == 1]
+                self.assertEqual(len(sky),1)
+                v = np.array(sky[0]["verts"]).reshape(-1,3)
+                tri = v[np.array(sky[0]["indices"]).reshape(-1,3)]
+                area += np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0])[:,2].sum()/2
+                self.assertTrue((v[:,2] == -112).all())
+                for g in model["geosets"]:
+                    self.assertIn(g["matrixGroups"], ([[0]],[[1]]))
+                    if g["matrixGroups"] == [[1]]:
+                        self.assertEqual(g["materialId"],0)
+            self.assertAlmostEqual(area,(2704+6016)*3312,delta=1)
 
     def test_spire_cast_fades_and_mantles(self) -> None:
         seals = ["Rift", "Aegis", "Ember", "Gale", "Lotus", "Prism", "Tide", "Lunar"]

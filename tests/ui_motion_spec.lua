@@ -29,4 +29,22 @@ w.step(.2)
 assert(start<middle and middle<bar.fill.w)
 bar.setRatio(.1)
 assert(bar.fill.w<start and #w.timers==1)
+local hp = kit.CreateProgressBar({name="probeHP",w=.10,h=.01,damageTrail=true,sweep="glow"})
+hp.setMotion(true)
+hp.setRatio(.9)
+hp.setRatio(.4)
+local loss,shine
+for _,frame in ipairs(w.uiFrames) do
+    if frame.name=="probeHP_loss" then loss=frame end
+    if frame.name=="probeHP_shine" then shine=frame end
+end
+assert(loss.visible and loss.w > hp.fill.w and shine.visible)
+w.step(.3)
+assert(loss.w > hp.fill.w and loss.w < .09 and shine.alpha>0)
+hp.setRatio(.25,true)
+assert(not loss.visible)
+hp.setRatio(.15)
+hp.setMotion(false)
+w.step(.6)
+assert(not loss.visible and not shine.visible)
 print("PASS  modal animation, interruption and progress easing on a shared clock")

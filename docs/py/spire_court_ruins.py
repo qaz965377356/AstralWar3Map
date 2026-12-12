@@ -240,7 +240,7 @@ def relief(kind, direction=0):
     if kind == "Compass":
         for r,h,w,tile in [(790,7,13,2),(757,5,7,2),(630,5,8,2),(608,4,5,3),
                            (374,4,5,2),(153,8,13,2),(102,8,10,3),(81,8,9,2)]:
-            ring(r,h,w,tile,96)
+            ring(r,h,w,tile,48)
         for j in range(64):
             a = pi*j/32
             if j%8 == 0:
@@ -292,13 +292,64 @@ def relief(kind, direction=0):
     return verts,faces,uvs
 
 
+# 保守的项目预算。各批次使用独立的局部索引，禁止把多个批次串成一个大网格。
+SECTORS = 6
+SECTOR_WIDTH = 896
+BATCH_VERTICES = 1500
+
+
+def sector_origin(i):
+    return (i - (SECTORS-1)/2)*SECTOR_WIDTH
+
+
+def rotate(x,y,direction):
+    return ((x,y),(y,-x),(-x,-y),(-y,x))[direction]
+
+
+def batches(geo, material=0, bone=0, sector=None, direction=0):
+    """按完整面分批，不拆三角形。每个面沿用原 UV、材质、法线硬边和骨骼。"""
+    points, faces, uv = geo
+    assert len(faces) == len(uv)
+    origin = sector_origin(sector) if sector is not None else 0
+    vertices, polygons, coords = [], [], []
+    def group():
+        radius = max((x*x+y*y+(abs(z)+36)**2)**.5 for x,y,z in vertices)
+        return dict(geo=(vertices,polygons,coords),material_id=material,bone_id=bone,
+                    min_radius=radius+8,unselectable=True)
+    for face, tex in zip(faces,uv):
+        if sector is not None:
+            cx = sum(points[k][0] for k in face)/len(face)
+            part = int(cx//SECTOR_WIDTH)+SECTORS//2
+            if min(SECTORS-1,max(0,part)) != sector:
+                continue
+        if len(vertices)+len(face)>BATCH_VERTICES:
+            yield group()
+            vertices, polygons, coords = [], [], []
+        first = len(vertices)
+        for k in face:
+            x,y,z = points[k]
+            vertices.append((*rotate(x-origin,y,direction),z))
+        polygons.append(tuple(range(first,len(vertices))))
+        coords.append(tex)
+    if vertices:
+        yield group()
+
+
+def compile_court(spec):
+    sizes = [len(g["geo"][0]) for g in spec["geosets"]]
+    if not sizes or max(sizes)>BATCH_VERTICES or sum(sizes)>7500:
+        raise ValueError((spec["name"],sizes))
+    spec["bounds_radius"] = max(g["min_radius"] for g in spec["geosets"])
+    return mdx800_codec.compile_model(spec)[1]
+
+
 def write_relief(folder, name, kind, direction=0):
     spec = dict(name="Court"+name, sequences=[("Stand",0,1000,False)],
                 textures=[r"court\Ruins.blp"],
                 materials=[dict(tex_id=0,filter_mode="None",two_sided=True,no_depth_set=False,unshaded=False)],
                 bones=[dict(name="Root",pivot=(0,0,0))],
-                geosets=[dict(geo=relief(kind,direction),material_id=0,bone_id=0)])
-    (folder/(name+".mdx")).write_bytes(mdx800_codec.compile_model(spec)[1])
+                geosets=list(batches(relief(kind,direction))))
+    (folder/(name+".mdx")).write_bytes(compile_court(spec))
 
 
 def current_atlas():
@@ -335,13 +386,35 @@ def falls(direction):
     return verts,faces,coords
 
 
-def rim_spec(direction, name):
-    # 四个梯形沿角平分线拼合。外侧星空比战场低 112 码，略高于原生谷底。
-    sky = [(-2704,144,-112),(2704,144,-112),(6016,3456,-112),(-6016,3456,-112)]
-    # 统一世界纹理坐标，消除四角的星云接缝。
-    a = -direction*pi/2
-    texcoords = [((x*cos(a)-(y+2560)*sin(a))/4096,
-                  (x*sin(a)+(y+2560)*cos(a))/4096) for x,y,_ in sky]
+def sky_mesh(direction,sector):
+    # 同一节点由整数行列号计算。相邻分段共享边界，整圈按世界坐标连续采样。
+    points,faces,uv = [],[],[]
+    cols,rows = 8,12
+    for row in range(rows+1):
+        r = 2704 + 3312*row/rows
+        for col in range(cols+1):
+            x = (2*(sector*cols+col)/(cols*SECTORS)-1)*r
+            points.append((*rotate(x-sector_origin(sector),r-2560,direction),-112))
+            uv.append(tuple(a/4096 for a in rotate(x,r,direction)))
+            if row and col:
+                n = len(points)-1
+                faces.append((n-cols-2,n-cols-1,n,n-1))
+    return points,faces,[[uv[k] for k in face] for face in faces]
+
+
+def rim_specs(direction,name):
+    wall = geometry(direction,"rim")
+    islands = geometry(direction,"islands")
+    currents = falls(direction)
+    for sector in range(SECTORS):
+        geos = list(batches(wall,0,0,sector,direction))
+        geos.extend(batches(islands,0,1,sector,direction))
+        geos.extend(batches(sky_mesh(direction,sector),1))
+        geos.extend(batches(currents,2,0,sector,direction))
+        yield rim_spec(f"{name}_{sector}",geos)
+
+
+def rim_spec(name,geos):
     return dict(name="CourtRim_"+name, sequences=[("Stand",0,6000,False)],
         textures=[r"court\Ruins.blp",r"court\Stars.blp",r"court\Currents.blp"],
         tex_anims=[[(0,0,0,0),(6000,-5,0,0)]],
@@ -353,10 +426,7 @@ def rim_spec(direction, name):
                dict(name="Drift",parent=0,pivot=(0,0,0),
                     trn=[(0,0,0,0),(750,0,0,6),(1500,0,0,18),(2250,0,0,30),
                          (3000,0,0,36),(3750,0,0,30),(4500,0,0,18),(5250,0,0,6),(6000,0,0,0)])],
-        geosets=[dict(geo=geometry(direction,"rim"),material_id=0,bone_id=0),
-                 dict(geo=geometry(direction,"islands"),material_id=0,bone_id=1),
-                 dict(geo=(sky,[(0,1,2,3)],[texcoords]),material_id=1,bone_id=0),
-                 dict(geo=falls(direction),material_id=2,bone_id=0)])
+        geosets=geos)
 
 
 def write(folder):
@@ -382,12 +452,10 @@ def write(folder):
                     textures=[r"court\Ruins.blp"],
                     materials=[dict(tex_id=0,filter_mode="None",two_sided=True,no_depth_set=False,unshaded=False)],
                     bones=[dict(name="Root",pivot=(0,0,0))],
-                    geosets=[dict(geo=geometry(direction),material_id=0,bone_id=0)])
-        raw = mdx800_codec.compile_model(spec)[1]
+                    geosets=list(batches(geometry(direction))))
+        raw = compile_court(spec)
         if mdx800_codec.parse_mdx_binary(raw)["format_version"] != 800:
             raise ValueError(name)
         (folder/("Gate_"+name+".mdx")).write_bytes(raw)
-        rim = mdx800_codec.compile_model(rim_spec(direction,name))[1]
-        if mdx800_codec.parse_mdx_binary(rim)["format_version"] != 800:
-            raise ValueError(name)
-        (folder/("Rim_"+name+".mdx")).write_bytes(rim)
+        for index, spec in enumerate(rim_specs(direction,name)):
+            (folder/f"Rim_{name}_{index}.mdx").write_bytes(compile_court(spec))

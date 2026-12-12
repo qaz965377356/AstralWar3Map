@@ -261,9 +261,29 @@ def surfaces():
         save(name,img,(128,64))
 
 
+def motion_textures():
+    # 透明度图集保留直通 alpha。亮部和细线在按钮文字后方，避免覆盖文字。
+    y,x = np.mgrid[-1:1:64j,-1:1:128j]
+    skew = x + .27*y
+    gleam = (.85*np.exp(-(skew/.13)**2) + .30*np.exp(-(skew/.41)**2)
+             + .52*np.exp(-((skew-.26)/.04)**2))
+    gleam *= np.clip((1-abs(x))*5,0,1)
+    star = np.exp(-((x-.42)/.17)**2-(y/.38)**2)
+    streak = .84*np.exp(-((x-.18)/.61)**2-(y/.13)**2)
+    rays = np.exp(-((x-.42)/.034)**2-(y/.87)**2)
+    flare = np.minimum(1,star+streak+rays)*np.clip((1-abs(x))*5,0,1)
+    for name,color,alpha in [("sun_sweep",(255,227,146),gleam),
+                             ("tide_sweep",(176,255,249),gleam),
+                             ("star_trail",(255,241,186),flare)]:
+        image = Image.new("RGBA",(128,64),color)
+        image.putalpha(Image.fromarray(np.uint8(np.clip(alpha*255,0,255))))
+        (DEST/(name+".blp")).write_bytes(encode_blp1_paletted(image))
+
+
 if __name__ == "__main__":
     console()
     crests()
     skyline()
     inlays()
     surfaces()
+    motion_textures()

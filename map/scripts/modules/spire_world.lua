@@ -76,9 +76,10 @@ local _travelReady = {}
 local _worldTime = 0
 -- 底面由 W3E 原生地砖承载。立体镶件各自以本地中心为锚，不依赖相机或地面 image。
 local courtProps = {}
+local scenery = Bridge.Scenery or Bridge.Effect
 local function drawCourt(room)
     local function place(name, x, y, yaw, scale)
-        local fx = Bridge.Effect.create([[court\]] .. name .. ".mdx", x, y,
+        local fx = scenery.create([[court\]] .. name .. ".mdx", x, y,
             {yawDeg=yaw, scale=scale or 1, core=true})
         if fx then courtProps[#courtProps+1] = fx end
     end
@@ -90,12 +91,16 @@ local function drawCourt(room)
         place("Causeway",room.cx+dx*1216,room.cy+dy*1216,yaw)
         place("Well_"..f.id,f.x,f.y,yaw)
         place("Gate_"..f.id,room.cx+dx*2950,room.cy+dy*2950,yaw,dy<0 and 0.65 or 1)
-        place("Rim_"..f.id,room.cx+dx*2560,room.cy+dy*2560,yaw)
+        -- 外沿按 896 码分段。四向顶点已经烘焙到世界朝向，避免再对大网格做矩阵旋转。
+        for segment = 0,5 do
+            local offset = (segment-2.5)*896
+            place("Rim_"..f.id.."_"..segment,room.cx+dx*2560+dy*offset,room.cy+dy*2560-dx*offset,0)
+        end
     end
 end
 
 local function clearFountains()
-    for i = 1, #courtProps do Bridge.Effect.destroy(courtProps[i]) end
+    for i = 1, #courtProps do scenery.destroy(courtProps[i]) end
     courtProps = {}
     for i = 1, #_fountains do
         local rec = _fountains[i]

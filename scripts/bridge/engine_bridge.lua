@@ -2240,6 +2240,25 @@ function Bridge.Effect.resetBudget()
     _fxTracked = setmetatable({}, { __mode = "k" })
 end
 
+-- 常驻场景模型有独立的硬上限，切房显式销毁，不占用技能和预警的突发额度。
+Bridge.Scenery = {}
+local scenery, sceneryCount = {}, 0
+function Bridge.Scenery.create(path, x, y, opts)
+    if sceneryCount >= 40 or not path or path == "" then return nil end
+    local fx = XG.Effect.create(path, x, y, opts)
+    if not fx or fx == 0 then return nil end
+    scenery[fx] = true
+    sceneryCount = sceneryCount + 1
+    return fx
+end
+
+function Bridge.Scenery.destroy(fx)
+    if not scenery[fx] then return end
+    scenery[fx] = nil
+    sceneryCount = sceneryCount - 1
+    XG.Effect.destroy(fx)
+end
+
 ---创建持久可移动特效（纳入活跃上限追踪）
 function Bridge.Effect.create(modelPath, x, y, opts)
     local isCore = type(opts) == "table" and opts.core ~= false or true

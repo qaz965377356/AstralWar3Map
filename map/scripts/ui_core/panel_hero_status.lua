@@ -333,6 +333,8 @@ local function setPanelVisible(show)
     local c = cfg()
     if not show then
         if _panelVisible then
+            _hpBar.setMotion(false)
+            _mpBar.setMotion(false)
             setShow(_root, false)
             setShow(_tipBox ~= nil and _tipBox.root or nil, false)
             for i = 1, #_buffSlots do
@@ -355,6 +357,8 @@ local function setPanelVisible(show)
 
     local wasVisible = _panelVisible
     if not wasVisible then
+        _hpBar.setMotion(true)
+        _mpBar.setMotion(true)
         setShow(_root, true)
         _panelVisible = true
         if c.hidePortrait ~= false then
@@ -837,7 +841,7 @@ local function renderBuffsAndExt(d)
 end
 
 ---渲染主体
-local function render(d)
+local function render(d, changedUnit)
     local ct = Bridge.Util.colorText
     local fmt = UiKit.FormatNumber
     local t = d.own and d.total or nil
@@ -867,7 +871,7 @@ local function render(d)
     local hpTex = hpRatio > 0.5 and UiLayoutCfg.tex.barHp
         or (hpRatio > 0.25 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.accentRed)
     _hpBar.setFillTex(hpTex)
-    _hpBar.setRatio(hpRatio)
+    _hpBar.setRatio(hpRatio, changedUnit)
     local regenVal = t and math.floor((t.regen or 0) + 0.5) or 0
     local hpStr = ct("ffffff", fmt(d.hp) .. " / " .. fmt(d.maxHp))
     if regenVal > 0 then
@@ -986,6 +990,7 @@ local function refresh()
         end
     end
 
+    local previous = _selected
     -- 本机英雄优先；否则展示最近一次选中的普通单位/建筑/敌方英雄
     _selected = nil
     local okSel, isSel = pcall(Bridge.Unit.isSelected, ownHero, lp)
@@ -1010,7 +1015,7 @@ local function refresh()
     end
 
     layout()
-    render(d)
+    render(d, previous ~= _selected or not _panelVisible)
     setPanelVisible(true)
 
     -- 悬停 Buff 提示随倒计时实时更新，并自动避开第 2 行
@@ -1167,10 +1172,12 @@ local function build()
     Bridge.UI.setIgnoreTrackEvents(_tagText, true)
 
     _hpBar = UiKit.CreateProgressBar({
+        damageTrail = true, sweep = UiLayoutCfg.tex.tideSweep, period = 2.5,
         name = "hero_status_hp", parent = _root, w = rw, h = 0.018,
         fillTex = UiLayoutCfg.tex.barHp, text = "", fontSize = 0.0104,
     })
     _mpBar = UiKit.CreateProgressBar({
+        sweep = UiLayoutCfg.tex.tideSweep, period = 3.2,
         name = "hero_status_mp", parent = _root, w = rw, h = 0.013,
         fillTex = UiLayoutCfg.tex.barMp, text = "", fontSize = 0.0092,
     })

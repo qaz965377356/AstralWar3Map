@@ -134,6 +134,28 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         self.assertEqual(last["draft_modal"]["alpha"],255)
         self.assertAlmostEqual(last[name+"_band"]["rect"]["w"],first[name+"_band"]["rect"]["w"])
 
+    def test_combat_sweeps_and_card_arrival(self) -> None:
+        def frames(snap):
+            self.assertFalse(snap["meta"]["luaErrors"])
+            return {f["name"]:f for f in snap["frames"]}
+
+        first = frames(self.client.set_scene("combat",hero_id="H010"))
+        for _ in range(10):
+            live = frames(self.client.call({"cmd":"tick","dt":0.034}))
+        for key in ("hero_status_hp_shine","hero_status_mp_shine","spire_clock_comet",
+                    "spire_act_skills_shine","spire_boss_now_shine","spire_qc_bar_shine"):
+            self.assertTrue(live[key]["effectiveVisible"],key)
+            self.assertTrue(live[key]["ignoreTrack"],key)
+            self.assertGreater(live[key]["alpha"],80,key)
+            self.assertGreater(live[key]["rect"]["x"],first[key]["rect"]["x"],key)
+        draft = frames(self.client.set_scene("draft"))
+        for _ in range(4):
+            mid = frames(self.client.call({"cmd":"tick","dt":.034}))
+        self.assertGreater(mid["draft_modal_card_1_icon"]["rect"]["w"],
+                           mid["draft_modal_card_3_icon"]["rect"]["w"])
+        self.assertEqual(mid["draft_modal_card_3_btn"]["rect"],draft["draft_modal_card_3_btn"]["rect"])
+        self.assertFalse(mid["spire_clock_comet"]["effectiveVisible"])
+
     def test_boss_challenge_button(self) -> None:
         def visible(snap):
             return {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}

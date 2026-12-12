@@ -420,21 +420,33 @@ local function buildTopHud()
     Bridge.UI.setRelPos(trim, Bridge.UI.Anchor.TOP, banner.root, Bridge.UI.Anchor.TOP, 0, -0.001)
     Bridge.UI.setIgnoreTrackEvents(trim, true)
 
-    local health = Bridge.UI.createBackdrop("spire_boss_health",banner.root,UiLayoutCfg.tex.accentRed,tb.w-0.006,0.0018)
+    -- 金色表示下一位首领的到来进度，交战后切换为剩余生命。
+    local trackW = tb.w-0.006
+    local health = Bridge.UI.createBackdrop("spire_boss_health",banner.root,UiLayoutCfg.tex.barFlame,trackW,0.0028)
     Bridge.UI.setRelPos(health,Bridge.UI.Anchor.BOTTOM_LEFT,banner.root,Bridge.UI.Anchor.BOTTOM_LEFT,0.003,0.001)
     Bridge.UI.setIgnoreTrackEvents(health,true)
     Bridge.UI.setVisible(health,false)
-    local function showHealth(percent)
-        if not percent then
+    local comet = Motion.sweep("spire_clock_comet",banner.root,UiLayoutCfg.tex.starTrail,2.8,255,0.23,Bridge.UI.Anchor.BOTTOM_LEFT,0)
+    local function showHealth(percent, arrival)
+        if not percent and not arrival then
             Motion.stop(health)
+            comet()
             Bridge.UI.setVisible(health,false)
             return
         end
         Bridge.UI.setVisible(health,true)
-        Bridge.UI.setSize(health,math.max(0.001,(tb.w-0.006)*percent/100),0.0018)
-        Motion.play(health,1.25,function(t)
-            Bridge.UI.setAlpha(health,math.floor(205-50*math.cos(t*2*math.pi)))
-        end,true)
+        local ratio = percent and percent/100 or arrival
+        Bridge.UI.setTexture(health,percent and UiLayoutCfg.tex.barFlame or UiLayoutCfg.tex.barGold)
+        Bridge.UI.setSize(health,math.max(0.001,trackW*ratio),0.0028)
+        comet(tb.w,0.006)
+        if percent then
+            Motion.play(health,1.25,function(t)
+                Bridge.UI.setAlpha(health,math.floor(205-50*math.cos(t*2*math.pi)))
+            end,true)
+        else
+            Motion.stop(health)
+            Bridge.UI.setAlpha(health,235)
+        end
     end
 
     local infoTxt = Bridge.UI.createText(
@@ -664,6 +676,7 @@ local function buildActionDock()
         local d = defs[i]
         local btn = UiKit.CreateButton({
             name = d.name,
+            shine = d.key == "skills" and "manual" or nil,
             parent = box.root,
             w = bw,
             h = bh,
@@ -1211,7 +1224,7 @@ local function buildLobby()
     Bridge.UI.setRelPos(readyBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0.086, 0.015)
 
     local startBtn = UiKit.CreateButton({
-        name = "spire_lobby_start", parent = panel.root,
+        name = "spire_lobby_start", shine = "manual", parent = panel.root,
         w = 0.172, h = 0.036, fontSize = UiLayoutCfg.fonts.heading, heading = true, text = "开 启 试 炼", style = "gold",
         onClick = function() UiSync.request("spire_start", "1") end,
     })
@@ -1532,7 +1545,7 @@ local function buildQuestCard()
 
     local bar = UiKit.CreateProgressBar({
         animate = true,
-        name = "spire_qc_bar",
+        name = "spire_qc_bar", sweep = UiLayoutCfg.tex.sunSweep, period = 1.95,
         parent = box.root,
         w = qc.w - 0.012,
         h = 0.008,
@@ -1861,6 +1874,7 @@ local function hideAllAmbientHud()
         Bridge.UI.setVisible(_frames.battleCard.box.root, false)
     end
     if _frames.questCard then
+        _frames.questCard.bar.setMotion(false)
         _frames.questCard.box.setVisible(false)
     end
     if _frames.synergyDock then
@@ -1870,6 +1884,7 @@ local function hideAllAmbientHud()
         _frames.relicBar.box.setVisible(false)
     end
     if _frames.actionDock then
+        _frames.actionDock.btns.skills.setShine(false)
         _frames.actionDock.box.setVisible(false)
     end
     if _frames.topLeftBar then
@@ -1903,7 +1918,14 @@ function SpireUI.refresh()
     if _frames.topHud then
         local th = _frames.topHud
         th.banner.setVisible(showAmbient)
-        th.showHealth(showAmbient and snap.activeBossName and snap.bossHpPct or nil)
+        local arrival
+        if showAmbient and not snap.activeBossName and snap.nextBossSec then
+            local schedule = Balance.survival.bossSchedule
+            local prev = schedule[snap.bossesSpawned]
+            local interval = schedule[snap.bossesSpawned+1].time - (prev and prev.time or 0)
+            arrival = math.max(0,1-snap.nextBossSec/math.max(1,interval))
+        end
+        th.showHealth(showAmbient and snap.activeBossName and snap.bossHpPct or nil,arrival)
         th.resStrip.setVisible(showAmbient)
         th.toggleBtn.setVisible(showAmbient)
         local canChallenge = showAmbient and snap.pid == snap.leaderPid and not snap.activeBossName
@@ -1948,6 +1970,7 @@ function SpireUI.refresh()
     if _frames.actionDock then
         local ad = _frames.actionDock
         ad.box.setVisible(showAmbient)
+        ad.btns.skills.setShine(showAmbient and (snap.skillPoints or 0)>0)
         if showAmbient then
             local onCd = (snap.dashCd or 0) > 0.05
             ad.btns.dash.setText(onCd and string.format("%.1fs", snap.dashCd) or "闪步")
@@ -2036,6 +2059,7 @@ function SpireUI.refresh()
         end
     end
 
+    if _frames.lobby and snap.phase ~= "hub" then _frames.lobby.startBtn.setShine(false) end
     if _frames.lobby and snap.phase == "hub" then
         local lb = _frames.lobby
         local isMulti = (snap.humanCount or 1) > 1
@@ -2055,6 +2079,7 @@ function SpireUI.refresh()
         local waiting = isMulti and not isLeader
         lb.startBtn.setText(waiting and ("等待房主 P" .. tostring((snap.leaderPid or 0) + 1)) or "开 启 试 炼")
         lb.startBtn.setEnabledStyle(not waiting)
+        lb.startBtn.setShine(not waiting and UiPool.isVisible("spire_lobby"))
         local hcfg = Balance.heroes[snap.heroId]
         Bridge.UI.setText(lb.summaryTxt, string.format("|cfff9f1dd%s|r    |cffb6cfde%s   /   %s|r",
             snap.heroName, snap.heroStyleLabel, hcfg and hcfg.tag or ""))
@@ -2314,6 +2339,7 @@ function SpireUI.refresh()
     if _frames.questCard then
         local qc = _frames.questCard
         qc.box.setVisible(showAmbient)
+        qc.bar.setMotion(showAmbient)
         if showAmbient then
             syncRightColumnLayout()
             local bossKilled = snap.bossesKilled or 0

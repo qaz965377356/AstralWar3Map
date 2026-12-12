@@ -36,15 +36,18 @@ def export():
             for g in parse_mdx_file(folder/(model+".mdx"))["geosets"]:
                 geometry.append(["Ruins",g["verts"],g["indices"],g["uvs"],i,offset,0,1])
         mount("Compass",0,0)
+        from spire_court_ruins import rotate,sector_origin,SECTORS
         for i,side in enumerate(["north","east","south","west"]):
             mount("Well_"+side,i,2048)
             mount("Causeway",i,1216)
-            for model in ["Gate","Rim"]:
-                m = parse_mdx_file(folder/f"{model}_{side}.mdx")
-                for g in m["geosets"]:
+            for g in parse_mdx_file(folder/f"Gate_{side}.mdx")["geosets"]:
+                geometry.append(["Ruins",g["verts"],g["indices"],g["uvs"],i,2950,-128,.65 if i==2 else 1])
+            for section in range(SECTORS):
+                dx,dy = rotate(sector_origin(section),2560,i)
+                for g in parse_mdx_file(folder/f"Rim_{side}_{section}.mdx")["geosets"]:
                     name = ("Ruins", "Stars", "Currents")[g["materialId"]]
-                    offset,z,scale = (2560,0,1) if model=="Rim" else (2950,-128,.65 if i==2 else 1)
-                    geometry.append([name,g["verts"],g["indices"],g["uvs"],i,offset,z,scale])
+                    world = [v+(dx,dy,0)[j%3] for j,v in enumerate(g["verts"])]
+                    geometry.append([name,world,g["indices"],g["uvs"],0,0,0,1])
         for name in {g[0] for g in geometry}:
             decode_blp1_to_rgba(folder.parent/TILE_PATH if name=="Paving" else folder/(name+".blp")).save(temp/(name+".png"))
         (temp/"scene.json").write_text(json.dumps(geometry),encoding="utf8")
@@ -108,6 +111,14 @@ def render():
     scene.camera.data.ortho_scale = 7936
     scene.camera.data.clip_end = 32000
     scene.render.filepath = output
+    bpy.ops.render.render(write_still=True)
+    # 西泉前沿斜视，镜头横跨中间分段边界，复核石柱、拱门和浮岛。
+    scene.render.resolution_x,scene.render.resolution_y = 1280,720
+    scene.camera.data.type = "PERSP"
+    scene.camera.data.lens = 44
+    scene.camera.location = (-2330,-1280,1880)
+    scene.camera.rotation_euler[0] = radians(34)
+    scene.render.filepath = str(Path(output).with_name("astral_court_west.png"))
     bpy.ops.render.render(write_still=True)
 
 
