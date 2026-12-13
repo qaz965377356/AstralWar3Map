@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地形工坊 · Astral Spire</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <svg width="34" height="34" viewBox="0 0 34 34" fill="none" stroke="#e9bc74" stroke-width="1.8"><path d="M2 27 15 5l7 12 4-6 7 16H2Zm8-13 5 3 4-4m-4 14 7-10"/></svg>
+  <strong>地形工坊</strong><span id="name"></span>
+  <div class="row"><button id="undo" title="Ctrl + Z">↶ 撤销</button><button id="redo" title="Ctrl + Y">↷ 重做</button></div>
+  <div class="row"><button id="new">新建</button><button id="load">打开蓝图</button><input id="file" type="file" accept=".json" hidden>
+  <button id="save">保存 JSON</button><button class="primary" id="export" disabled>导出地形包 ↓</button></div>
+</header>
+<main>
+  <aside>
+    <div class="tabs"><button id="layers">图层</button><button id="regions">区域</button><button id="props">摆件</button></div>
+    <div class="row add"><select id="preset" aria-label="新建类型"></select><select id="kind" aria-label="摆件类型" hidden></select><button id="add">＋ 添加</button></div>
+    <div id="list"></div>
+    <div class="row foot"><button id="up">↑ 上移</button><button id="down">↓ 下移</button><button id="remove">删除</button></div>
+  </aside>
+  <section>
+    <nav id="modes"></nav>
+    <div id="districtControls" hidden>
+      <select id="districtView" aria-label="近景机位"></select>
+      <span>本机模型离线预览 · 未模拟粒子和水面</span>
+    </div>
+    <div id="stage">
+      <div id="map"><img id="image" alt="地形预览" draggable="false"><svg id="handles"></svg></div>
+      <div id="zoom"><button id="minus">−</button><button id="fit">100%</button><button id="plus">＋</button></div>
+      <div id="legend"></div>
+    </div>
+    <footer><span id="coords">拖动控制点调整位置 · 滚轮缩放 · 拖动空白平移</span><span id="status"></span></footer>
+  </section>
+  <aside id="right">
+    <div class="sub"><b id="heading">图层属性</b><button id="raw">编辑 JSON</button></div>
+    <div id="fields"></div>
+    <div class="sub"><b>通行检查</b><span id="gate"></span></div>
+    <div id="issues" role="status"></div>
+    <div id="stats"></div>
+    <div class="row" id="quality"><button id="shadow">接地阴影</button><button id="lite">低负载版</button></div>
+    <div id="routes"></div>
+    <div id="connect">
+      <div class="row"><select id="from" aria-label="路线起点"></select><select id="to" aria-label="路线终点"></select></div>
+      <div class="row"><button id="link">＋ 连通</button><button id="isolate">＋ 隔离</button></div>
+    </div>
+    <button id="all">全图参数与路线 JSON</button>
+  </aside>
+</main>
+<dialog id="dialog"><h3 id="title"></h3><textarea id="json" spellcheck="false"></textarea>
+  <div id="err"></div><div class="row"><button id="cancel">取消</button><button id="apply" class="primary">应用</button></div>
+</dialog>
+</body>
+</html>

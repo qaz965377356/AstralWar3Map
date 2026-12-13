@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""《碎渊高塔 / Astral Spire》12 房间封闭悬崖棋盘地形烘焙器与只读审计器。"""
+"""星庭、封闭房间和分层 RPG 地形的统一烘焙入口。"""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +13,7 @@ import sys
 from typing import Any, Dict, List, Tuple
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "docs/py")]
 BLUEPRINT_PATH = ROOT / "docs" / "terrain" / "blueprint_astral_spire.json"
 MAP_DIR = ROOT / "map" / "map"
 W3I_PATH = ROOT / "map" / "table" / "w3i.ini"
@@ -21,27 +22,45 @@ PREVIEW_PATH = ROOT / "docs" / "art" / "spire_terrain_preview.png"
 
 VERIFIED_TILES = {
     "Ldrt", "Ldro", "Ldrg", "Lrok", "Lgrs", "Lgrd",
+    "Wsnw", "Wsng", "Wrok", "Nsnr", "Nsnw", "Nrck", "Ddkr",
     "Yhdg", "Ybtl", "Ysqd", "Yrtl", "Ywmb", "Yblm", "Ydrt", "Ydtr", "Ygsb",
     "Vcbp", "Vstp", "Vgrs", "Vgrt", "Vdrt", "Vdrr", "Vrck",
 }
 VERIFIED_CLIFFS = {"CLdi", "CLgr"}
 VERIFIED_DOODADS = {
     "LTlt": (0, 9),
+    "NTtw": (0, 9), "WTst": (0, 9), "WTtw": (0, 9),
+    "IRrs": (0, 9), "NRrk": (0, 9), "NRic": (0, 9),
+    "LPrs": (0, 3), "APct": (0, 0), "LPwh": (0, 0), "ZPsh": (0, 2),
+    "LOsp": (0, 0), "LOch": (0, 0), "LOhb": (0, 4), "YOec": (0, 2),
     "YTst": (0, 1),
     "YTft": (0, 1),
     "YOlp": (0, 0),
     "LRrk": (0, 9),
+    # Native doodad.ini, Custom. Keep variant indices zero-based.
+    "VSvb": (0, 2), "LSeb": (0, 1), "ASv0": (0, 0), "ASx0": (0, 0),
+    "LOh1": (0, 1), "YObs": (0, 0), "YSco": (0, 0), "YOks": (0, 0),
+    "YOst": (0, 0), "YOsw": (0, 0), "YOws": (0, 0),
 }
 DOODAD_BLOCK_RADIUS = {
     "LTlt": 80.0,
+    "NTtw": 80, "WTst": 80, "WTtw": 80, "IRrs": 72, "NRrk": 68, "NRic": 72,
+    "LPrs": 0, "APct": 0, "LPwh": 0, "ZPsh": 0,
+    "LOsp": 0, "LOch": 78, "LOhb": 85, "YOec": 48,
     "YTst": 68.0,
     "YTft": 68.0,
     "YOlp": 36.0,
     "LRrk": 64.0,
+    "VSvb": 96.0, "LSeb": 144.0, "ASv0": 144.0, "ASx0": 144.0,
+    "LOh1": 48.0, "YObs": 96.0, "YSco": 96.0, "YOks": 184.0,
+    "YOst": 184.0, "YOsw": 184.0, "YOws": 96.0,
 }
 TILE_COLORS = {
     "Yblm": (48, 52, 66),
     "Lgrs": (74, 126, 56),
+    "Ldrg": (135, 130, 73), "Wsnw": (226, 236, 243), "Wsng": (161, 174, 157),
+    "Wrok": (124, 131, 147), "Nsnr": (171, 185, 200), "Nsnw": (210, 229, 244),
+    "Nrck": (86, 102, 120),
     "Lgrd": (52, 94, 44),
     "Vcbp": (132, 124, 114),
     "Ysqd": (176, 174, 166),
@@ -60,6 +79,9 @@ WPM_UNFLYABLE = 0x04
 
 
 def build_terrain(bp: Dict[str, Any]) -> Dict[str, Any]:
+    if bp.get("format") == "rpg-v1":
+        from terrain_studio.terrain import compile_terrain
+        return compile_terrain(bp)
     grid = bp["grid"]
     cells = int(grid["cells"])
     ts = float(grid["tile_size"])
@@ -433,18 +455,19 @@ def audit_terrain(bp: Dict[str, Any]) -> List[str]:
                     break
 
     wpm_raw = (MAP_DIR / "war3map.wpm").read_bytes()
-    if wpm_raw[:4] != b"MP3W":
+    if len(wpm_raw) < 16 or wpm_raw[:4] != b"MP3W":
         return ["war3map.wpm 文件头无效"]
     _, wpm_w, wpm_h = struct.unpack_from("<III", wpm_raw, 4)
     wpm = wpm_raw[16:]
-    if len(wpm) != wpm_w * wpm_h:
-        issues.append("war3map.wpm 长度异常")
+    cells_expected = int(bp["grid"]["cells"]) * 4
+    if wpm_w != cells_expected or wpm_h != cells_expected or len(wpm) != wpm_w * wpm_h:
+        return ["war3map.wpm 尺寸或长度异常"]
 
     # 禁止 0x04 禁飞位
     if any((b & WPM_UNFLYABLE) != 0 for b in wpm):
         issues.append("war3map.wpm 含非法 0x04 禁飞位")
 
-    # BFS 校验：每个房间内 出生点->中心->北侧传送门 全连通；且 12 个房间之间两两隔离（0 连通泄漏）
+    # 房间蓝图单独审计。RPG 蓝图按显式连通和隔离约束检查。
     cells = int(bp["grid"]["cells"])
     ox = -cells * float(bp["grid"]["tile_size"]) * 0.5
     oy = ox
@@ -453,7 +476,7 @@ def audit_terrain(bp: Dict[str, Any]) -> List[str]:
         return int((wx - ox) // 32), int((wy - oy) // 32)
 
     def bfs_component(sx: int, sy: int) -> set:
-        if wpm[sy * wpm_w + sx] != WPM_WALKABLE_UNBUILDABLE:
+        if not (0 <= sx < wpm_w and 0 <= sy < wpm_h) or wpm[sy * wpm_w + sx] != WPM_WALKABLE_UNBUILDABLE:
             return set()
         vis = {(sx, sy)}
         q = collections.deque([(sx, sy)])
@@ -514,13 +537,33 @@ def audit_terrain(bp: Dict[str, Any]) -> List[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Astral Spire 12 房间封闭棋盘地形烘焙与审计")
+    parser = argparse.ArgumentParser(description="星庭与分层 RPG 地形烘焙、预览和审计")
+    parser.add_argument("--blueprint", type=Path, help="rpg-v1 JSON 蓝图，省略时使用正式星庭")
+    parser.add_argument("--out", type=Path, help="独立输出目录，RPG 烘焙必填")
+    parser.add_argument("--probe", nargs=2, type=float, metavar=("X", "Y"), help="查询世界坐标的地形与通行状态")
+    parser.add_argument("--sandbox", action="store_true", help="另打包隔离的单人地形试玩图，需要 w3x2lni 和 --out")
+    parser.add_argument("--lite", action="store_true", help="降低自动装饰密度，关闭静态接地阴影")
+    parser.add_argument("--no-shadows", action="store_true", help="单独关闭 RPG 静态接地阴影，便于实机对比")
     parser.add_argument("--bake", action="store_true")
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
 
-    bp = json.loads(BLUEPRINT_PATH.read_text(encoding="utf-8"))
+    if args.sandbox:
+        if not args.blueprint or not args.out:
+            parser.error("--sandbox 需要 --blueprint 和 --out")
+        args.bake = True
+    if not (args.bake or args.preview or args.verify_only or args.probe):
+        parser.error("请指定 --preview、--bake、--probe 或 --verify-only")
+    bp = json.loads((args.blueprint or BLUEPRINT_PATH).read_text(encoding="utf-8-sig"))
+    if args.lite or args.no_shadows:
+        if bp.get("format") != "rpg-v1":
+            parser.error("低负载和阴影选项仅用于 rpg-v1")
+        from terrain_studio.pipeline import quality_profile
+        bp = quality_profile(bp, args.lite)
+    if args.blueprint or args.out or args.probe or (args.preview and not args.bake):
+        from terrain_studio.pipeline import run
+        return run(bp, args)
     if args.bake and bp.get("art") == "astral_court":
         import build_court_preview as court
         court.bake(ROOT/"map", court.PLAN)
@@ -535,7 +578,7 @@ def main() -> int:
         sync_w3i(int(bp["grid"]["cells"]))
         if args.preview:
             render_preview_and_minimap(t)
-        print(f"[OK] Baked 12 rooms ({t['mx']-1}x{t['my']-1}), {len(t['doodads'])} doodads, {len(t['regions'])} regions.")
+        print(f"[OK] Baked {len(bp['rooms'])} rooms ({t['mx']-1}x{t['my']-1}), {len(t['doodads'])} doodads, {len(t['regions'])} regions.")
 
     if args.verify_only or args.bake:
         issues = audit_terrain(bp)
@@ -547,4 +590,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        sys.exit(f"[FAIL] {exc}")

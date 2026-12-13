@@ -1,0 +1,175 @@
+{
+  "Krug": {
+    "name": "WolfStandard",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 48
+  },
+  "Kcit": {
+    "name": "SpireHall",
+    "half": [
+      422,
+      113
+    ],
+    "triangles": 250,
+    "lite": 232
+  },
+  "Kdrm": {
+    "name": "WarDrum",
+    "half": [
+      120,
+      94
+    ],
+    "triangles": 198,
+    "lite": 168
+  },
+  "Kpit": {
+    "name": "EmberPit",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 438,
+    "lite": 242
+  },
+  "Kgrv": {
+    "name": "GraveArch",
+    "half": [
+      195,
+      60
+    ],
+    "triangles": 132
+  },
+  "Kwal": {
+    "name": "CurtainWall",
+    "half": [
+      224,
+      82
+    ],
+    "triangles": 214,
+    "lite": 114
+  },
+  "Ktwr": {
+    "name": "CrownTower",
+    "half": [
+      152,
+      152
+    ],
+    "triangles": 422,
+    "lite": 228
+  },
+  "Karc": {
+    "name": "SunGate",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 276
+  },
+  "Krow": {
+    "name": "RoyalQuarter",
+    "half": [
+      213,
+      131
+    ],
+    "triangles": 316,
+    "lite": 252
+  },
+  "Kshp": {
+    "name": "SilkMarket",
+    "half": [
+      120,
+      75
+    ],
+    "triangles": 189,
+    "lite": 119
+  },
+  "Kstp": {
+    "name": "KingsStair",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 272
+  },
+  "Ksun": {
+    "name": "SunCourt",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 268
+  },
+  "Kpal": {
+    "name": "Palisade",
+    "half": [
+      202,
+      55
+    ],
+    "triangles": 158,
+    "lite": 118
+  },
+  "Ktus": {
+    "name": "TuskGate",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 272,
+    "lite": 240
+  },
+  "Klod": {
+    "name": "RedLodge",
+    "half": [
+      168,
+      151
+    ],
+    "triangles": 286,
+    "lite": 134
+  },
+  "Kbar": {
+    "name": "Stores",
+    "half": [
+      111,
+      94
+    ],
+    "triangles": 234,
+    "lite": 114
+  },
+  "Kfns": {
+    "name": "BoneFence",
+    "half": [
+      195,
+      55
+    ],
+    "triangles": 121,
+    "lite": 94
+  },
+  "Kobl": {
+    "name": "SoulBeacon",
+    "half": [
+      78,
+      78
+    ],
+    "triangles": 158,
+    "lite": 134
+  },
+  "Ktom": {
+    "name": "Sepulchre",
+    "half": [
+      188,
+      165
+    ],
+    "triangles": 182
+  },
+  "Ksig": {
+    "name": "SoulRing",
+    "half": [
+      0,
+      0
+    ],
+    "triangles": 380
+  }
+}

@@ -10,6 +10,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 REQUIRED_SUITES = {
     'framework_core_spec.lua',
+    'terrain_native_spec.lua',
     'archive_meta_spec.lua',
     'astral_spire_spec.lua',
     'spire_balance_spec.lua',
@@ -165,6 +166,16 @@ def main():
     baker = ROOT / 'docs' / 'py' / 'spire_terrain_baker.py'
     if baker.is_file():
         subprocess.run([sys.executable, str(baker), '--verify-only'], cwd=ROOT, check=True)
+
+    terrain_test = ROOT / 'tools/terrain_studio/test_terrain_studio.py'
+    if terrain_test.is_file():
+        try:
+            import numpy
+            import PIL
+        except ImportError:
+            print("[SKIP] terrain_studio (Pillow/NumPy not installed)")
+        else:
+            subprocess.run([sys.executable, str(terrain_test)], cwd=ROOT, check=True)
 
     tests = ROOT / 'tests'
     found = sorted(tests.glob('*_spec.lua'))

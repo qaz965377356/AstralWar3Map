@@ -3,6 +3,8 @@ tools/*
 !tools/ui_studio/
 !tools/vfx_studio/
 !tools/damage_calc/
+!tools/terrain_studio/
+/build/terrain/
 
 # 打包镜像副产物（保留主产出 AstralSpire.w3x，忽略重复镜像）
 map.w3x
