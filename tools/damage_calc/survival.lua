@@ -11,7 +11,7 @@ local function simulate(id, difficulty, humans, ai, kpm)
     local mode, entity = w.load("modes.astral_spire"), w.load("core.entity")
     local match, damage = w.load("core.match_state"), w.load("core.damage_pipeline")
     local skills, equip = w.load("modules.spire_skills"), w.load("modules.spire_equip")
-    local draft, attr = w.load("systems.draft_system"), w.load("core.attr_manager")
+    local draft = w.load("systems.draft_system")
     local attack, gear = {}, {}
     for _, pid in ipairs(pids) do
         mode.configureLobby({pid=pid, heroId=id, difficulty=difficulty, aiEnabled=ai})
@@ -73,10 +73,9 @@ local function simulate(id, difficulty, humans, ai, kpm)
         if boss and boss ~= previous then
             previous = boss
             local h = entity.getHero(0)
-            local stats = attr.getTotal(0)
             local cfg = s.activeBossCfg
-            local heavy = damage.applyMagicResist(math.floor(cfg.atk*cfg.shockMult)
-                * (1-(stats.dmgReduce or 0)/100), stats.magRes)
+            -- 各战未规避的重击（冰环未分摊、终焉狂暴），不计临时护盾。
+            local heavy = w.load("modules.spire_boss_ai").previewHeavyHit(h)
             local row = {minute=math.floor(s.elapsedSec/60), start=s.elapsedSec, hp=cfg.hp,
                 level=skills.getState(h).level, kills=s.evoKills[0], gear=gear[0],
                 evolutions=s.evoStage[0], heavy=heavy/h.maxHp*100, tactics=s.tacticsPicked[0]}

@@ -96,7 +96,7 @@ Balance.skillProgression = {
     end,
 }
 
----5 位首发英雄配置（含第 5 位专职抗伤辅助霍克 H004）
+---八位英雄与同目标连招
 Balance.heroes = {
     H001 = {
         id = "H001",
@@ -115,18 +115,19 @@ Balance.heroes = {
             stats = { dmgPct = 14, str = 14, leech = 4, hp = 180 },
             procKey = "evo_warlord_kill_heal",
         },
-        icon = [[warlord\icons\BTNWarlordBloodStance.blp]],
+        icon = [[warlord\icons\BTNRiftMarshalHero.blp]],
         specWidget = "warlord",
         primary = "str",
         recommendedForAI = false,
         base = { hp = 640, mp = 260, dmg = 36, armor = 4, physRes = 16, magRes = 10, atkInterval = 1.50, spd = 305, str = 22, agi = 14, int = 12 },
         perLevel = { hp = 98, mp = 16, dmg = 5.8, armor = 0.95, physRes = 11.0, magRes = 1.0, str = 4.8, agi = 2.0, int = 1.6 },
         aiScale = { hp = 0.78, dmg = 0.56, armor = 0.80, healPower = 0.55, floorGrowth = 0.05 },
+        combo = { opener = "w", finisher = "q", name = "浴血", tip = "恢复 6% 最大生命" },
         skills = {
-            q = { id = "A005", name = "断岳蓄力斩", icon = [[warlord\icons\BTNWarlordChargeCleave.blp]], cd = 5.5, mp = 25, baseDmg = 92, radius = 340, element = "fire", tip = "Lv.3 附加烈焰波 · Lv.5 无视 30% 护甲" },
-            w = { id = "A006", name = "破阵跃击",   icon = [[warlord\icons\BTNWarlordLeapSlam.blp]], cd = 8.0, mp = 35, baseDmg = 105, radius = 300, sunderPct = 0.18, tip = "Lv.3 落地聚敌 · Lv.5 碎甲使敌人受到的伤害提高 20%" },
-            e = { id = "A007", name = "燃血战体",   icon = [[warlord\icons\BTNWarlordBloodStance.blp]], cd = 12.0, mp = 20, shieldPct = 0.24, hpCostPct = 0.12, dur = 6.0, tip = "Lv.3 破盾时反震 · Lv.5 免疫减速" },
-            r = { id = "A008", name = "斗神天崩斩", icon = [[warlord\icons\BTNWarlordCataclysm.blp]], cd = 26.0, mp = 70, baseDmg = 265, radius = 380, element = "fire", tip = "Lv.2 终段引爆碎甲 · Lv.3 击杀返还 30% 冷却" },
+            q = { id = "A005", castRange = 650, animation = "attack", name = "断岳蓄力斩", icon = [[common\icons\BTNH001Q.blp]], cd = 5.5, mp = 25, baseDmg = 92, radius = 340, element = "fire", tip = "向目标劈出烈焰斩 · Lv.3 增伤 18% · Lv.5 转为真实伤害" },
+            w = { id = "A006", castRange = 620, animation = "spell slam", name = "破阵跃击", icon = [[common\icons\BTNH001W.blp]], cd = 8.0, mp = 35, baseDmg = 105, radius = 300, sunderPct = 0.18, tip = "跃至可通行的落点，碎甲 5 秒 · Lv.3 落地聚敌 · Lv.5 碎甲使敌人受到的伤害提高 20%" },
+            e = { id = "A007", castRange = 0, animation = "spell", radius = 320, name = "燃血战体", icon = [[common\icons\BTNH001E.blp]], cd = 12.0, mp = 20, shieldPct = 0.24, hpCostPct = 0.12, dur = 6.0, tip = "消耗当前生命的 12% 换取护盾 · Lv.3 立即反震 · Lv.5 提速并减伤" },
+            r = { id = "A008", castRange = 560, animation = "spell channel", name = "斗神天崩斩", icon = [[common\icons\BTNH001R.blp]], cd = 26.0, mp = 70, baseDmg = 265, radius = 380, element = "fire", tip = "Lv.2 终段引爆碎甲 · Lv.3 击杀返还 30% 冷却" },
         },
     },
     H004 = {
@@ -146,7 +147,7 @@ Balance.heroes = {
             stats = { hp = 320, physRes = 22, magRes = 10, dmgReduce = 8, armor = 5 },
             procKey = "evo_hawke_auto_shield",
         },
-        icon = [[ui\aegis_crest.blp]],
+        icon = [[aegis\icons\BTNSunBastionHero.blp]],
         specWidget = "hawke",
         primary = "str",
         recommendedForAI = true, -- 默认推荐给 AI 伙伴
@@ -154,11 +155,12 @@ Balance.heroes = {
         perLevel = { hp = 122, mp = 24, dmg = 4.1, armor = 1.35, physRes = 13.0, magRes = 1.5, str = 5.0, agi = 1.6, int = 2.8 },
         ---专职抗伤辅助 AI：定位扎实前排但可被精英/Boss 击倒，需玩家配合走位与清场（不再是打不死的神坦）
         aiScale = { hp = 0.88, dmg = 0.72, armor = 0.85, healPower = 0.45, floorGrowth = 0.09 },
+        combo = { opener = "e", finisher = "q", name = "震慑", tip = "震晕破甲的非首领敌人 0.8 秒" },
         skills = {
-            q = { id = "A017", name = "裂阵盾击", icon = [[ReplaceableTextures\CommandButtons\BTNStormBolt.blp]], cd = 6.0, mp = 25, baseDmg = 66, radius = 290, healPct = 0.08, shieldPct = 0.14, tip = "盾击地面，为自己施加护盾并治疗友军" },
-            w = { id = "A018", name = "圣盾壁垒", icon = [[ReplaceableTextures\CommandButtons\BTNDivineIntervention.blp]], cd = 9.5, mp = 40, baseDmg = 72, radius = 340, allyShieldPct = 0.18, allyHealPct = 0.12, dur = 5.5, tip = "为全队施加护盾，恢复生命" },
-            e = { id = "A019", name = "威慑破甲", icon = [[ReplaceableTextures\CommandButtons\BTNTaunt.blp]], cd = 10.5, mp = 30, baseDmg = 58, radius = 420, tauntDur = 3.2, vulnPct = 0.22, tip = "嘲讽敌人，使其受到全队的伤害提高 22%" },
-            r = { id = "A020", name = "不屈号令", icon = [[ReplaceableTextures\CommandButtons\BTNResurrection.blp]], cd = 28.0, mp = 75, baseDmg = 140, radius = 560, teamShieldPct = 0.28, teamDmgAmp = 0.22, dur = 7.0, tip = "为全队施加护盾，伤害提高 22%，持续 7 秒" },
+            q = { id = "A017", castRange = 550, animation = "attack", name = "裂阵盾击", icon = [[common\icons\BTNH004Q.blp]], cd = 6.0, mp = 25, baseDmg = 66, radius = 290, healPct = 0.08, shieldPct = 0.14, tip = "盾击地面，为自己施加护盾并治疗友军" },
+            w = { id = "A018", castRange = 0, animation = "spell slam", name = "圣盾壁垒", icon = [[common\icons\BTNH004W.blp]], cd = 9.5, mp = 40, baseDmg = 72, radius = 340, allyShieldPct = 0.18, allyHealPct = 0.12, dur = 5.5, tip = "为全队施加护盾，恢复生命" },
+            e = { id = "A019", castRange = 0, animation = "spell", name = "威慑破甲", icon = [[common\icons\BTNH004E.blp]], cd = 10.5, mp = 30, baseDmg = 58, radius = 420, tauntDur = 3.2, vulnPct = 0.22, tip = "嘲讽敌人，使其受到全队的伤害提高 22%" },
+            r = { id = "A020", castRange = 0, animation = "spell channel", name = "不屈号令", icon = [[common\icons\BTNH004R.blp]], cd = 28.0, mp = 75, baseDmg = 140, radius = 560, teamShieldPct = 0.28, teamDmgAmp = 0.22, dur = 7.0, tip = "为全队施加护盾，伤害提高 22%，持续 7 秒" },
         },
     },
     H005 = {
@@ -178,19 +180,20 @@ Balance.heroes = {
             stats = { int = 14, spellAmp = 20, aspd = 12 },
             procKey = "evo_dk_ember_nova",
         },
-        icon = [[dragonknight\icons\BTNDragonFormToggle.blp]],
+        icon = [[dragonknight\icons\BTNEmberHeirHero.blp]],
         specWidget = "dragonknight",
         primary = "int",
         recommendedForAI = false,
         base = { hp = 590, mp = 360, dmg = 33, armor = 4, physRes = 14, magRes = 12, atkInterval = 1.55, spd = 308, str = 16, agi = 14, int = 23 },
         perLevel = { hp = 88, mp = 28, dmg = 5.2, armor = 0.85, physRes = 10.0, magRes = 1.2, str = 2.4, agi = 1.8, int = 5.0 },
         aiScale = { hp = 0.74, dmg = 0.56, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "q", finisher = "w", name = "焰心", tip = "人形回复 24 法力，龙形对连招目标增伤 20%" },
         skills = {
-            q = { id = "A029", name = "炎刃斩/龙息吐息", icon = [[dragonknight\icons\BTNDragonBreath.blp]], cd = 5.0, mp = 24, baseDmg = 88, radius = 330, element = "fire", dragonMult = 1.32, tip = "人形时积蓄法力，龙形时向前方扇形区域喷吐烈焰" },
-            w = { id = "A030", name = "灼魂突刺/龙翼陨石", icon = [[dragonknight\icons\BTNDragonMeteor.blp]], cd = 7.5, mp = 34, baseDmg = 98, radius = 310, element = "fire", dragonMult = 1.35, tip = "人形时向前突刺，龙形时连续召落三颗陨石" },
-            e = { id = "A031", name = "龙焰领域", icon = [[dragonknight\icons\BTNDragonDomain.blp]], cd = 11.5, mp = 30, baseDmg = 76, radius = 380, shieldPct = 0.18, dur = 6.0, tip = "Lv.5 龙形下法力消耗降低 25%" },
-            d = { id = "A033", name = "真龙降临", icon = [[dragonknight\icons\BTNDragonFormToggle.blp]], cd = 4.0, minManaPct = 0.50, drainPerSec = 18, tip = "法力达到 50% 时可化龙，转为远程攻击" },
-            r = { id = "A032", name = "炽焰天灾", icon = [[dragonknight\icons\BTNDragonCataclysm.blp]], cd = 28.0, mp = 80, baseDmg = 275, radius = 440, element = "fire", dragonMult = 1.25, tip = "召落六轮陨石雨，轰击四周的敌人" },
+            q = { id = "A029", castRange = 350, animation = "attack", dragonRange = 750, dragonWidth = 335, name = "炎刃斩/龙息吐息", icon = [[common\icons\BTNH005Q.blp]], cd = 5.0, mp = 24, baseDmg = 88, radius = 330, element = "fire", dragonMult = 1.32, tip = "人形时积蓄法力，龙形时向前方扇形区域喷吐烈焰" },
+            w = { id = "A030", castRange = 0, animation = "spell slam", dragonRange = 800, name = "灼魂突刺/龙翼陨石", icon = [[common\icons\BTNH005W.blp]], cd = 7.5, mp = 34, baseDmg = 98, radius = 310, element = "fire", dragonMult = 1.35, tip = "人形环身突刺回复法力，龙形以三颗陨石轰击目标区域" },
+            e = { id = "A031", castRange = 0, animation = "spell", dragonRange = 0, name = "龙焰领域", icon = [[common\icons\BTNH005E.blp]], cd = 11.5, mp = 30, baseDmg = 76, radius = 380, shieldPct = 0.18, dur = 6.0, tip = "灼烧周围敌人，获得龙鳞护盾，持续 6 秒" },
+            d = { id = "A033", castRange = 0, animation = "spell", name = "真龙降临", icon = [[common\icons\BTNH005D.blp]], cd = 4.0, minManaPct = 0.50, drainPerSec = 18, tip = "法力达到 50% 时可化龙，转为远程攻击" },
+            r = { id = "A032", castRange = 650, animation = "spell channel", dragonRange = 850, name = "炽焰天灾", icon = [[common\icons\BTNH005R.blp]], cd = 28.0, mp = 80, baseDmg = 275, radius = 440, element = "fire", dragonMult = 1.25, tip = "召落六轮陨石雨，轰击四周的敌人" },
         },
     },
     H007 = {
@@ -210,18 +213,19 @@ Balance.heroes = {
             stats = { agi = 14, aspd = 22, atkIntervalReduce = 0.08, crit = 8 },
             procKey = "evo_ranger_split",
         },
-        icon = [[ui\wind_crest.blp]],
+        icon = [[ranger\icons\BTNWindKestrelHero.blp]],
         specWidget = "ranger",
         primary = "agi",
         recommendedForAI = false,
         base = { hp = 515, mp = 280, dmg = 38, armor = 2.5, physRes = 12, magRes = 10, atkInterval = 1.35, spd = 325, str = 13, agi = 24, int = 14 },
         perLevel = { hp = 74, mp = 18, dmg = 6.2, armor = 0.70, physRes = 9.0, magRes = 1.0, str = 1.8, agi = 5.2, int = 1.8 },
         aiScale = { hp = 0.72, dmg = 0.58, armor = 0.74, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "w", finisher = "q", name = "碎霜", tip = "穿云裂箭对霜印目标增伤 35%" },
         skills = {
-            q = { id = "A041", name = "穿云裂箭", icon = [[ReplaceableTextures\CommandButtons\BTNFlamingArrows.blp]], cd = 4.5, mp = 20, baseDmg = 84, radius = 260, markBonus = 0.35, tip = "Lv.3 副箭齐射 · Lv.5 必定暴击并引爆印记" },
-            w = { id = "A042", name = "霜风箭雨", icon = [[ReplaceableTextures\CommandButtons\BTNColdArrows.blp]], cd = 7.5, mp = 35, baseDmg = 104, radius = 340, element = "frost", tip = "连续降下三轮冰霜箭雨，减缓敌人的移动速度" },
-            e = { id = "A043", name = "逐风步",   icon = [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]], cd = 9.5, mp = 22, aspdPct = 35, spdBonus = 60, dur = 4.5, tip = "用风之陷阱牵制敌人，向三个方向射出分裂箭" },
-            r = { id = "A044", name = "星陨万箭", icon = [[ReplaceableTextures\CommandButtons\BTNStarfall.blp]], cd = 24.0, mp = 68, baseDmg = 260, radius = 420, tip = "五轮星陨箭雨追击敌人" },
+            q = { id = "A041", castRange = 920, animation = "attack", halfWidth = 92, name = "穿云裂箭", icon = [[common\icons\BTNH007Q.blp]], cd = 4.5, mp = 20, baseDmg = 84, radius = 260, markBonus = 0.35, tip = "贯穿 920 码并在选点炸开 · Lv.3 增伤 20% · Lv.5 必定暴击" },
+            w = { id = "A042", castRange = 850, animation = "spell", name = "霜风箭雨", icon = [[common\icons\BTNH007W.blp]], cd = 7.5, mp = 35, baseDmg = 104, radius = 340, element = "frost", tip = "落下冰霜箭雨，给命中的敌人留下霜印" },
+            e = { id = "A043", castRange = 800, animation = "spell", radius = 320, name = "逐风步", icon = [[common\icons\BTNH007E.blp]], cd = 9.5, mp = 22, aspdPct = 35, spdBonus = 60, dur = 4.5, tip = "用风之陷阱牵制敌人，向选点附近最多 3 名敌人射出分裂箭" },
+            r = { id = "A044", castRange = 900, animation = "spell", name = "星陨万箭", icon = [[common\icons\BTNH007R.blp]], cd = 24.0, mp = 68, baseDmg = 260, radius = 420, tip = "五轮星陨箭雨覆盖指定区域" },
         },
     },
     H008 = {
@@ -248,11 +252,12 @@ Balance.heroes = {
         base = { hp = 545, mp = 320, dmg = 36, armor = 3.0, physRes = 14, magRes = 12, atkInterval = 1.40, spd = 318, str = 15, agi = 22, int = 20 },
         perLevel = { hp = 80, mp = 22, dmg = 5.8, armor = 0.78, physRes = 9.5, magRes = 1.2, str = 2.1, agi = 4.6, int = 3.6 },
         aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "w", finisher = "q", name = "并蒂", tip = "直接召下巨剑" },
         skills = {
-            q = { id = "A046", name = "青莲剑雨", icon = [[swordimmortal\icons\BTNSwordImmortalQ.blp]], cd = 5.2, mp = 26, baseDmg = 86, radius = 320, giantSwordBonus = 0.55, tip = "叠满 2 层后，召下太虚巨剑" },
-            w = { id = "A047", name = "剑雷火",   icon = [[swordimmortal\icons\BTNSwordImmortalW.blp]], cd = 6.8, mp = 32, baseDmg = 96, radius = 300, elements = { "thunder", "fire" }, tip = "投剑悬停，折返时追击敌人。雷火交替生效" },
-            e = { id = "A048", name = "青莲剑心", icon = [[swordimmortal\icons\BTNSwordImmortalE.blp]], cd = 11.0, mp = 24, aspdPct = 30, skillAmpPct = 24, dur = 5.0, tip = "生命充足时提速，生命较低时提高技能伤害" },
-            r = { id = "A049", name = "万剑归宗", icon = [[swordimmortal\icons\BTNSwordImmortalR.blp]], cd = 27.0, mp = 75, baseDmg = 270, radius = 430, element = "thunder", tip = "四轮剑阵接连落下，最后以巨剑收势" },
+            q = { id = "A046", castRange = 850, animation = "attack", name = "青莲剑雨", icon = [[common\icons\BTNH008Q.blp]], cd = 5.2, mp = 26, baseDmg = 86, radius = 320, giantSwordBonus = 0.55, tip = "叠满 2 层后，召下太虚巨剑" },
+            w = { id = "A047", castRange = 900, animation = "spell slam", name = "剑雷火", icon = [[common\icons\BTNH008W.blp]], cd = 6.8, mp = 32, baseDmg = 96, radius = 300, elements = { "thunder", "fire" }, tip = "投剑击中目标区域，雷火交替生效" },
+            e = { id = "A048", castRange = 0, animation = "spell", name = "青莲剑心", icon = [[common\icons\BTNH008E.blp]], cd = 11.0, mp = 24, aspdPct = 30, skillAmpPct = 24, dur = 5.0, tip = "生命充足时提速，生命较低时提高技能伤害" },
+            r = { id = "A049", castRange = 850, animation = "spell channel", name = "万剑归宗", icon = [[common\icons\BTNH008R.blp]], cd = 27.0, mp = 75, baseDmg = 270, radius = 430, element = "thunder", tip = "四轮剑阵接连落下，最后以巨剑收势" },
         },
     },
     H009 = {
@@ -279,11 +284,12 @@ Balance.heroes = {
         base = { hp = 520, mp = 380, dmg = 34, armor = 3.0, physRes = 12, magRes = 16, atkInterval = 1.55, spd = 315, str = 14, agi = 16, int = 26 },
         perLevel = { hp = 76, mp = 30, dmg = 5.4, armor = 0.72, physRes = 9.0, magRes = 1.5, str = 1.9, agi = 2.2, int = 5.4 },
         aiScale = { hp = 0.72, dmg = 0.57, armor = 0.75, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "q", finisher = "w", name = "坍缩", tip = "禁锢聚拢的非首领敌人 1 秒" },
         skills = {
-            q = { id = "A055", name = "星芒折射", icon = [[astral\icons\BTNAstralQ.blp]], cd = 4.8, mp = 24, baseDmg = 88, radius = 340, element = "light", tip = "光束穿透敌人，折射出 2 道星芒 · Lv.3 额外折射 2 道 · Lv.5 星印使大招伤害提高 28%" },
-            w = { id = "A056", name = "星穹引力环", icon = [[astral\icons\BTNAstralW.blp]], cd = 8.0, mp = 34, baseDmg = 102, radius = 320, element = "light", tip = "八芒星环将敌人拉向中心，随后引爆 · Lv.3 范围扩大 25% · Lv.5 施加 2 秒易伤" },
-            e = { id = "A057", name = "光翼瞬步", icon = [[astral\icons\BTNAstralE.blp]], cd = 10.0, mp = 22, shieldPct = 0.22, spdBonus = 55, spellCritPct = 18, dur = 4.5, tip = "展翼瞬移，获得星盾 · Lv.3 落地时光爆击退 · Lv.5 返还 Q 的 50% 冷却" },
-            r = { id = "A058", name = "天穹极光·星冠扫射", icon = [[astral\icons\BTNAstralR.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 680, sweepDur = 4.0, element = "light", tip = "升空后以极光持续扫射 4 秒 · Lv.2 延长至 4.5 秒 · Lv.3 以超新星收尾" },
+            q = { id = "A055", castRange = 680, animation = "attack", halfWidth = 135, bounceRange = 400, name = "星芒折射", icon = [[common\icons\BTNH009Q.blp]], cd = 4.8, mp = 24, baseDmg = 88, radius = 340, element = "light", tip = "光束穿透 680 码，命中后向 400 码内的敌人折射 2 次 · Lv.3 额外折射 2 道 · Lv.5 星印使大招伤害提高 28%" },
+            w = { id = "A056", castRange = 820, animation = "spell", name = "星穹引力环", icon = [[common\icons\BTNH009W.blp]], cd = 8.0, mp = 34, baseDmg = 102, radius = 320, element = "light", tip = "八芒星环将敌人拉向中心，随后引爆 · Lv.3 范围扩大 25% · Lv.5 施加 2 秒易伤" },
+            e = { id = "A057", castRange = 620, animation = "spell", name = "光翼瞬步", icon = [[common\icons\BTNH009E.blp]], cd = 10.0, mp = 22, shieldPct = 0.22, spdBonus = 55, spellCritPct = 18, dur = 4.5, tip = "展翼瞬移，获得星盾 · Lv.3 落地时光爆击退 · Lv.5 返还 Q 的 50% 冷却" },
+            r = { id = "A058", castRange = 0, animation = "spell channel", name = "天穹极光·星冠扫射", icon = [[common\icons\BTNH009R.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 680, sweepDur = 4.0, element = "light", tip = "升空后以极光持续扫射 4 秒 · Lv.2 延长至 4.5 秒 · Lv.3 以超新星收尾" },
         },
     },
     H010 = {
@@ -310,11 +316,12 @@ Balance.heroes = {
         base = { hp = 540, mp = 400, dmg = 33, armor = 3.2, physRes = 13, magRes = 16, atkInterval = 1.55, spd = 316, str = 15, agi = 15, int = 27 },
         perLevel = { hp = 78, mp = 32, dmg = 5.3, armor = 0.76, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.1, int = 5.5 },
         aiScale = { hp = 0.74, dmg = 0.56, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "q", finisher = "w", name = "回潮", tip = "每个连招目标回复 8 法力，最多 32 点" },
         skills = {
-            q = { id = "A060", name = "涌泉激流", icon = [[dafeiyu\icons\BTNDeepSeekQ.blp]], cd = 4.6, mp = 22, baseDmg = 86, radius = 340, element = "water", tip = "深海激流穿透沿途的敌人 · Lv.3 潮湿减速，溅射 2 枚水泡 · Lv.5 思维标记使 W / R 增伤 28%" },
-            w = { id = "A061", name = "思维漩涡", icon = [[dafeiyu\icons\BTNDeepSeekW.blp]], cd = 7.8, mp = 34, baseDmg = 104, radius = 330, element = "water", tip = "漩涡聚拢敌人，随后喷发水柱 · Lv.3 范围扩大 25%，水泡定身 · Lv.5 施加 22% 易伤，持续 3 秒" },
-            e = { id = "A062", name = "鲸尾潜跃", icon = [[dafeiyu\icons\BTNDeepSeekE.blp]], cd = 9.6, mp = 22, shieldPct = 0.24, spdBonus = 55, spellCritPct = 16, dur = 4.5, element = "water", tip = "瞬移并获得深海泡盾 · Lv.3 落地时水爆击退 · Lv.5 获得 2 层灵感，返还 Q 的 45% 冷却" },
-            r = { id = "A063", name = "巨鲸吞海·深度共振", icon = [[dafeiyu\icons\BTNDeepSeekR.blp]], cd = 25.0, mp = 75, baseDmg = 290, radius = 450, element = "water", tip = "召唤蓝鲸跃出海面，连续冲击三次 · Lv.2 追加第 4 波，范围扩大 22% · Lv.3 冻结 1 秒，恢复法力与灵感" },
+            q = { id = "A060", castRange = 720, animation = "attack", halfWidth = 145, name = "涌泉激流", icon = [[common\icons\BTNH010Q.blp]], cd = 4.6, mp = 22, baseDmg = 86, radius = 340, element = "water", tip = "深海激流穿透沿途的敌人 · Lv.3 潮湿减速，溅射 2 枚水泡 · Lv.5 思维标记使 W / R 增伤 28%" },
+            w = { id = "A061", castRange = 820, animation = "spell", name = "思维漩涡", icon = [[common\icons\BTNH010W.blp]], cd = 7.8, mp = 34, baseDmg = 104, radius = 330, element = "water", tip = "漩涡聚拢敌人，随后喷发水柱 · Lv.3 范围扩大 25%，水泡定身 · Lv.5 施加 22% 易伤，持续 3 秒" },
+            e = { id = "A062", castRange = 620, animation = "spell", name = "鲸尾潜跃", icon = [[common\icons\BTNH010E.blp]], cd = 9.6, mp = 22, shieldPct = 0.24, spdBonus = 55, spellCritPct = 16, dur = 4.5, element = "water", tip = "瞬移并获得深海泡盾 · Lv.3 落地时水爆击退 · Lv.5 获得 2 层灵感，返还 Q 的 45% 冷却" },
+            r = { id = "A063", castRange = 780, animation = "spell channel", name = "巨鲸吞海·深度共振", icon = [[common\icons\BTNH010R.blp]], cd = 25.0, mp = 75, baseDmg = 290, radius = 450, element = "water", tip = "召唤蓝鲸跃出海面，连续冲击三次 · Lv.2 追加第 4 波，范围扩大 22% · Lv.3 冻结 1 秒，恢复法力与灵感" },
         },
     },
     H011 = {
@@ -341,15 +348,17 @@ Balance.heroes = {
         base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, physRes = 13, magRes = 16, atkInterval = 1.50, spd = 318, str = 15, agi = 17, int = 27 },
         perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.3, int = 5.5 },
         aiScale = { hp = 0.74, dmg = 0.58, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "q", finisher = "e", name = "逆鳞", tip = "获得 16% 最大生命的护盾，持续 4 秒" },
         skills = {
-            q = { id = "A065", name = "流光剑舞", icon = [[jinhsi\icons\BTNJinhsiQ.blp]], cd = 4.6, mp = 22, baseDmg = 84, radius = 340, element = "light", tip = "挥刃横扫积攒韶光，岁华状态下改为远程剑气 · Lv.3 减速并聚敌 · Lv.5 韶光翻倍，返还 W / E 冷却" },
-            w = { id = "A066", name = "岁华凌空", icon = [[jinhsi\icons\BTNJinhsiW.blp]], cd = 9.2, mp = 30, baseDmg = 68, radius = 280, shieldPct = 0.20, dur = 5.5, element = "light", tip = "浮空 5.5 秒，获得护盾，每秒恢复 3 点韶光 · Lv.3 升空时震退 · Lv.5 法暴提高 20%，施放 E 保持浮空" },
-            e = { id = "A067", name = "惊龙破空", icon = [[jinhsi\icons\BTNJinhsiE.blp]], cd = 11.0, mp = 38, baseDmg = 118, radius = 280, element = "light", tip = "消耗全部韶光，召白龙「角」俯冲吐息 · Lv.3 留下时序裂隙 · Lv.5 达到 30 层必定暴击，返还 30% 冷却" },
-            r = { id = "A068", name = "移岁诛邪·岁主降临", icon = [[jinhsi\icons\BTNJinhsiR.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 460, element = "light", tip = "白龙「角」降临，恢复 50% 韶光，凝滞时间 1.2 秒 · Lv.2 追加剑雨 · Lv.3 施加易伤，击杀返还冷却" },
+            q = { id = "A065", castRange = 660, animation = "attack", halfWidth = 165, groundReach = 540, name = "流光剑舞", icon = [[common\icons\BTNH011Q.blp]], cd = 4.6, mp = 22, baseDmg = 84, radius = 340, element = "light", tip = "向前横扫 540 码积攒韶光，岁华状态下剑气延伸至 660 码 · Lv.3 减速并聚敌 · Lv.5 韶光翻倍，返还 W / E 冷却" },
+            w = { id = "A066", castRange = 0, animation = "spell channel", name = "岁华凌空", icon = [[common\icons\BTNH011W.blp]], cd = 9.2, mp = 30, baseDmg = 68, radius = 280, shieldPct = 0.20, dur = 5.5, element = "light", tip = "浮空 5.5 秒，获得护盾，每秒恢复 3 点韶光 · Lv.3 升空时震退 · Lv.5 法暴提高 20%，施放 E 保持浮空" },
+            e = { id = "A067", castRange = 760, animation = "spell", name = "惊龙破空", icon = [[common\icons\BTNH011E.blp]], cd = 11.0, mp = 38, baseDmg = 118, radius = 240, element = "light", tip = "消耗全部韶光，召白龙「角」俯冲吐息 · Lv.3 留下时序裂隙 · Lv.5 达到 30 层必定暴击，返还 30% 冷却" },
+            r = { id = "A068", castRange = 800, animation = "spell channel", name = "移岁诛邪·岁主降临", icon = [[common\icons\BTNH011R.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 460, element = "light", tip = "白龙「角」降临，恢复 50% 韶光，凝滞时间 1.2 秒 · Lv.2 追加剑雨 · Lv.3 施加易伤，击杀返还冷却" },
         },
     },
 }
 
+Balance.comboWindow = 4
 Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
@@ -522,10 +531,14 @@ Balance.survival = {
     -- 多人围攻单体的效率高于清潮，给守关首领独立的队伍系数。
     bossPartyHp = { [2] = 1.55, [3] = 2.10, [4] = 2.70 },
     bossSchedule = {
-        { time = 300,  act = 1, id = "Ucrl", name = "地穴暴君·噬骨领主",   hp = 72000,  atk = 185, armor = 6,  shockMult = 2.05, goldReward = 420 },
-        { time = 600,  act = 2, id = "Ulic", name = "霜骸大巫妖·克尔苏加德", hp = 280000, atk = 410, armor = 11, shockMult = 2.15, goldReward = 650 },
-        { time = 900,  act = 3, id = "Nplh", name = "炼狱督军·深渊行刑者", hp = 580000, atk = 640, armor = 15, shockMult = 2.25, goldReward = 900 },
-        { time = 1200, act = 3, isFinal = true, id = "Nplh", name = "深渊魔王·终焉主宰", hp = 1170000, atk = 860, armor = 18, shockMult = 2.35, phaseShieldPct = 0.50, shieldHpPct = 0.22, goldReward = 1500 },
+        { time = 300, act = 1, id = "Ucrl", name = "地穴暴君·噬骨领主", scale = 1.42,
+          hp = 108000, atk = 215, armor = 6, shockMult = 2.05, goldReward = 420 },
+        { time = 600, act = 2, id = "Ulic", name = "霜骸大巫妖·克尔苏加德", scale = 1.65,
+          hp = 440000, atk = 465, armor = 11, shockMult = 2.15, goldReward = 650 },
+        { time = 900, act = 3, id = "Nplh", name = "炼狱督军·深渊行刑者", scale = 1.44,
+          hp = 950000, atk = 740, armor = 15, shockMult = 2.25, goldReward = 900 },
+        { time = 1200, act = 3, isFinal = true, id = "Udre", name = "深渊魔王·终焉主宰", scale = 1.85,
+          hp = 1950000, atk = 990, armor = 18, shockMult = 2.35, phaseShieldPct = 0.50, shieldHpPct = 0.22, goldReward = 1500 },
     },
     evolutionKills = { 30, 120, 240, 390, 570, 780 },
     evolutionRepeatStep = 240,

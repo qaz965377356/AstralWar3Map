@@ -43,6 +43,7 @@ local Mode = {}
 local _state = nil
 local _tickTimer = nil
 local ARENA_SCOPE = "arena_main"
+local MUSIC_PATH = [[resource\music\Starfall.mp3]]
 
 local function chooseHero(pool, previous)
     local fresh = {}
@@ -613,8 +614,7 @@ function Mode.beginClimb()
     _state.currentRoomId = "arena_main"
     _state.currentRoomKind = "survival_arena"
 
-    local bounds = arena.cameraBounds
-    SpireSkills.setRoomBounds(bounds)
+    SpireSkills.setRoomBounds(arena.combatBounds)
 
     for i = 1, #_state.humanPids do
         local pid = _state.humanPids[i]
@@ -1014,15 +1014,21 @@ function Mode.spawnHordeWave(countOverride, includeElite, opts)
         if opts.reinforcement then
             hp = math.floor(hp * Balance.survival.horde.reinforcementHpRatio)
         end
+        local uid = mobPool[((cur - 1) % #mobPool) + 1]
+        local role = RoomsCfg.mobRoles[uid] or "melee"
+        local profile = RoomsCfg.mobProfiles[role]
         waves[#waves + 1] = {
-            unitType = mobPool[((cur - 1) % #mobPool) + 1],
+            unitType = uid,
             count = 1,
             x = posX,
             y = posY,
-            hp = hp,
-            dmg = sstats.mobAtk,
+            -- 首轮增援后再拉开血量差，保留全英雄裸装清场的开局。
+            hp = (opts.innerRing or opts.reinforcement) and hp or math.floor(hp * profile.hp),
+            dmg = math.floor(sstats.mobAtk * profile.atk),
+            speed = profile.speed,
+            scale = profile.scale,
             armor = sstats.armor,
-            tags = { enemy = true },
+            tags = { enemy = true, [role] = true },
         }
     end
     local aff, arch, eAtk = nil, nil, nil
@@ -1092,7 +1098,7 @@ function Mode.spawnScheduledBoss(bossIdx)
             hp = scaledHp,
             dmg = scaledAtk,
             armor = sched.armor or 8,
-            scale = sched.isFinal and 1.55 or 1.40,
+            scale = sched.scale,
             tags = { enemy = true, boss = true },
         },
     }, Bridge.Player.get(12))
@@ -1406,7 +1412,11 @@ function Mode.stepSimulation(dt)
         if lSt then
             SpireSkills.syncLevelTo(aiUnit, lSt.level or 1)
         end
-        AIPartner.step(stepDt, { leader = leader, enemies = _state.roomEnemies })
+        -- 冰牢是独立实体，不加入刷潮计数。破冰后恢复原战术。
+        local fight = BossAI.getActiveState()
+        local prison = fight and fight.prisons[1]
+        local rescue = prison and prison.targetHero == leader and Bridge.Unit.isAlive(prison.unit)
+        AIPartner.step(stepDt, { leader = leader, enemies = rescue and {prison.unit} or _state.roomEnemies })
     end
 end
 
@@ -1436,13 +1446,8 @@ local function runTime()
 end
 
 function Mode.triggerNativeEndGame()
-    if not _state or not Match.isOver() or _state.nativeEnded then
+    if not _state or not Match.isOver() or _state.nativeEnded or _state.ending then
         return false
-    end
-    _state.nativeEnded = true
-    if _state.endGameTimer and _state.endGameTimer.cancel then
-        pcall(_state.endGameTimer.cancel)
-        _state.endGameTimer = nil
     end
     local isVictory = (_state.matchOutcome == "victory") or (_state.victoryCleared == true)
     local archive = require "core.archive"
@@ -1450,16 +1455,27 @@ function Mode.triggerNativeEndGame()
         and string.format("【破渊凯旋】用时 %s 斩杀终焉魔王，结算 +%d 塔魂。", runTime(), _state.matchShards or 0)
         or string.format("【防线失守】坚持 %s · 击杀 %d/4 首领，结算 +%d 塔魂。", runTime(), _state.bossesKilled or 0, _state.matchShards or 0)
     local pids = _state.settlePids or _state.humanPids or {}
-    if Bridge.Player and type(Bridge.Player.finishGame) == "function" then
-        for i = 1, #pids do
-            local p = Bridge.Player.get(pids[i])
-            if p ~= nil then
-                local status = archive.lastSaveSucceeded(pids[i]) and "存档已同步" or "未能保存，请检查平台连接"
-                pcall(Bridge.Player.finishGame, p, isVictory, endMsg .. "（" .. status .. "）", i == #pids)
+    _state.ending = true
+    _state.resultsSent = _state.resultsSent or {}
+    for i = 1, #pids do
+        local pid = pids[i]
+        if not _state.resultsSent[pid] then
+            local ok, sent = pcall(function()
+                local status = archive.lastSaveSucceeded(pid) and "存档已同步" or "未能保存，请检查平台连接"
+                return Bridge.Player.finishGame(Bridge.Player.get(pid), isVictory, endMsg .. "（" .. status .. "）", false)
+            end)
+            if ok and sent then
+                _state.resultsSent[pid] = true
+            else
+                Bridge.Log.warn("[结算] 登记胜负失败", pid, sent)
             end
         end
     end
-    return true
+    local ok, ended = pcall(Bridge.Player.endGame)
+    _state.ending = false
+    _state.nativeEnded = ok and ended == true
+    if not _state.nativeEnded then Bridge.Log.warn("[结算] 原生退出失败", ended) end
+    return _state.nativeEnded
 end
 
 function Mode.finishMatch(outcome)
@@ -1554,8 +1570,7 @@ function Mode.finishMatch(outcome)
     end
 
     Match.finish(outcome)
-    SpireUI.onPhaseChanged("match_over")
-
+    -- 先在所有端安装兜底，防止本机结算面板刷新异常阻断定时器。
     if Bridge.Timer and type(Bridge.Timer.after) == "function" then
         Bridge.Timer.after(2.5, function()
             if not _state then return end
@@ -1564,10 +1579,20 @@ function Mode.finishMatch(outcome)
                 Mode.triggerNativeEndGame()
             end
         end)
-        _state.endGameTimer = Bridge.Timer.after(6.0, function()
+        Bridge.Timer.after(6.0, function()
+            _state.archiveFlushReady = true
             Mode.triggerNativeEndGame()
         end)
+        -- EndGame 无返回值。若引擎接受调用后仍未退出，保留独立的原生出口。
+        if Bridge.Player.showScoreDialog then
+            Bridge.Timer.after(8.0, function()
+                Bridge.Player.showScoreDialog(settlePids)
+            end)
+        end
+    else
+        _state.archiveFlushReady = true
     end
+    SpireUI.onPhaseChanged("match_over")
 end
 
 function Mode.getState()
@@ -2089,6 +2114,13 @@ function Mode.start()
                 local alias = { hp = "talentHpLv", gold = "talentGoldLv", reroll = "talentRerollLv" }
                 Mode.upgradeMetaTalent(pid, alias[arg1:lower()] or arg1)
                 SpireUI.refresh()
+            elseif cmd == "bgm" and Bridge.setMusicVolume then
+                local pct = tonumber(arg1)
+                if pct then
+                    pct = math.max(0, math.min(100, math.floor(pct)))
+                    Bridge.setMusicVolume(pct / 100, player)
+                    Bridge.Player.msg(player, "本机背景音乐已调整为 " .. pct .. "%", 3)
+                end
             elseif cmd == "vol" and type(Bridge.setMasterVolume) == "function" then
                 local pct = tonumber(arg1)
                 if pct ~= nil then
@@ -2100,18 +2132,25 @@ function Mode.start()
         end)
     end
 
+    if Bridge.setMusicVolume then Bridge.setMusicVolume(0.50) end
     if type(Bridge.setMasterVolume) == "function" then
         Bridge.setMasterVolume(0.5)
-        if Bridge.Timer and type(Bridge.Timer.after) == "function" then
+        if Bridge.getMasterVolume and Bridge.Timer and type(Bridge.Timer.after) == "function" then
             Bridge.Timer.after(0.2, function()
                 if not Match.isOver() then
-                    Bridge.setMasterVolume(0.5)
+                    Bridge.setMasterVolume(Bridge.getMasterVolume())
                 end
             end)
         end
     end
 
     SpireWorld.init({})
+    if Bridge.startBackgroundMusic then
+        Bridge.Timer.after(0.65, function()
+            if not Match.isOver() then Bridge.startBackgroundMusic(MUSIC_PATH, 128000) end
+        end)
+        Match.onFinish(Bridge.stopBackgroundMusic)
+    end
     if Bridge.Effect.moveLabel then
         _state.labelTimer = Bridge.Timer.every(0.10, function()
             for _, rec in ipairs(_state.eliteRecords) do

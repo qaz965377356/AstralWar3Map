@@ -135,6 +135,10 @@ local function makeWorld(activeUsers, opts)
             end,
         },
         Player = {
+            endGame = function()
+                w.exits = (w.exits or 0) + 1
+                return true
+            end,
             get = function(i) return i end,
             idOf = function(p) return p end,
             owner = function(u) return u and u.owner or 0 end,

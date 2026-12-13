@@ -21,14 +21,16 @@ def export():
         w3e = (root/"map/map/war3map.w3e").read_bytes()
         cells = w3e[-97*97*7:]
         verts,indices,uvs = [],[],[]
-        for row in range(27,69):
-            for col in range(27,69):
+        # 包含门槛下方和台阶外侧的完整降坡，不能只渲染场内平面。
+        for row in range(16,80):
+            for col in range(16,80):
                 k = cells[(row*97+col)*7+5]
                 u,v = (4+k%4)/8,k//4/4
                 n = len(verts)//3
                 for x,y in [(0,0),(1,0),(1,1),(0,1)]:
                     z = struct.unpack_from("<H",cells,((row+y)*97+col+x)*7)[0]
-                    verts.extend([(col+x-48)*128,(row+y-48)*128,(z-8192)/4])
+                    layer = cells[((row+y)*97+col+x)*7+6] & 15
+                    verts.extend([(col+x-48)*128,(row+y-48)*128,(z-8192)/4+(layer-2)*128])
                     uvs.extend([u+x/8,v+(1-y)/4])
                 indices.extend([n,n+1,n+2,n,n+2,n+3])
         geometry.append(["Paving",verts,indices,uvs,0,0,0,1])
@@ -38,10 +40,15 @@ def export():
         mount("Compass",0,0)
         from spire_court_ruins import rotate,sector_origin,SECTORS
         for i,side in enumerate(["north","east","south","west"]):
+            for model,x,y,scale in [("Orbit_"+side,1408,1408,1),("Orrery",0,2688,.24)]:
+                dx,dy = rotate(x,y,i)
+                for g in parse_mdx_file(folder/(model+".mdx"))["geosets"]:
+                    world = [scale*v+(dx,dy,0)[j%3] for j,v in enumerate(g["verts"])]
+                    geometry.append(["Ruins",world,g["indices"],g["uvs"],0,0,0,1])
             mount("Well_"+side,i,2048)
             mount("Causeway",i,1216)
             for g in parse_mdx_file(folder/f"Gate_{side}.mdx")["geosets"]:
-                geometry.append(["Ruins",g["verts"],g["indices"],g["uvs"],i,2950,-128,.65 if i==2 else 1])
+                geometry.append(["Ruins",g["verts"],g["indices"],g["uvs"],i,2880,-128,.65 if i==2 else .88])
             for section in range(SECTORS):
                 dx,dy = rotate(sector_origin(section),2560,i)
                 for g in parse_mdx_file(folder/f"Rim_{side}_{section}.mdx")["geosets"]:
@@ -60,6 +67,7 @@ def render():
     import bpy
     from math import radians
     work, output = sys.argv[-2:]
+    work = Path(work)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -112,7 +120,7 @@ def render():
     scene.camera.data.clip_end = 32000
     scene.render.filepath = output
     bpy.ops.render.render(write_still=True)
-    # 西泉前沿斜视，镜头横跨中间分段边界，复核石柱、拱门和浮岛。
+    # 保留西泉近景，并按扩大后的战斗镜头距离检查四门与台阶。
     scene.render.resolution_x,scene.render.resolution_y = 1280,720
     scene.camera.data.type = "PERSP"
     scene.camera.data.lens = 44
@@ -120,6 +128,24 @@ def render():
     scene.camera.rotation_euler[0] = radians(34)
     scene.render.filepath = str(Path(output).with_name("astral_court_west.png"))
     bpy.ops.render.render(write_still=True)
+    from math import sin, cos
+    scene.camera.data.lens = 34
+    for side,x,y in [("north",0,2630),("east",2500,0),("south",0,-2690),("west",-2500,0)]:
+        scene.camera.location = (x,y-2380*sin(radians(34)),2380*cos(radians(34)))
+        scene.render.filepath = str(work / ("camera_"+side+".png"))
+        bpy.ops.render.render(write_still=True)
+    # Blender 嵌入环境不依赖 Pillow，直接用渲染像素拼出四向复核图。
+    import numpy as np
+    tiles = []
+    for side in ("north","east","south","west"):
+        img = bpy.data.images.load(str(work / ("camera_"+side+".png")))
+        img.scale(768,432)
+        tiles.append(np.array(img.pixels[:],dtype=np.float32).reshape(432,768,4))
+    sheet = bpy.data.images.new("Four gates",width=1536,height=864)
+    sheet.pixels.foreach_set(np.vstack([np.hstack(tiles[2:]),np.hstack(tiles[:2])]).ravel())
+    sheet.filepath_raw = str(Path(output).with_name("astral_court_gates.png"))
+    sheet.file_format = "PNG"
+    sheet.save()
 
 
 if __name__ == "__main__":

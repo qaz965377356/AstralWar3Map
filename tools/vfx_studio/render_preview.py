@@ -1168,6 +1168,8 @@ def render_skill_storyboard(
     *,
     cell: int = 280,
     ground: str = "slate",
+    frame_indices: Optional[List[int]] = None,
+    framing: Optional[Tuple[float, float, float]] = None,
 ) -> Image.Image:
     """Render a 5-frame 3D Arena Storyboard from a Live-Lua skill replay recording."""
     frames = recording.get("frames", [])
@@ -1176,7 +1178,9 @@ def render_skill_storyboard(
 
     # Pick 5 timestamps covering the active VFX window
     active_idxs = [i for i, f in enumerate(frames) if f.get("effects")]
-    if len(active_idxs) >= 5:
+    if frame_indices:
+        pick_idxs = frame_indices
+    elif len(active_idxs) >= 5:
         lo, hi = active_idxs[0], active_idxs[-1]
         pick_idxs = [int(round(lo + (hi - lo) * p)) for p in (0.04, 0.22, 0.45, 0.70, 0.90)]
     else:
@@ -1202,6 +1206,8 @@ def render_skill_storyboard(
     cy = float(tgt["y"]) * 0.48
     cz = float(tgt.get("z", 0.0)) * 0.5 + 48.0
     span = max(460.0, math.hypot(float(tgt["x"]), float(tgt["y"])) * 1.35)
+    if framing is not None:
+        cx, cy, span = framing
     pitch = math.radians(46.0)
     dist = span * 1.48
     eye = (cx - dist * math.cos(pitch) * 0.18, cy - dist * math.cos(pitch) * 0.98, cz + dist * math.sin(pitch))

@@ -125,10 +125,24 @@ def geometry(direction, part="gate"):
                     if k == 2 or direction == 2:
                         gem(bx,by,h-105,r*1.45,r*.58,sign*r*.43)
             drum(x,172,30,18,width*1.19,width*1.08,4+direction,9)
-        for k in range(10):
-            z = -13*k
-            block(0,150+42*k,z-28,208,21,28,1)
-            block(0,129+42*k,z-5,208,3,5,2)
+        # 以 2560 为原点，石槛连接泉台外圈和整段阶梯。两侧压入墙脚，避免斜视漏缝。
+        block(0,64,-38,230,155,44,0)
+        for sign in (-1,1):
+            block(sign*205,64,6,8,155,3,2)
+            block(sign*184,64,6,3,155,2,3)
+        for y in (-81,208):
+            block(0,y,6,196,5,2,2)
+        for r,z,tile in [(74,6,2),(66,9,0),(45,12,4+direction)]:
+            drum(0,128,z,3,r,r*.93,tile,12)
+        # 门槛底纹指向泉台，星仪与宝石底座共用距场心 2688 的轴线。
+        for sign in (-1,1):
+            panel([(0,40,7),(sign*80,-8,7),(sign*80,-20,7),(0,28,7)],2)
+            panel([(0,3,7),(sign*80,-45,7),(sign*80,-51,7),(0,-3,7)],3)
+        # 每级实体压住下一级 2 码，末级仍高于 z=-112 的星空。
+        for k in range(8):
+            z = 2-14*k
+            block(0,238+42*k,z-28,226,22,28,1)
+            block(0,220+42*k,z,226,4,2,2)
         for sign in (-1,1):
             for n in range(10):
                 x = sign*(343+n*244)
@@ -172,13 +186,13 @@ def geometry(direction, part="gate"):
         for sign in (-1,1):
             for j in range(18):
                 x = sign*rng.uniform(160,3300)
-                y = rng.uniform(675,1800)
+                y = rng.uniform(625,1180)
                 z = rng.uniform(25,190)
                 r = rng.uniform(28,87)
                 if j == 0 or (j == 13 and sign == 1):
                     x = sign*(rng.uniform(490,1060)+j*138)
-                    y = rng.uniform(815,1130)
-                    r = 170
+                    y = rng.uniform(735,900)
+                    r = 146
                     column(x,y,z+29, rng.uniform(85,263))
                 drum(x,y,z-r*.8,r*.8,9,r,0,6,r*.21)
                 drum(x+r*.21,y,z,28,r,r*.85,1 if j%4 == 0 else 0,6)
@@ -429,6 +443,99 @@ def rim_spec(name,geos):
         geosets=geos)
 
 
+def orbit(direction):
+    """东北象限为母版。星轨与星座采用细嵌线，留出大片低对比度的战斗区。"""
+    points, faces, uv = [], [], []
+
+    def face(vertices, tile):
+        first = len(points)
+        for x,y,z in vertices:
+            points.append((*rotate(x-1408,y-1408,direction),z))
+        faces.append(tuple(range(first,len(points))))
+        uv.append([((tile%4+u)/4,(tile//4+v)/2)
+                   for u,v in [(.08,.9),(.92,.9),(.92,.1),(.08,.1)][:len(vertices)]])
+
+    def pos(r,a,z):
+        return (r*cos(a),r*sin(a),z)
+
+    def arc(r,width,a,b,tile,z,steps):
+        for k in range(steps):
+            t,s = a+(b-a)*k/steps,a+(b-a)*(k+1)/steps
+            face([pos(r-width,t,z),pos(r+width,t,z),pos(r+width,s,z),pos(r-width,s,z)],tile)
+
+    def star(x,y,r,z,tile):
+        for j in range(8):
+            a,b = j*pi/4,(j+1)*pi/4
+            p,q = (r,r*.26) if j%2==0 else (r*.26,r)
+            face([(x+p*cos(a),y+p*sin(a),z),(x+q*cos(b),y+q*sin(b),z),
+                  (x,y,z+3)],tile if j%2 else 3)
+
+    # 双轨刻度与长短交替的指向标。
+    for r,w,tile in [(1270,4,1),(1304,7,2),(1616,7,2),(1652,3,1)]:
+        arc(r,w,.18,pi/2-.18,tile,6,48)
+    for j in range(-12,13):
+        a = pi/4+j*pi/64
+        length = 105 if j%4 == 0 else 53 if j%2 == 0 else 26
+        face([pos(1596,a-.004,6),pos(1596,a+.004,6),pos(1596-length,a,6)],1)
+        if j%4 == 0:
+            star(1420*cos(a),1420*sin(a),36,7,4+direction)
+    # 月牙和内侧的星图。尖端收束，中心保留能看见地砖的负空间。
+    def edge(j,fraction):
+        t = j/56
+        angle = pi/4+(t-.5)*4.68
+        r = 380-110*fraction*sin(t*pi)
+        return (1448+r*cos(angle),1448+r*sin(angle),7+3*sin(fraction*pi))
+    for k in range(56):
+        for lo,hi,tile in [(0,.14,2),(.14,.22,3),(.22,.84,0),(.84,1,2)]:
+            face([edge(k,hi),edge(k,lo),edge(k+1,lo),edge(k+1,hi)],tile)
+        if 8 <= k <= 48 and k%8==0:
+            x,y,_ = edge(k,.53)
+            star(x,y,18,11,4+direction)
+    star(1420,1420,180,8,4+direction)
+    for sign in (-1,1):
+        trail = [(1860,1760),(2110,1470),(2020,1150),(2230,960),(2150,636)]
+        if sign < 0:
+            trail = [(y,x) for x,y in trail]
+        for j,(x,y) in enumerate(trail):
+            star(x,y,70 if j in (1,4) else 41,7,4+direction)
+            if j:
+                u,v = trail[j-1]
+                dx,dy = (v-y)*.012,(x-u)*.012
+                face([(x+dx,y+dy,5),(u+dx,v+dy,5),(u-dx,v-dy,5),(x-dx,y-dy,5)],1)
+    return points,faces,uv
+
+
+def orrery():
+    """场外浑天仪。两枚斜置的金属圈与晶核共享一个慢转骨骼。"""
+    verts,faces,uv = [],[],[]
+
+    def facet(vertices,tile):
+        n = len(verts)
+        verts.extend(vertices)
+        faces.append(tuple(range(n,len(verts))))
+        uv.append([((tile%4+u)/4,(tile//4+v)/2)
+                   for u,v in [(.05,.95),(.95,.95),(.95,.05),(.05,.05)]])
+
+    for radius,angle,width in [(372,.34,16),(303,-.94,13),(233,1.25,9)]:
+        def point(j,r,h):
+            x,y = r*cos(j*pi/24),r*sin(j*pi/24)
+            return (x,y*cos(angle)-h*sin(angle),430+y*sin(angle)+h*cos(angle))
+        section = [(radius-width,0),(radius,15),(radius+width,0),(radius,-15)]
+        for j in range(48):
+            for k,p in enumerate(section):
+                q = section[k-1]
+                facet([point(j,*p),point(j+1,*p),point(j+1,*q),point(j,*q)],
+                      3 if j%6 == 0 else 2)
+    for j in range(8):
+        a,b = j*pi/4,(j+1)*pi/4
+        for sign in (-1,1):
+            facet([(110*cos(a),110*sin(a),430),(110*cos(b),110*sin(b),430),
+                   (0,0,430+sign*240)],4)
+            facet([(117*cos(a),117*sin(a),430),(117*cos(b),117*sin(b),430),
+                   (107*cos(b),107*sin(b),430+sign*22),(107*cos(a),107*sin(a),430+sign*22)],2)
+    return verts,faces,uv
+
+
 def write(folder):
     with Image.open(Path(__file__).resolve().parents[1]/"art/astral_court_stars.png") as sky:
         sky = sky.convert("RGB").resize((512,512),Image.Resampling.LANCZOS)
@@ -445,7 +552,17 @@ def write(folder):
     war3_art_lib.decode_and_verify_blp1(tex,im)
     write_relief(folder,"Compass","Compass")
     write_relief(folder,"Causeway","Causeway")
+    metal = dict(tex_id=0,filter_mode="None",two_sided=True,no_depth_set=False,unshaded=False)
+    instrument = dict(name="CourtOrrery", sequences=[("Stand",0,32000,False)],
+        textures=[r"court\Ruins.blp"], materials=[metal],
+        bones=[dict(name="Axle",pivot=(0,0,430),rot=[(4000*k,0,0,45*k) for k in range(9)])],
+        geosets=list(batches(orrery())))
+    (folder/"Orrery.mdx").write_bytes(compile_court(instrument))
     for direction,name in enumerate(("north","east","south","west")):
+        plate = dict(name="CourtOrbit_"+name,sequences=[("Stand",0,1000,False)],
+            textures=[r"court\Ruins.blp"],materials=[metal],bones=[dict(name="Root",pivot=(0,0,0))],
+            geosets=list(batches(orbit(direction))))
+        (folder/f"Orbit_{name}.mdx").write_bytes(compile_court(plate))
         write_relief(folder,"Well_"+name,"Well",direction)
         spec = dict(name="CourtGate_"+name, bounds_radius=1024,
                     sequences=[("Stand",0,1000,False)],

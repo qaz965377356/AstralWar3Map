@@ -95,7 +95,7 @@ def run_w2l_obj(w2l_root: Path, map_dir: Path, out_path: Path) -> None:
 
 
 def verify_display_font(w2l_root: Path, map_dir: Path, out_path: Path) -> None:
-    """Check the actual runtime path. w3x2lni strips resource/ for BLP but keeps it for TTF."""
+    """Check runtime paths. w3x2lni strips resource/ for BLP but keeps it for TTF and MP3."""
     runner = r"""
 package.path = '?.lua;?/init.lua;' .. package.path
 package.cpath = '../bin/?.dll;' .. package.cpath
@@ -109,11 +109,16 @@ local src = assert(io.open([[MAP_DIR/resource/ui/spire_serif.ttf]], 'rb'))
 assert(font == src:read('a'), 'Packed font differs from source')
 src:close()
 assert(archive:load_file([[resource\ui\OFL.txt]]), 'Missing bundled font license')
+local script = assert(archive:load_file([[scripts\modes\astral_spire.lua]]))
+local track = assert(script:match('local MUSIC_PATH = %[%[(.-)%]%]'), 'Missing map music')
+local music = assert(io.open([[MAP_DIR/resource/music/Starfall.mp3]], 'rb'))
+assert(archive:load_file(track) == music:read('a'), 'Missing or changed Starfall.mp3')
+music:close()
 archive:close()
 """.replace("MAP_DIR", map_dir.as_posix()).replace("ARCHIVE", str(out_path))
     subprocess.run([str(w2l_root / "bin" / "w3x2lni-lua.exe"), "-"], input=runner,
                    text=True, encoding="utf-8", cwd=w2l_root / "script", check=True)
-    print("[OK] Verified bundled title font and license in MPQ.")
+    print("[OK] Verified title font, license and Starfall.mp3 in MPQ.")
 
 
 def main() -> int:

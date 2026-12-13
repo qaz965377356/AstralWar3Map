@@ -65,7 +65,8 @@ local SCENE_LIST = {
     { id = "final_boss", label = "终焉决战", desc = "施法回响阶段" },
     { id = "draft",        label = "三选一构筑",      desc = "PanelDraft 三选一卡牌 + 重随按钮" },
     { id = "portals",      label = "路线选门",        desc = "3 扇下层能量门卡片抉择" },
-    { id = "equip",        label = "2×2 装备面板",    desc = "武器/护甲/饰品/机动 4 槽不同阶位装备" },
+    { id = "equip",        label = "神兵装备",    desc = "六槽购买与升级" },
+    { id = "bonds",        label = "遗物羁绊",    desc = "五系遗物、当前档与下一档效果" },
     { id = "skills",       label = "技能加点",        desc = "Lv.6 含可升级 / 等级不足 / 未解锁技能状态" },
     { id = "shop",         label = "星铸遗物",        desc = "六件满级后的星铸入口" },
     { id = "event",        label = "首领遗珍",        desc = "三选一双系传说遗物" },
@@ -1758,6 +1759,18 @@ local function buildScene(sceneId, opts)
         startCombatBase(w, { heroId = opts.heroId or "H001", level = 9, stardust = 820, seedEquip = true })
         UiPool.open("spire_equip")
         SpireUI.refresh()
+
+    elseif sceneId == "bonds" then
+        startCombatBase(w, { heroId = opts.heroId or "H001", level = 10 })
+        local synergy = w.load("modules.spire_synergy")
+        for _, id in ipairs({"r_frost_1","r_frost_2","r_frost_3","r_dual_2","r_dual_4",
+                             "r_thunder_1","r_dual_1","r_dual_3","r_blood_2"}) do
+            synergy.grantRelic(0, id)
+        end
+        UiPool.open("spire_bonds")
+        SpireUI.refresh()
+        -- 以 UI 动画的真实步长走完面板淡入。
+        for _ = 1, 8 do w.stepTimers(1/30) end
 
     elseif sceneId == "skills" then
         startCombatBase(w, { heroId = opts.heroId or "H001", level = 6, skillPoints = 2 })

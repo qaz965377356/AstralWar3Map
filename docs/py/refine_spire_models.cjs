@@ -68,7 +68,7 @@ const styles = {
     // Local-space curves swoop out behind the shoulders. Avoid the face and weapon anchors.
     SwordImmortal: {color:[.28,1,.74], height:68, spread:36, drop:25, waves:1, eye:85, fov:.71},
     AstralMaiden: {color:[.48,.76,1], height:79, spread:45, drop:20, waves:2, eye:102, fov:.55},
-    DeepSeekWhale: {color:[.18,.83,1], height:42, spread:47, drop:24, waves:1.5, eye:73, fov:.62},
+    DeepSeekWhale: {color:[.18,.83,1], height:42, spread:47, drop:24, waves:1.5, eye:73, fov:.54},
     Jinhsi: {color:[1,.78,.28], height:76, spread:32, drop:34, waves:2.5, eye:102, fov:.55},
 };
 
@@ -173,6 +173,8 @@ let count=0;
 for (const dir of ['astral','dafeiyu','dragonknight','jinhsi','ranger','swordimmortal','warlord']) {
     const folder=path.join(root,dir,'models');
     for (const file of fs.readdirSync(folder).filter(f=>f.endsWith('.mdx'))) {
+        if (process.argv[2] && dir !== process.argv[2]) continue;
+        if (process.argv.includes('--vfx-only') && file.startsWith('DeepSeekWhale')) continue;
         const dest=path.join(folder,file);
         const buf=fs.readFileSync(dest);
         const m=war.parseMDX(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength));
@@ -195,7 +197,7 @@ for (const dir of ['astral','dafeiyu','dragonknight','jinhsi','ranger','swordimm
             cam.FieldOfView=style.fov;
         } else if (style) {
             if (file === 'SwordImmortal.mdx') swordChannel(m);
-            ornament(m,style);
+            if (dir !== 'dafeiyu') ornament(m,style);
         } else {
             polish(m, file);
         }

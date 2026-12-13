@@ -1,4 +1,4 @@
----[L3] 《碎渊高塔》英雄成长、渐进技能解锁/等级突破与 5 英雄爬塔施法引擎（AS4）
+---[L3] 《碎渊高塔》英雄成长、渐进技能解锁/等级突破与 8 英雄爬塔施法引擎（AS4）
 ---特性：
 ---  * 严禁开局学会全技能：Lv.1 仅 Q(1)+被动，Lv.2 解锁 W(1)，Lv.4 解锁 E(1)[+龙骑 D(1)]，Lv.6 解锁 R(1)
 ---  * Q/W/E 上限 Lv.5（Lv.3 / Lv.5 触发机制质变），R 上限 Lv.3（Lv.2 / Lv.3 触发机制质变）
@@ -66,13 +66,20 @@ local function cancelCdrTimer(st, slot)
     end
 end
 
+local dragonSlots = { q = "A035", w = "A036", e = "A037", r = "A038" }
+
+-- 变身后技能 ID 会变化。延迟刷新须按回调执行时的形态找到当前命令卡。
+local function activeSkillId(st, slot, baseId)
+    if st.heroId == "H005" and st.dragonForm then return dragonSlots[slot] or baseId end
+    return baseId
+end
+
 local function scheduleCdrRefresh(unit, st, slot, abilStr, effCd, baseCd)
     cancelCdrTimer(st, slot)
     if not st or st.isAI or not abilStr or not effCd or not baseCd then return end
     if effCd >= baseCd - 0.15 then return end
     if not (Bridge.Timer and type(Bridge.Timer.after) == "function") then return end
     if not (Bridge.Unit and type(Bridge.Unit.resetAbilityCooldown) == "function") then return end
-    local abilId = Bridge.Util.s2id(abilStr)
     local h
     h = Bridge.Timer.after(math.max(0.25, effCd), function()
         if st.cdrTimers and st.cdrTimers[slot] == h then
@@ -81,7 +88,7 @@ local function scheduleCdrRefresh(unit, st, slot, abilStr, effCd, baseCd)
         if _states[unit] ~= st or not Bridge.Unit.isAlive(unit) then return end
         if (st.skills[slot] or 0) >= 1 then
             st.cooldowns[slot] = 0
-            pcall(Bridge.Unit.resetAbilityCooldown, unit, abilId)
+            pcall(Bridge.Unit.resetAbilityCooldown, unit, Bridge.Util.s2id(activeSkillId(st, slot, abilStr)))
         end
     end)
     st.cdrTimers = st.cdrTimers or {}
@@ -106,8 +113,8 @@ local function clampToRoom(x, y)
     return math.max(minX, math.min(maxX, x)), math.max(minY, math.min(maxY, y))
 end
 
--- 鲸尾潜跃只向合法落点移动。脚下、不可达或异常坐标仍能原地开盾。
-local function whaleLeap(unit, st, x, y, tx, ty)
+-- 跳跃只向合法落点移动。脚下、不可达或异常坐标在原地结算。
+local function safeLeap(unit, st, x, y, tx, ty)
     local U = Bridge.Unit
     if not U.setXYKeepOrder or not tx or not ty or not (math.abs(tx) < math.huge and math.abs(ty) < math.huge)
         or (U.isHidden and U.isHidden(unit)) then return x, y end
@@ -172,6 +179,13 @@ end
 ---1) 贴身极近距（dist < 24）稳定取英雄面向角，消除极小位移导致的角度剧烈跳变；
 ---2) 原生施法（fromNative=true）在极近距（dist < 64）若因碰撞滑过目标点导致矢量反偏 > 90°，同样回退面向角；
 ---3) 经 ON_SPELL_CAST 透传 castYaw 给特效导演，保证判定方向与 3D 特效朝向完全一致。
+local function inCorridor(x, y, ox, oy, ang, reach, width)
+    local dx, dy = x-ox, y-oy
+    local c, s = math.cos(ang), math.sin(ang)
+    local projection = dx*c + dy*s
+    return projection >= 0 and projection <= reach and math.abs(dx*s - dy*c) <= width
+end
+
 local function resolveCastAngle(unit, ux, uy, tx, ty, fromNative)
     local dx, dy = (tx or ux) - ux, (ty or uy) - uy
     local dist = math.sqrt(dx * dx + dy * dy)
@@ -381,7 +395,9 @@ function SpireSkills.clearActiveChannels()
     -- 兜底：若纯静态单测环境中无定时器表条目但存在 incarnationRemain，同样清零
     local remUnits = {}
     for u, st in pairs(_states) do
-        if st and st.heroId == "H011" and (st.incarnationRemain or 0) > 0 then
+        st.combo = nil
+        st.castSequence = (st.castSequence or 0) + 1
+        if st.heroId == "H011" and (st.incarnationRemain or 0) > 0 then
             remUnits[#remUnits + 1] = { u = u, id = Bridge.Unit.handleId(u) or 0 }
         end
     end
@@ -458,9 +474,46 @@ function SpireSkills.sortedEnemiesInRange(owner, x, y, radius, pool)
     return sortedEnemies(owner, x, y, radius, pool)
 end
 
----将 5 位首发英雄的专属机制状态同步写入 Entity.ensureHeroSpec，驱动底部原版 PanelHeroStatus 专属 UI
+local function areaFor(st, slot)
+    local radius = Balance.heroes[st.heroId].skills[slot].radius or 0
+    local lv = st.skills[slot] or 0
+    if st.heroId == "H009" and slot == "w" then
+        return radius * (lv >= 3 and 1.25 or 1) * (st.flags.astral_w_burn and 1.30 or 1)
+    elseif st.heroId == "H010" then
+        if slot == "w" then return radius * (lv >= 3 and 1.25 or 1) * (st.flags.dafeiyu_w_context and 1.28 or 1) end
+        if slot == "r" then return radius * (lv >= 2 and 1.22 or 1) end
+    elseif st.heroId == "H011" and slot == "e" then
+        return radius + (st.incandescence or 0) * 2
+    end
+    return radius
+end
+
+local function syncTargeting(unit, st)
+    if st.isAI or not Bridge.setAbilityTargeting then return end
+    local kit = Balance.heroes[st.heroId].skills
+    local function refresh(slot, reach)
+        if (st.skills[slot] or 0) == 0 then return end
+        local size = reach or areaFor(st, slot)
+        st.reticles = st.reticles or {}
+        if st.reticles[slot] == size then return end
+        st.reticles[slot] = size
+        Bridge.setAbilityTargeting(unit, Bridge.Util.s2id(kit[slot].id), reach, not reach and size or nil)
+    end
+    if st.heroId == "H011" then
+        refresh("q", st.incarnationRemain > 0 and kit.q.castRange or kit.q.groundReach)
+        refresh("e")
+    elseif st.heroId == "H010" then
+        refresh("w")
+        refresh("r")
+    elseif st.heroId == "H009" then
+        refresh("w")
+    end
+end
+
+---将 8 位英雄的专属机制状态同步写入 Entity.ensureHeroSpec，驱动底部原版 PanelHeroStatus 专属 UI
 function SpireSkills.syncHeroSpec(unit)
     local st = _states[unit]
+    if st then syncTargeting(unit, st) end
     if not st or st.isAI or st.pid == nil or type(Entity.ensureHeroSpec) ~= "function" then
         return
     end
@@ -582,12 +635,9 @@ local function applyDragonMorph(unit, st, toDragon)
         Bridge.Unit.morphViaReverseBearForm(unit, toDragon and "A039" or "A040")
     end
     local hcfg = Balance.heroes.H005
-    local activeIds = toDragon
-        and { q = "A035", w = "A036", e = "A037", r = "A038", d = "A033" }
-        or  { q = "A029", w = "A030", e = "A031", r = "A032", d = "A033" }
     if Bridge.Unit.addAbility and Bridge.Unit.removeAbility then
         for _, slot in ipairs({ "q", "w", "e", "r", "d" }) do
-            local abilId = activeIds[slot]
+            local abilId = activeSkillId(st, slot, hcfg.skills[slot].id)
             if abilId then
                 if (st.skills[slot] or 0) >= 1 then
                     Bridge.Unit.addAbility(unit, Bridge.Util.s2id(abilId))
@@ -886,6 +936,7 @@ function SpireSkills.setFlag(unit, flagName)
     local st = _states[unit]
     if st and flagName then
         st.flags[flagName] = true
+        syncTargeting(unit, st)
     end
 end
 
@@ -955,6 +1006,7 @@ function SpireSkills.upgradeSkill(unit, slot)
     end
 
     st.skills[slot] = cur + 1
+    syncTargeting(unit, st)
     st.skillPoints = st.skillPoints - 1
     EventBus.emit("ON_SPIRE_SKILL_UPGRADED", {
         unit = unit,
@@ -977,7 +1029,7 @@ local function onHeroLevelChanged(unit, st)
         if req and st.level >= req and (st.skills[s] or 0) == 0 and hcfg.skills[s] ~= nil then
             st.skills[s] = 1
             if Bridge.Unit.addAbility and hcfg.skills[s].id then
-                Bridge.Unit.addAbility(unit, Bridge.Util.s2id(hcfg.skills[s].id))
+                Bridge.Unit.addAbility(unit, Bridge.Util.s2id(activeSkillId(st, s, hcfg.skills[s].id)))
             end
             EventBus.emit("ON_SPIRE_SKILL_UNLOCKED", {
                 unit = unit, pid = st.pid, slot = s, heroLevel = st.level,
@@ -1065,6 +1117,10 @@ function SpireSkills.tick(dt)
     for i = 1, #units do
         local u = units[i]
         local st = _states[u]
+        if st and st.combo then
+            st.combo.left = st.combo.left - dt
+            if st.combo.left <= 0 or not Bridge.Unit.isAlive(u) then st.combo = nil end
+        end
         if st and Bridge.Unit.isAlive(u) then
             for _, s in ipairs({ "q", "w", "e", "r", "d" }) do
                 if st.cooldowns[s] > 0 then
@@ -1147,6 +1203,7 @@ function SpireSkills.onRoomCleared(unit)
     if not st then
         return
     end
+    st.combo = nil
     local prevCd = { q = st.cooldowns.q, w = st.cooldowns.w, e = st.cooldowns.e, d = st.cooldowns.d }
     cancelCdrTimer(st, nil)
     st.cooldowns.q = 0
@@ -1170,7 +1227,7 @@ function SpireSkills.onRoomCleared(unit)
         for _, slot in ipairs({ "q", "w", "e", "d" }) do
             local sc = hcfg.skills[slot]
             if sc and sc.id and (st.skills[slot] or 0) >= 1 and (prevCd[slot] or 0) > 0.1 then
-                pcall(Bridge.Unit.resetAbilityCooldown, unit, Bridge.Util.s2id(sc.id))
+                pcall(Bridge.Unit.resetAbilityCooldown, unit, Bridge.Util.s2id(activeSkillId(st, slot, sc.id)))
             end
         end
     end
@@ -1193,7 +1250,7 @@ function SpireSkills.reduceCooldowns(unit, sec)
                 if after <= 0.1 then
                     cancelCdrTimer(st, s)
                     if Bridge.Unit and type(Bridge.Unit.resetAbilityCooldown) == "function" then
-                        pcall(Bridge.Unit.resetAbilityCooldown, unit, Bridge.Util.s2id(sc.id))
+                        pcall(Bridge.Unit.resetAbilityCooldown, unit, Bridge.Util.s2id(activeSkillId(st, s, sc.id)))
                     end
                 else
                     scheduleCdrRefresh(unit, st, s, sc.id, after, sc.cd or 6.0)
@@ -1233,7 +1290,26 @@ function SpireSkills.computeSkillDamage(unit, slot, baseDmg, extraMult)
     return math.max(1, math.floor(dmg + 0.5))
 end
 
----施放技能（核心入口：校验解锁、冷却、法力，并分发 5 英雄差异化效果）
+-- 只保存施法者自己的命中集合。结算按本次目标数组遍历，绝不按散列表顺序选取落点。
+local function matchCombo(st, slot, targets, rule)
+    if slot == rule.opener then
+        local marks = {}
+        for i = 1, #targets do marks[targets[i]] = true end
+        st.combo = #targets > 0 and { left = Balance.comboWindow, marks = marks } or nil
+    elseif slot == rule.finisher and st.combo then
+        local hits = {}
+        for i = 1, #targets do
+            if st.combo.marks[targets[i]] then hits[#hits+1] = targets[i] end
+        end
+        if #hits > 0 then
+            local marks = st.combo.marks
+            st.combo = nil
+            return hits, marks
+        end
+    end
+end
+
+---施放技能（核心入口：校验解锁、冷却、法力，并分发 8 英雄差异化效果）
 ---@param unit any
 ---@param slot string "q"|"w"|"e"|"r"|"d"
 ---@param opts table|nil { tx?, ty?, enemies?, allies? }
@@ -1271,6 +1347,7 @@ function SpireSkills.cast(unit, slot, opts)
         else
             applyDragonMorph(unit, st, false)
         end
+        st.castSequence = (st.castSequence or 0) + 1
         st.cooldowns.d = scfg.cd or 4.0
         local dx, dy = Bridge.Unit.getXY(unit)
         SpireSkills.syncHeroSpec(unit)
@@ -1304,14 +1381,68 @@ function SpireSkills.cast(unit, slot, opts)
     end
     syncUnitMana(unit, st)
 
+    -- 原生施法在施法点之前已按 aani 起手，不能在 SPELL_EFFECT 再从第 0 帧重播。
+    -- Lua 直接施法（伙伴）没有原生前摇。持续引导走各自的保活逻辑。
+    local sustained = (slot == "r" and (st.heroId == "H009" or st.heroId == "H010" or st.heroId == "H011")) or (slot == "w" and st.heroId == "H011")
+    if not opts.fromNative and Bridge.Unit.setAnimation and not sustained then
+        if st.isAI and Bridge.Unit.setFacing and opts.tx and opts.ty then
+            local ox, oy = Bridge.Unit.getXY(unit)
+            Bridge.Unit.setFacing(unit, math.deg(math.atan(opts.ty-oy, opts.tx-ox)) % 360)
+        end
+        Bridge.Unit.setAnimation(unit, scfg.animation)
+    end
     local ux, uy = Bridge.Unit.getXY(unit)
     local castFromX, castFromY = ux or 0, uy or 0
     local actualRadius, actualReach, actualHalfW, castYaw = nil, nil, nil, nil
     local jinhsiBeam, jinhsiIncarnation = nil, nil
     local tx, ty = opts.tx or ux or 0, opts.ty or uy or 0
     local slv = st.skills[slot]
-    local radius = scfg.radius or 320
-    local targets = sortedEnemies(Bridge.Player.owner(unit), tx, ty, radius, opts.enemies)
+    -- 原生指示圈、伙伴选点和伤害判定共用同一份射程。零射程始终以自身为圆心。
+    local reachLimit = st.dragonForm and scfg.dragonRange or scfg.castRange
+    local radius = areaFor(st, slot)
+    local links
+    local dx, dy = tx - ux, ty - uy
+    local dist = math.sqrt(dx*dx + dy*dy)
+    if reachLimit == 0 or not (dist < math.huge) then
+        tx, ty = ux, uy
+    elseif dist > reachLimit then
+        tx, ty = ux + dx * reachLimit / dist, uy + dy * reachLimit / dist
+    end
+    actualRadius = radius
+    if st.heroId == "H001" and slot == "w" and not st.isAI then
+        tx, ty = safeLeap(unit, st, ux, uy, tx, ty)
+    end
+    local targets
+    if slot == "q" and (st.heroId == "H007" or (st.heroId == "H005" and st.dragonForm)) then
+        local ang, yaw = resolveCastAngle(unit, ux, uy, tx, ty, opts.fromNative)
+        local fan = st.heroId == "H005"
+        castYaw, actualReach, actualHalfW = yaw, reachLimit, fan and scfg.dragonWidth or scfg.halfWidth
+        local dx, dy = math.cos(ang), math.sin(ang)
+        -- 裂箭沿途贯穿，在选点开花。圆心钳在射程内，重叠处只命中一次。
+        if fan then
+            actualRadius = nil
+        else
+            local burstDist = math.min(actualReach, math.sqrt((tx-ux)^2 + (ty-uy)^2))
+            tx, ty = ux + dx*burstDist, uy + dy*burstDist
+            actualRadius = radius
+        end
+        local nearby = sortedEnemies(Bridge.Player.owner(unit), ux, uy, actualReach + math.max(radius, actualHalfW), opts.enemies)
+        targets = {}
+        for i = 1, #nearby do
+            local x, y = Bridge.Unit.getXY(nearby[i])
+            local along = (x-ux)*dx + (y-uy)*dy
+            local across = math.abs((x-ux)*dy - (y-uy)*dx)
+            local width = fan and (55 + (actualHalfW-55)*math.max(0, along)/actualReach) or actualHalfW
+            local burst = not fan and (x-tx)^2 + (y-ty)^2 <= radius^2
+            if burst or (along >= 0 and along <= actualReach and across <= width) then
+                targets[#targets+1] = nearby[i]
+            end
+        end
+    elseif radius == 0 or (slot == "q" and scfg.halfWidth) or (st.heroId == "H001" and slot == "e" and slv < 3) then
+        actualRadius, targets = nil, {}
+    else
+        targets = sortedEnemies(Bridge.Player.owner(unit), tx, ty, radius, opts.enemies)
+    end
     local allies = opts.allies or collectAllies(unit)
     local totalDealt = 0
     local totalHealed = 0
@@ -1466,6 +1597,12 @@ function SpireSkills.cast(unit, slot, opts)
                     if Bridge.Unit.isAlive(unit) then SpireSkills.syncHeroBaseStats(unit) end
                 end,
             })
+            links = {}
+            for i = #targets, 4, -1 do targets[i] = nil end
+            for i, enemy in ipairs(targets) do
+                local x, y = Bridge.Unit.getXY(enemy)
+                links[i] = {ux, uy, x, y}
+            end
             if #targets > 0 then
                 local trapDmg = SpireSkills.computeSkillDamage(unit, "e", 52, 1.0)
                 for i = 1, math.min(3, #targets) do
@@ -1540,43 +1677,38 @@ function SpireSkills.cast(unit, slot, opts)
             -- Q《星芒折射》：沿施法直线穿透 + 折射弹射 + Lv.5 挂星印（大招增伤 +28%）
             local ux, uy = Bridge.Unit.getXY(unit)
             ux, uy = ux or 0, uy or 0
-            local ang
-            if math.abs(tx - ux) < 1 and math.abs(ty - uy) < 1 then
-                local fdeg = Bridge.Unit.getFacing and Bridge.Unit.getFacing(unit) or 0
-                ang = math.rad(fdeg)
-            else
-                ang = math.atan((ty - uy), (tx - ux))
-            end
-            local reach = 680
-            local exEnd, eyEnd = ux + math.cos(ang) * reach, uy + math.sin(ang) * reach
-            local allNear = sortedEnemies(Bridge.Player.owner(unit), ux, uy, reach + 240, opts.enemies)
-            local lineHits = {}
-            local hitSet = {}
-            for i = 1, #allNear do
-                local e = allNear[i]
-                local ex, ey = Bridge.Unit.getXY(e)
-                if distPointToSegmentSq(ex or 0, ey or 0, ux, uy, exEnd, eyEnd) <= 135 * 135 then
-                    lineHits[#lineHits + 1] = e
-                    hitSet[e] = true
+            local ang, yaw = resolveCastAngle(unit, ux, uy, tx, ty, opts.fromNative)
+            local fx, fy = math.cos(ang), math.sin(ang)
+            castYaw, actualReach, actualHalfW, actualRadius = yaw, reachLimit, scfg.halfWidth, nil
+            local cap = (slv >= 3 and 4 or 2) * (st.flags.astral_q_prism and 2 or 1)
+            local pool = sortedEnemies(Bridge.Player.owner(unit), ux, uy, reachLimit + scfg.bounceRange, opts.enemies)
+            local hit, ax, ay, tip = {}, nil, nil, -1
+            for _, e in ipairs(pool) do
+                local x, y = Bridge.Unit.getXY(e)
+                local d = (x-ux)*fx + (y-uy)*fy
+                if d >= 0 and d <= reachLimit and math.abs((x-ux)*fy - (y-uy)*fx) <= actualHalfW then
+                    targets[#targets+1], hit[e] = e, true
+                    if d > tip then tip, ax, ay = d, x, y end
                 end
             end
-            if #lineHits == 0 and #targets > 0 then
-                lineHits = targets
-                for i = 1, #lineHits do hitSet[lineHits[i]] = true end
-            end
-            -- 折射额外光束（基础 2 道，Lv.3 +2，万花折射觉醒翻倍）
-            local bounceCap = (slv >= 3 and 4 or 2) * (st.flags.astral_q_prism and 2 or 1)
-            local bounced = 0
-            for i = 1, #allNear do
-                if bounced >= bounceCap then break end
-                local e = allNear[i]
-                if not hitSet[e] then
-                    lineHits[#lineHits + 1] = e
-                    hitSet[e] = true
-                    bounced = bounced + 1
+            -- 从最远命中点逐跳寻找最近的未命中单位。同距离按已排序的 handleId 决胜。
+            links = {}
+            while ax and #links < cap do
+                local best, bx, by, bestSq
+                for _, e in ipairs(pool) do
+                    if not hit[e] then
+                        local x, y = Bridge.Unit.getXY(e)
+                        local d2 = (x-ax)^2 + (y-ay)^2
+                        if d2 <= scfg.bounceRange^2 and (not bestSq or d2 < bestSq) then
+                            best, bx, by, bestSq = e, x, y, d2
+                        end
+                    end
                 end
+                if not best then break end
+                targets[#targets+1], hit[best] = best, true
+                links[#links+1] = {ax, ay, bx, by}
+                ax, ay = bx, by
             end
-            targets = lineHits
             if st.flags.astral_q_prism then
                 extraMult = extraMult * 1.30
             end
@@ -1591,8 +1723,7 @@ function SpireSkills.cast(unit, slot, opts)
             end
         elseif slot == "w" then
             -- W《星穹引力环》：八芒星环牵引聚怪 + 范围扩大（Lv.3）+ 易伤（Lv.5）+ 专属觉醒灼烧星阵
-            local pullRad = (scfg.radius or 320) * (slv >= 3 and 1.25 or 1.0) * (st.flags.astral_w_burn and 1.30 or 1.0)
-            targets = sortedEnemies(Bridge.Player.owner(unit), tx, ty, pullRad, opts.enemies)
+            local pullRad = radius
             for i = 1, #targets do
                 local tgt = targets[i]
                 if not (Entity.hasTag and Entity.hasTag(tgt, "boss")) and Bridge.Unit.setXY then
@@ -1626,31 +1757,8 @@ function SpireSkills.cast(unit, slot, opts)
             local ux, uy = Bridge.Unit.getXY(unit)
             ux, uy = ux or 0, uy or 0
             castFromX, castFromY = ux, uy
-            local dx, dy = tx - ux, ty - uy
-            local d = math.sqrt(dx * dx + dy * dy)
-            local maxJump = 620
-            local dstX, dstY = tx, ty
-            local blinkYaw
-            if d > maxJump and d > 1 then
-                dstX = ux + (dx / d) * maxJump
-                dstY = uy + (dy / d) * maxJump
-                blinkYaw = math.deg(math.atan(dy, dx))
-            elseif d < 40 then
-                blinkYaw = Bridge.Unit.getFacing and Bridge.Unit.getFacing(unit) or 0
-                local brad = math.rad(blinkYaw)
-                dstX = ux + math.cos(brad) * 260
-                dstY = uy + math.sin(brad) * 260
-            else
-                blinkYaw = math.deg(math.atan(dy, dx))
-            end
-            dstX, dstY = clampToRoom(dstX, dstY)
-            local moveFn = Bridge.Unit.setXYKeepOrder or Bridge.Unit.setXY
-            if moveFn then
-                moveFn(unit, dstX, dstY)
-            end
-            if Bridge.Unit.setFacing then
-                pcall(Bridge.Unit.setFacing, unit, blinkYaw)
-            end
+            local dstX, dstY = safeLeap(unit, st, ux, uy, tx, ty)
+            actualRadius = slv >= 3 and 260 or nil
             tx, ty = dstX, dstY
             local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 520)
             -- E 护盾为「刷新护盾」且随 4.5s Buff 到期消失，严禁无限累加！
@@ -1673,6 +1781,7 @@ function SpireSkills.cast(unit, slot, opts)
             if slv >= 3 then
                 local landTargets = sortedEnemies(Bridge.Player.owner(unit), dstX, dstY, 260, opts.enemies)
                 local popDmg = SpireSkills.computeSkillDamage(unit, "e", 64, 1.0)
+                targets = landTargets
                 for i = 1, #landTargets do
                     local lt = landTargets[i]
                     local res = Damage.fire({
@@ -1782,7 +1891,7 @@ function SpireSkills.cast(unit, slot, opts)
             local tickRawDmg = math.max(8, math.floor(SpireSkills.computeSkillDamage(unit, "r", scfg.baseDmg or 285, extraMult * 1.18) / (totalTicks * 0.55)))
 
             local function doBeamDamageTick(cx, cy, hitX, hitY)
-                local near = sortedEnemies(casterOwner, cx, cy, beamRange + 140, enemyPool)
+                local near = sortedEnemies(casterOwner, cx, cy, beamRange + math.max(165, beamHalfW), enemyPool)
                 local tickSum = 0
                 local hwSq = beamHalfW * beamHalfW
                 local impSq = 165 * 165
@@ -2026,9 +2135,8 @@ function SpireSkills.cast(unit, slot, opts)
             ux, uy = ux or 0, uy or 0
             local ang, deg = resolveCastAngle(unit, ux, uy, tx, ty, opts.fromNative)
             castYaw = deg
-            local reach = 720
-            local halfW = 145
-            actualReach, actualHalfW, actualRadius = reach, halfW, halfW
+            local reach, halfW = reachLimit, scfg.halfWidth
+            actualReach, actualHalfW, actualRadius = reach, halfW, nil
             local rayAngles = st.flags.dafeiyu_q_parallel and { ang, ang + math.rad(22), ang - math.rad(22) } or { ang }
             local allNear = sortedEnemies(Bridge.Player.owner(unit), ux, uy, reach + halfW + 60, opts.enemies)
             local lineHits, hitSet = {}, {}
@@ -2037,11 +2145,7 @@ function SpireSkills.cast(unit, slot, opts)
                 local ex, ey = Bridge.Unit.getXY(e)
                 local hit = false
                 for ri = 1, #rayAngles do
-                    local rBx = ux - math.cos(rayAngles[ri]) * 24
-                    local rBy = uy - math.sin(rayAngles[ri]) * 24
-                    local rxEnd = ux + math.cos(rayAngles[ri]) * reach
-                    local ryEnd = uy + math.sin(rayAngles[ri]) * reach
-                    if distPointToSegmentSq(ex or 0, ey or 0, rBx, rBy, rxEnd, ryEnd) <= halfW * halfW then
+                    if inCorridor(ex, ey, ux, uy, rayAngles[ri], reach, halfW) then
                         hit = true
                         break
                     end
@@ -2053,18 +2157,18 @@ function SpireSkills.cast(unit, slot, opts)
             end
             -- Lv.3 溅射 2 枚追踪水泡（仅溅射至光束主路径周边 260 码内敌人，视觉落点清晰可辨）
             if slv >= 3 and #lineHits > 0 then
-                local rxEnd = ux + math.cos(ang) * reach
-                local ryEnd = uy + math.sin(ang) * reach
                 local splashed = 0
+                links = {}
                 for i = 1, #allNear do
                     if splashed >= 2 then break end
                     local e = allNear[i]
                     if not hitSet[e] then
                         local ex, ey = Bridge.Unit.getXY(e)
-                        if distPointToSegmentSq(ex or 0, ey or 0, ux, uy, rxEnd, ryEnd) <= 260 * 260 then
+                        if inCorridor(ex, ey, ux, uy, ang, reach, 260) then
                             lineHits[#lineHits + 1] = e
                             hitSet[e] = true
                             splashed = splashed + 1
+                            links[splashed] = {ux, uy, ex, ey}
                         end
                     end
                 end
@@ -2083,9 +2187,7 @@ function SpireSkills.cast(unit, slot, opts)
             end
         elseif slot == "w" then
             -- W《思维漩涡》：深海漩涡牵引聚怪 + Lv.3 范围+25%与泡泡定身 + Lv.5 3秒22%易伤 + 长上下文觉醒3段余波
-            local pullRad = (scfg.radius or 330) * (slv >= 3 and 1.25 or 1.0) * (st.flags.dafeiyu_w_context and 1.28 or 1.0)
-            actualRadius = pullRad
-            targets = sortedEnemies(Bridge.Player.owner(unit), tx, ty, pullRad, opts.enemies)
+            local pullRad = radius
             for i = 1, #targets do
                 local tgt = targets[i]
                 local isBoss = Entity.hasTag and Entity.hasTag(tgt, "boss")
@@ -2123,7 +2225,7 @@ function SpireSkills.cast(unit, slot, opts)
             local ux, uy = Bridge.Unit.getXY(unit)
             ux, uy = ux or 0, uy or 0
             castFromX, castFromY = ux, uy
-            local dstX, dstY = whaleLeap(unit, st, ux, uy, tx, ty)
+            local dstX, dstY = safeLeap(unit, st, ux, uy, tx, ty)
             tx, ty = dstX, dstY
             actualRadius = slv >= 3 and 280 or 180
             local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 540)
@@ -2147,6 +2249,7 @@ function SpireSkills.cast(unit, slot, opts)
                 local owner = Bridge.Player.owner(unit)
                 local landTargets = sortedEnemies(owner, dstX, dstY, 280, opts.enemies)
                 local popDmg = SpireSkills.computeSkillDamage(unit, "e", 66, 1.0)
+                targets = landTargets
                 for i = 1, #landTargets do
                     local lt = landTargets[i]
                     if lt ~= unit and (not Bridge.Unit.isEnemy or Bridge.Unit.isEnemy(lt, owner)) then
@@ -2183,7 +2286,7 @@ function SpireSkills.cast(unit, slot, opts)
         elseif slot == "r" then
             -- R《巨鲸吞海·深度共振》：大肥鱼轻盈浮空咏唱，召唤巨型发光蓝鲸破浪三~四段连环潮汐喷泉砸地！
             stopWhaleUlt(unit, true)
-            local ultRad = (scfg.radius or 450) * (slv >= 2 and 1.22 or 1.0)
+            local ultRad = radius
             actualRadius = ultRad
             local waveCount = slv >= 2 and 4 or 3
             local totalDur = slv >= 2 and 2.35 or 1.80
@@ -2345,19 +2448,15 @@ function SpireSkills.cast(unit, slot, opts)
             -- Q《流光剑舞》：宽刃横扫叠韶光；岁华浮空态进化为 660 码穿透龙辉剑气(+28%伤害)
             local ang, deg = resolveCastAngle(unit, hx, hy, tx, ty, opts.fromNative)
             castYaw = deg
-            local reach = inIncarnation and 660 or 440
-            local halfW = 165
-            actualReach, actualHalfW, actualRadius = reach, halfW, halfW
+            local reach = inIncarnation and reachLimit or scfg.groundReach
+            local halfW = scfg.halfWidth
+            actualReach, actualHalfW, actualRadius = reach, halfW, nil
             local near = sortedEnemies(Bridge.Player.owner(unit), hx, hy, reach + halfW + 40, opts.enemies)
             local lineHits = {}
-            local rxEnd = hx + math.cos(ang) * reach
-            local ryEnd = hy + math.sin(ang) * reach
-            local rBx = hx - math.cos(ang) * 28
-            local rBy = hy - math.sin(ang) * 28
             for i = 1, #near do
                 local e = near[i]
                 local ex, ey = Bridge.Unit.getXY(e)
-                if distPointToSegmentSq(ex or 0, ey or 0, rBx, rBy, rxEnd, ryEnd) <= halfW * halfW then
+                if inCorridor(ex, ey, hx, hy, ang, reach, halfW) then
                     lineHits[#lineHits + 1] = e
                 end
             end
@@ -2465,10 +2564,12 @@ function SpireSkills.cast(unit, slot, opts)
             extraMult = extraMult * (1.0 + consumed * 0.045)
             local ang, deg, rawDist = resolveCastAngle(unit, hx, hy, tx, ty, opts.fromNative)
             castYaw = deg
-            local horizDist = math.max(260, math.min(rawDist >= 24 and rawDist or 520, 760))
+            local horizDist = math.min(rawDist >= 24 and rawDist or 520, reachLimit)
             local endX, endY = clampToRoom(hx + math.cos(ang) * horizDist, hy + math.sin(ang) * horizDist)
             local hdx, hdy = endX - hx, endY - hy
-            local clampedHoriz = math.max(120, math.sqrt(hdx * hdx + hdy * hdy))
+            local clampedHoriz = math.sqrt(hdx * hdx + hdy * hdy)
+            if clampedHoriz > 0 then ang, deg = math.atan(hdy, hdx), math.deg(math.atan(hdy, hdx)) end
+            castYaw = deg
             if Bridge.Unit.setFacing then pcall(Bridge.Unit.setFacing, unit, deg) end
 
             local terZ = function(x, y)
@@ -2480,13 +2581,13 @@ function SpireSkills.cast(unit, slot, opts)
             local ratio = math.max(0.0, math.min(1.0, consumed / 40.0))
             local dragonScale = 0.78 + ratio * 0.22
             local dragonBaseZ = terZ(hx, hy) + (inIncarnation and 38 or 12)
-            local mouthFwd = math.min(125.0 * dragonScale, math.max(40.0, clampedHoriz - 120.0))
+            local mouthFwd = math.min(125.0 * dragonScale, clampedHoriz * 0.45)
             local mouthX = hx + math.cos(ang) * mouthFwd
             local mouthY = hy + math.sin(ang) * mouthFwd
             local mouthZ = dragonBaseZ + 165.0 * dragonScale
             local dstZ = terZ(endX, endY) + 18
             local bDx, bDy = endX - mouthX, endY - mouthY
-            local beamHoriz = math.max(80, math.sqrt(bDx * bDx + bDy * bDy))
+            local beamHoriz = math.sqrt(bDx * bDx + bDy * bDy)
             local beamYaw = math.deg(math.atan(bDy, bDx))
             local dz = mouthZ - dstZ
             local dist3D = math.sqrt(beamHoriz * beamHoriz + dz * dz)
@@ -2494,20 +2595,18 @@ function SpireSkills.cast(unit, slot, opts)
             local scaleX = dist3D / 760.0
 
             local halfW = 145 + consumed * 1.2
-            local endRad = 240 + consumed * 2.0
+            local endRad = radius
             actualReach, actualHalfW, actualRadius = clampedHoriz, halfW, endRad
 
             -- 合并射线走廊命中 + 终点爆炸区命中（按 handleId 确定性排序去重）
             local cOwner = Bridge.Player.owner(unit)
             local poolAll = sortedEnemies(cOwner, hx, hy, clampedHoriz + endRad + 60, opts.enemies)
             local eHits, hitSet = {}, {}
-            local rBx = hx - math.cos(ang) * 24
-            local rBy = hy - math.sin(ang) * 24
             for i = 1, #poolAll do
                 local e = poolAll[i]
                 local ex, ey = Bridge.Unit.getXY(e)
                 ex, ey = ex or 0, ey or 0
-                local inBeam = distPointToSegmentSq(ex, ey, rBx, rBy, endX, endY) <= halfW * halfW
+                local inBeam = inCorridor(ex, ey, hx, hy, ang, clampedHoriz, halfW)
                 local ddx, ddy = ex - endX, ey - endY
                 local inEnd = (ddx * ddx + ddy * ddy) <= endRad * endRad
                 if inBeam or inEnd then
@@ -2556,6 +2655,7 @@ function SpireSkills.cast(unit, slot, opts)
                 end
             end
 
+            tx, ty = endX, endY
             jinhsiBeam = {
                 dragonX = hx,
                 dragonY = hy,
@@ -2709,6 +2809,34 @@ function SpireSkills.cast(unit, slot, opts)
         end
     end
 
+    local linked, marks = matchCombo(st, slot, targets, hcfg.combo)
+    local combo
+    if linked then
+        local x, y = Bridge.Unit.getXY(linked[1])
+        combo = { name = hcfg.combo.name, x = x, y = y, count = #linked }
+        if st.heroId == "H001" then
+            local hp, cap = Bridge.Unit.getHp(unit), Bridge.Unit.getMaxHp(unit)
+            totalHealed = math.min(cap - hp, math.floor(cap * 0.06))
+            Bridge.Unit.setHp(unit, hp + totalHealed)
+        elseif st.heroId == "H004" or st.heroId == "H009" then
+            for i = 1, #linked do
+                if not Entity.hasTag(linked[i], "boss") then
+                    BuffManager.apply(linked[i], { key = "combo_" .. st.heroId,
+                        duration = st.heroId == "H004" and 0.8 or 1.0, pausesUnit = true })
+                end
+            end
+        elseif st.heroId == "H010" or (st.heroId == "H005" and not st.dragonForm) then
+            local refund = st.heroId == "H010" and math.min(32, #linked * 8) or 24
+            st.mana = math.min(st.maxMana, st.mana + refund)
+            syncUnitMana(unit, st)
+        elseif st.heroId == "H008" and not giantSword then
+            giantSword, st.qiStacks = true, 0
+            extraMult = extraMult * (1 + scfg.giantSwordBonus)
+        elseif st.heroId == "H011" then
+            shieldGranted = applyShield(st, Bridge.Unit.getMaxHp(unit) * 0.16, 4)
+        end
+    end
+
     if (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") and not (st.heroId == "H010" and slot == "r") and not (st.heroId == "H011" and slot == "r") then
         local rawDmg = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
         local forcedCritMult = nil
@@ -2723,6 +2851,13 @@ function SpireSkills.cast(unit, slot, opts)
             local vulnBuff = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln") or BuffManager.get(tgt, "jinhsi_vuln") or BuffManager.get(tgt, "astral_vuln")
             local sunderBuff = BuffManager.get(tgt, "warlord_sunder")
             local finalAmt = rawDmg
+            if marks and marks[tgt] then
+                if st.heroId == "H007" then
+                    finalAmt = math.floor(finalAmt * (1 + scfg.markBonus))
+                elseif st.heroId == "H005" and st.dragonForm then
+                    finalAmt = math.floor(finalAmt * 1.20)
+                end
+            end
             if st.heroId == "H010" and slot == "w" then
                 local markB = BuffManager.get(tgt, "dafeiyu_mark")
                 if markB and markB.data and markB.data.ampBonus then
@@ -2772,8 +2907,19 @@ function SpireSkills.cast(unit, slot, opts)
         end
     end
 
+    local highlights
+    if slot == hcfg.combo.opener and st.combo and (st.skills[hcfg.combo.finisher] or 0) > 0 then
+        highlights = {}
+        for i = 1, #targets do
+            if Bridge.Unit.isAlive(targets[i]) then
+                highlights[#highlights+1] = targets[i]
+                if #highlights == 3 then break end
+            end
+        end
+    end
     SpireSkills.syncHeroSpec(unit)
     EventBus.emit("ON_SPELL_CAST", {
+        highlights = highlights,
         unit = unit,
         caster = unit,
         heroId = st.heroId,
@@ -2793,12 +2939,14 @@ function SpireSkills.cast(unit, slot, opts)
         jinhsiBeam = jinhsiBeam,
         jinhsiIncarnation = jinhsiIncarnation,
         actualRadius = actualRadius,
+        links = links,
         actualReach = actualReach,
         actualHalfW = actualHalfW,
         castYaw = castYaw,
         dealt = totalDealt,
         healed = totalHealed,
         shield = shieldGranted,
+        combo = combo,
         targetsHit = #targets,
     })
 
@@ -2808,6 +2956,7 @@ function SpireSkills.cast(unit, slot, opts)
         dealt = totalDealt,
         healed = totalHealed,
         shield = shieldGranted,
+        combo = combo,
         targetsHit = #targets,
     }
 end

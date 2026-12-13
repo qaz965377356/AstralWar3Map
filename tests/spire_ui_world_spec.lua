@@ -415,7 +415,7 @@ do
     local before = w.effectsCreated
     world.tick(.5, state)
     world.tick(.5, state)
-    eq(w.effectsCreated, before + 2, "each mantle attaches only once")
+    eq(w.effectsCreated, before, "skinned hero capes need no duplicate effect handles")
     local timers = #w.afterTimers
     w.onOrder(ai, 851971, north)
     w.onOrder(hero, 851971, state.roomEnemies[1])
@@ -441,7 +441,7 @@ do
     mode.finishMatch("victory")
     assert(pending.cancelled)
     for _, u in ipairs(w.fountains) do eq(u.hp, 0, "building removed") end
-    eq(w.effectsCreated, w.effectsDestroyed, "no spring or mantle leaks")
+    eq(w.effectsCreated, w.effectsDestroyed, "no spring or hero effect leaks")
 end
 
 do
@@ -456,6 +456,11 @@ do
         local paths = table.concat(w.bursts,",")
         assert(paths:find(test[3].."Seal.mdx",1,true), test[1])
         assert(not paths:find("TelegraphCircle",1,true), "no hostile marker for ally casts")
+        w.bursts = {}
+        director.playHeroSkill(test[1], "q", 180, 0, { caster = {x=0,y=0},
+            combo = {name="连招",x=150,y=10,count=3} })
+        local _, count = table.concat(w.bursts,","):gsub(test[3].."Coda%.mdx", "")
+        eq(count, 1, "one signature per combo, independent of target count")
     end
     director.clearAll()
 end

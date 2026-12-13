@@ -15,6 +15,11 @@ package.path = SCRIPT_DIR .. "?.lua;tools/ui_studio/?.lua;scripts/?.lua;scripts/
 local json = require "json_codec"
 
 local HERO_MODEL_BY_ID = {
+    H001 = "warlord/models/RiftMarshal.mdx",
+    H004 = "aegis/models/SunBastion.mdx",
+    H005 = "dragonknight/models/EmberHeir.mdx",
+    H006 = "dragonknight/models/WyrmAscendant.mdx",
+    H007 = "ranger/models/WindKestrel.mdx",
     H008 = "swordimmortal/models/SwordImmortal.mdx",
     H009 = "astral/models/AstralMaiden.mdx",
     H010 = "dafeiyu/models/DeepSeekWhale.mdx",
@@ -443,6 +448,7 @@ local function recordSkill(req)
         local e = RealXgEffect.create(modelPath, x, y, createOpts)
         if type(e) == "table" then e._creating = false; e._curBatch = nil end
         if e ~= nil then
+            e.pathEnd = createOpts and createOpts.pathEnd
             VirtualTimer.after(dur or 1.0, function() RealXgEffect.destroy(e) end)
         end
         return e
@@ -469,6 +475,8 @@ local function recordSkill(req)
         end
         return e
     end
+
+    BridgeEffect.setScale = RealXgEffect.setScale
 
     function BridgeEffect.setTransform(e, yawDeg, pitchDeg, sx, sy, sz)
         RealXgEffect.setTransform(e, yawDeg, pitchDeg, sx, sy, sz)
@@ -704,10 +712,13 @@ local function recordSkill(req)
             giantSword = evt.giantSword,
             dragonForm = evt.dragonForm,
             parallelQ = evt.parallelQ,
+            links = evt.links,
             actualRadius = evt.actualRadius,
             actualReach = evt.actualReach,
             actualHalfW = evt.actualHalfW,
             castYaw = evt.castYaw,
+            combo = evt.combo,
+            highlights = evt.highlights,
             jinhsiBeam = evt.jinhsiBeam,
             jinhsiIncarnation = evt.jinhsiIncarnation,
         })
@@ -803,6 +814,7 @@ local function recordSkill(req)
                     size = roundN(e.size or 1.0, 3),
                     speed = roundN(e.speed or 1.0, 3),
                     mat4 = makeMat4ColMajor(e),
+                    pathEnd = e.pathEnd,
                     pitchDeg = e.lastPitchDeg ~= nil and roundN(e.lastPitchDeg, 2) or nil,
                     yawDeg = e.lastYawDeg ~= nil and roundN(e.lastYawDeg, 2) or nil,
                     scaleX = e.lastScaleX ~= nil and roundN(e.lastScaleX, 3) or nil,
@@ -871,6 +883,8 @@ local function recordSkill(req)
     -- Fire real SpireSkills.cast!
     inCastSync = true
     local castOk, castRes = xpcall(function()
+        local skill = Balance.heroes[heroId].skills[slot]
+        if skill and skill.animation then BridgeMock.Unit.setAnimation(casterUnit, skill.animation) end
         return SpireSkills.cast(casterUnit, slot, { tx = targetX, ty = targetY, fromNative = true })
     end, debug.traceback)
     inCastSync = false

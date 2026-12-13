@@ -192,7 +192,7 @@ function main takes nothing returns nothing
     call NewSoundEnvironment("Default")
     call SetAmbientDaySound("LordaeronSummerDay")
     call SetAmbientNightSound("LordaeronSummerNight")
-    call SetMapMusic("Music", true, 0)
+    call ClearMapMusic()
     call CreateAllUnits()
     call InitBlizzard()
 

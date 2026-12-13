@@ -7,6 +7,7 @@ local Buffs = require "core.buff_manager"
 local Damage = require "core.damage_pipeline"
 local Draft = require "systems.draft_system"
 local Skills = require "modules.spire_skills"
+local Director = require "modules.spire_vfx_director"
 local Content = require "config.spire_content_cfg"
 local Tactics = {}
 
@@ -84,6 +85,7 @@ function Tactics.afterHit(ctx, now)
         for _, target in ipairs(nearby(hero, ctx.target, 320)) do
             if target ~= ctx.target then
                 st.chainReady = now + 0.5
+                Director.playProc("bolt", Bridge.Unit.getXY(target))
                 strike(hero, target, ctx.finalAmount * 0.45, "thunder")
                 break
             end
@@ -110,6 +112,7 @@ function Tactics.cast(event)
     st.novaCounter = ((st.novaCounter or 0) + 1) % 3
     if st.novaCounter ~= 0 then return end
     local power = Skills.computeSkillDamage(hero, "q", 72, 1)
+    Director.playProc("nova", Bridge.Unit.getXY(hero))
     for _, target in ipairs(nearby(hero, hero, 360)) do
         slow(target)
         strike(hero, target, power, "frost")
@@ -128,7 +131,9 @@ function Tactics.tick(hero, dt)
     if st.thornsPending then
         st.thornsPending = false
         local power = Skills.computeSkillDamage(hero, "q", 48, 1)
-        for _, target in ipairs(nearby(hero, hero, 260)) do strike(hero, target, power, "light") end
+        local targets = nearby(hero, hero, 260)
+        if #targets > 0 then Director.playProc("thorns", Bridge.Unit.getXY(hero)) end
+        for _, target in ipairs(targets) do strike(hero, target, power, "light") end
     end
     if not st.flags.mech_auto_orb then return end
     st.orbTime = (st.orbTime or 0) + dt
@@ -142,6 +147,7 @@ function Tactics.tick(hero, dt)
         if not best or d < best then nearest, best = target, d end
     end
     if nearest then
+        Director.playProc("orb", Bridge.Unit.getXY(nearest))
         strike(hero, nearest, Skills.computeSkillDamage(hero, "q", 110, 1), "light")
     end
 end

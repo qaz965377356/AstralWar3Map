@@ -1,7 +1,6 @@
 ---[L3] 《碎渊高塔》三幕首领与终焉决战
----  * Act 1 (5F 骸骨领主): 8.5s 多点名地刺红圈 + 13.5s 狂袭冲锋与 2.2s 失衡易伤 (+20%)
----  * Act 2 (10F 霜骸大巫妖): 9.5s 极寒分摊圈(2人减伤+激励) + 15s 寒冰囚笼(击碎解冻返全队20%CD)
----  * Act 3 (15F+ 深渊魔王): 9s 双火环 + 14s 深渊炽链(拉断反噬3.5%HP) + 19s 末日陨石与星穹庇护圈
+---  * 噬骨领主：直线地刺、冲锋失衡。霜骸：分摊、囚笼，孤狼可跑出冰圈。
+---  * 行刑者：十字狱火、炽链、陨石。主宰：封泉、核心、镜像回响、狂暴。
 local Bridge = require "bridge.engine_bridge"
 local Entity = require "core.entity"
 local AttrManager = require "core.attr_manager"
@@ -10,7 +9,6 @@ local Damage = require "core.damage_pipeline"
 local Match = require "core.match_state"
 local SpireSkills = require "modules.spire_skills"
 local AIPartner = require "modules.spire_ai_partner"
-local SpireWorld = require "modules.spire_world"
 
 local BossAI = {}
 
@@ -118,7 +116,19 @@ local function collectAliveAllies(humanPids, includeAI)
     return out
 end
 
-local function dealBossSkillDamage(boss, target, dmg)
+-- 按最大生命补足高成长局的威胁，提前挑战时封顶，再走护盾和双抗。
+local function heavyHit(target, base, fraction)
+    local hp = Bridge.Unit.getMaxHp(target)
+    return math.floor(math.min(hp * 0.46, base + hp * fraction))
+end
+
+-- 重击一半受魔抗影响、一半穿透，合为一次受击，避免重复触发反震。
+local function mitigateHeavy(target, amount)
+    local stats = Damage.getTargetStats(target)
+    return (amount + Damage.applyMagicResist(amount, stats and stats.magRes)) * 0.5
+end
+
+local function dealBossSkillDamage(boss, target, dmg, heavy)
     if not boss or not target or not Bridge.Unit.isAlive(target) or dmg <= 0 then
         return 0
     end
@@ -127,7 +137,8 @@ local function dealBossSkillDamage(boss, target, dmg)
         Damage.fire({
             source = boss,
             target = target,
-            amount = after,
+            amount = heavy and mitigateHeavy(target, after) or after,
+            ignoreResist = heavy == true,
             type = "magic",
             isSecondary = true,
         })
@@ -154,7 +165,8 @@ function BossAI.clear()
     if _ctx and _ctx.prisons then
         for i = 1, #_ctx.prisons do
             local pr = _ctx.prisons[i]
-            if pr.fx then destroyTrackedFx(pr.fx) end
+            BuffManager.remove(pr.targetHero, "boss_ice_prison")
+            Entity.unregister(pr.unit)
             if pr.unit and Bridge.Unit.isAlive(pr.unit) and Bridge.Unit.remove then
                 pcall(Bridge.Unit.remove, pr.unit)
             end
@@ -177,7 +189,7 @@ function BossAI.start(bossUnit, floor, room, humanPids, fstats)
         room = room,
         humanPids = humanPids or { 0 },
         fstats = fstats,
-        shockTimer = act == 2 and 5 or 0,
+        shockTimer = 7,
         specialTimer = act == 1 and 8.5 or 0,
         meteorTimer = 0,
         targetCursor = 0,
@@ -191,6 +203,17 @@ end
 
 function BossAI.getActiveState()
     return _ctx
+end
+
+local shockFraction = {0.30, 0.40, 0.36}
+local finalFraction = 0.44
+
+function BossAI.previewHeavyHit(target)
+    local cfg = _ctx.fstats.boss
+    local raw = cfg.isFinal and heavyHit(target, 0, finalFraction)
+        or heavyHit(target, math.floor(cfg.atk * cfg.shockMult), shockFraction[_ctx.act])
+    local stats = Damage.getTargetStats(target)
+    return mitigateHeavy(target, raw * (1 - (stats and stats.dmgReduce or 0) / 100))
 end
 
 function BossAI.getBossVulnerabilityMult()
@@ -207,7 +230,7 @@ function BossAI.isUnitInSanctuary(unit)
     end
     local ux, uy = Bridge.Unit.getXY(unit)
     local sc = _ctx.sanctuary
-    return dist(ux, uy, sc.x, sc.y) <= (sc.radius or 230)
+    return dist(ux, uy, sc.x, sc.y) <= sc.radius
 end
 
 -- ============================================================================
@@ -248,7 +271,7 @@ function BossAI.triggerCharge(targetX, targetY)
         for i = 1, #victims do
             local vx, vy = Bridge.Unit.getXY(victims[i])
             if dist(vx, vy, cx, cy) <= 230 then
-                dealBossSkillDamage(boss, victims[i], chargeDmg)
+                dealBossSkillDamage(boss, victims[i], heavyHit(victims[i], chargeDmg, 0.26), true)
             end
         end
         -- 冲锋撞地后进入 2.2s 失衡破防期（承受伤害 +20%）
@@ -272,22 +295,21 @@ function BossAI.triggerFrostShare(targetUnit)
     local bcfg = c.fstats.boss
     local tx, ty = Bridge.Unit.getXY(targetUnit)
     tx, ty = clampToRoom(tx or c.room.cx, ty or c.room.cy, c.room)
-    local totalDmg = math.floor((bcfg.atk or 470) * 2.15)
-    local isSoloNoAI = (#c.humanPids <= 1 and AIPartner.getUnit() == nil)
-    if isSoloNoAI then
-        totalDmg = math.floor(totalDmg * 0.65)
-    end
-
-    local ringFx = trackFx(VFX.frostRing, tx, ty, 260 / 200.0)
+    local totalDmg = math.floor((bcfg.atk or 470) * (bcfg.shockMult or 2.15))
+    local solo = #collectAliveAllies(c.humanPids, true) < 2
+    local ringFx = trackFx(solo and VFX.telegraph or VFX.frostRing, tx, ty, 260 / 200.0)
+    c.share = { unit = targetUnit, fx = ringFx, solo = solo }
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-        Bridge.Player.broadcast("|cff5ce1e6【首领技能 · 极寒分摊！】|r2.4 秒后引爆冰环，队友快靠拢圈内分摊伤害并获增伤激励！", 4.0)
+        Bridge.Player.broadcast(solo and "|cff74c0fc【霜爆】|r离开红圈，2.4 秒后冻结原地！"
+            or "|cff5ce1e6【极寒分摊】|r靠近被点名的队友，2.4 秒后分摊伤害并获得增伤！", 3.0)
     end
 
     scheduleAfter(2.4, function()
+        c.share = nil
         destroyTrackedFx(ringFx)
         if not Bridge.Unit.isAlive(boss) then return end
         local rx, ry = tx, ty
-        if Bridge.Unit.isAlive(targetUnit) then
+        if not solo and Bridge.Unit.isAlive(targetUnit) then
             rx, ry = Bridge.Unit.getXY(targetUnit)
             rx, ry = clampToRoom(rx or tx, ry or ty, c.room)
         end
@@ -303,15 +325,14 @@ function BossAI.triggerFrostShare(targetUnit)
                 inside[#inside + 1] = allies[i]
             end
         end
-        if #inside == 0 and Bridge.Unit.isAlive(targetUnit) then
-            inside[1] = targetUnit
-        end
-        local shared = (#inside >= 2)
-        local finalPool = shared and math.floor(totalDmg * 0.60) or totalDmg
-        local perHeroDmg = math.max(1, math.floor(finalPool / math.max(1, #inside)))
+        local shared = not solo and #inside >= 2
         for i = 1, #inside do
             local u = inside[i]
-            dealBossSkillDamage(boss, u, perHeroDmg)
+            local hit = heavyHit(u, totalDmg, solo and 0.31 or shockFraction[2])
+            dealBossSkillDamage(boss, u, shared and math.floor(hit * 0.60 / #inside) or hit, not shared)
+            if solo and Bridge.Unit.isAlive(u) then
+                BuffManager.apply(u, { key = "frost_snap", duration = 0.8, pausesUnit = true })
+            end
             if shared and Bridge.Unit.isAlive(u) then
                 local pid = Entity.getHeroPid(u)
                 if pid ~= nil then
@@ -371,6 +392,7 @@ function BossAI.triggerIcePrison(targetHero)
             if c.prisons[i] == rec then
                 table.remove(c.prisons, i)
                 destroyTrackedFx(rec.fx)
+                Entity.unregister(rec.unit)
                 if Bridge.Unit.isAlive(rec.unit) and Bridge.Unit.remove then
                     pcall(Bridge.Unit.remove, rec.unit)
                 end
@@ -389,12 +411,11 @@ function BossAI.onUnitDeath(victim)
         local rec = _ctx.prisons[i]
         if rec.unit == victim then
             table.remove(_ctx.prisons, i)
+            Entity.unregister(rec.unit)
             destroyTrackedFx(rec.fx)
             -- 立刻解除被冰封队友的眩晕，回血 12%，并返还全队 20% 当前冷却
             if rec.targetHero and Bridge.Unit.isAlive(rec.targetHero) then
-                if Bridge.Unit.setPaused then
-                    Bridge.Unit.setPaused(rec.targetHero, false)
-                end
+                BuffManager.remove(rec.targetHero, "boss_ice_prison")
                 local mh = Bridge.Unit.getMaxHp(rec.targetHero) or 600
                 Bridge.Unit.setHp(rec.targetHero, math.min(mh, (Bridge.Unit.getHp(rec.targetHero) or mh) + math.floor(mh * 0.12)))
             end
@@ -434,8 +455,11 @@ function BossAI.triggerAbyssChain(u1, u2)
     local x1, y1 = Bridge.Unit.getXY(u1)
     local ax, ay = x1 or c.room.cx, y1 or c.room.cy
     if u2 == nil or not Bridge.Unit.isAlive(u2) then
+        u2 = nil
         -- 单人局绑锚点在玩家身旁 120 码，跑离 >= 420 码即拉断反噬
         ax, ay = clampToRoom(ax + 100, ay + 60, c.room)
+    else
+        ax, ay = Bridge.Unit.getXY(u2)
     end
     if c.chain then
         destroyTrackedFx(c.chain.fx1)
@@ -446,8 +470,8 @@ function BossAI.triggerAbyssChain(u1, u2)
         u2 = u2,
         anchorX = ax,
         anchorY = ay,
-        fx1 = trackFx(VFX.fireBurst, x1 or 0, y1 or 0, 0.9),
-        fx2 = trackFx(VFX.fireBurst, ax, ay, 0.9),
+        fx1 = trackFx(VFX.telegraph, x1, y1, 0.63),
+        fx2 = trackFx(VFX.telegraph, ax, ay, 0.63),
         remain = 5.0,
     }
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
@@ -465,9 +489,12 @@ function BossAI.triggerDoomMeteor()
     end
     local c = _ctx
     local boss = c.boss
-    local safeX, safeY = clampToRoom(c.room.cx + ((c.targetCursor % 2 == 0) and -240 or 240), c.room.cy - 120, c.room)
+    local allies = collectAliveAllies(c.humanPids, false)
+    if #allies == 0 then return false end
+    local x, y = Bridge.Unit.getXY(allies[c.targetCursor % #allies + 1])
+    local safeX, safeY = clampToRoom(x + (x > c.room.cx and -390 or 390), y, c.room)
     local safeRad = 240
-    c.sanctuary = { x = safeX, y = safeY, rad = safeRad }
+    c.sanctuary = { x = safeX, y = safeY, radius = safeRad }
     local fxBeam = trackFx(VFX.beam, safeX, safeY, 1.55)
     local fxAura = trackFx(VFX.holyAura, safeX, safeY, 1.45)
 
@@ -511,7 +538,7 @@ function BossAI.triggerDoomMeteor()
                 end
             else
                 local dmg = math.max(80, math.floor((Bridge.Unit.getMaxHp(u) or 600) * 0.35))
-                dealBossSkillDamage(boss, u, dmg)
+                dealBossSkillDamage(boss, u, dmg, true)
             end
         end
     end)
@@ -521,17 +548,61 @@ end
 -- ============================================================================
 -- 主 Tick 推进（每 0.5s 由模式驱动）
 -- ============================================================================
--- 终焉首领独立循环。预警记录施法位置，移动离开后不会被追踪。
-local function echo(c, x, y, radius, label, fraction)
-    SpireWorld.triggerHazardRing(x, y, radius, 1.8, label, function()
+-- 预警与命中共用同一组固定圆心。一次施法只结算一次，转场时随 Boss 清理。
+local function telegraph(c, points, radius, label, fraction, base, delay)
+    delay = delay or 1.8
+    for i, point in ipairs(points) do
+        point.fx = trackFx(VFX.telegraph, point.x, point.y, radius / 200)
+        AIPartner.registerDangerZone(point.x, point.y, radius, delay)
+        if (i == 1 or c.fstats.boss.isFinal) and Bridge.Effect.floatText then
+            Bridge.Effect.floatText(label, point.x, point.y, {
+                r = 255, g = 111, b = 72, size = 0.023, lifespan = delay, fadepoint = delay - 0.5,
+            })
+        end
+    end
+    scheduleAfter(delay, function()
+        for _, p in ipairs(points) do destroyTrackedFx(p.fx) end
         if _ctx ~= c or not Bridge.Unit.isAlive(c.boss) then return end
+        for i, p in ipairs(points) do
+            local model = c.act == 1 and VFX.shockRing or (c.act == 2 and VFX.frostNova or VFX.fireBurst)
+            Bridge.Effect.timed(model, p.x, p.y, 0.82, radius / 155, {core = i == 1})
+        end
+        playSfx(SFX.quake, points[1].x, points[1].y)
         for _, unit in ipairs(collectAliveAllies(c.humanPids, true)) do
             local ux, uy = Bridge.Unit.getXY(unit)
-            if dist(x, y, ux, uy) <= radius then
-                dealBossSkillDamage(c.boss, unit, math.floor(Bridge.Unit.getMaxHp(unit) * fraction))
+            for _, p in ipairs(points) do
+                if dist(p.x, p.y, ux, uy) <= radius then
+                    dealBossSkillDamage(c.boss, unit, heavyHit(unit, base or 0, fraction), true)
+                    break
+                end
             end
         end
     end)
+end
+
+local function signature(c, target, base, enraged)
+    local x, y = Bridge.Unit.getXY(target)
+    local points = {{x=x, y=y}}
+    local windup = enraged and 1.45 or 1.8
+    if c.act == 1 then
+        local bx, by = Bridge.Unit.getXY(c.boss)
+        local angle = math.atan(y-by, x-bx)
+        for _, step in ipairs({-2, -1, 1, 2}) do
+            points[#points+1] = {x=x+step*235*math.cos(angle), y=y+step*235*math.sin(angle)}
+        end
+        telegraph(c, points, 155, "裂地刺 · 向侧面躲", shockFraction[1], base, windup)
+    elseif c.act == 2 then
+        -- 三点夹击，孤狼可以从南北缺口离开。
+        points[2], points[3] = {x=x-300,y=y}, {x=x+300,y=y}
+        telegraph(c, points, 200, "冰棱 · 上下躲避", 0.32, base, windup)
+    else
+        local offset = enraged and math.pi / 4 or 0
+        for i = 0, 3 do
+            local angle = offset + i * math.pi / 2
+            points[#points+1] = {x=x+290*math.cos(angle), y=y+290*math.sin(angle)}
+        end
+        telegraph(c, points, 185, enraged and "斜十字 · 直走" or "十字狱火 · 斜走", shockFraction[3], base, windup)
+    end
 end
 
 function BossAI.isFountainSealed(index)
@@ -546,7 +617,7 @@ function BossAI.onHeroCast(event)
     c.echoCd = 4
     local x, y = Bridge.Unit.getXY(event.unit)
     local radius = event.slot == "r" and 420 or 280
-    echo(c, event.fromX or x, event.fromY or y, radius, "镜像回响 · 离开施法点", 0.32)
+    telegraph(c, {{x=event.fromX or x, y=event.fromY or y}}, radius, "镜像回响 · 离开施法点", 0.36)
 end
 
 local function tickFinal(c, dt, state, humans)
@@ -573,21 +644,23 @@ local function tickFinal(c, dt, state, humans)
     if c.pulse > 0 or c.sanctuary then return end
     if c.finalPhase == 1 then
         c.sealed = (c.sealed or 0) % #c.room.fountains + 1
-        Bridge.Player.broadcast("【侵蚀】" .. c.room.fountains[c.sealed].label .. " 暂停恢复 8 秒，前往其他圣泉。", 4)
-        c.pulse = 8
-    elseif c.finalPhase == 2 then
-        c.pulse = 7
-    elseif c.finalPhase == 3 then
+        Bridge.Player.broadcast("【侵蚀】" .. c.room.fountains[c.sealed].label .. " 暂停恢复 6 秒，前往其他圣泉。", 4)
         c.pulse = 6
+    elseif c.finalPhase == 2 then
+        c.pulse = 5
+    elseif c.finalPhase == 3 then
+        c.pulse = 4.5
     else
         c.pulse = 3
     end
     local count = c.finalPhase == 4 and #humans or 1
+    local points = {}
     for _ = 1, count do
         c.targetCursor = c.targetCursor % #humans + 1
         local x, y = Bridge.Unit.getXY(humans[c.targetCursor])
-        echo(c, x, y, 320, "终焉冲击", c.finalPhase == 4 and 0.40 or 0.28)
+        points[#points+1] = {x=x, y=y}
     end
+    telegraph(c, points, 320, "终焉冲击", c.finalPhase == 4 and finalFraction or 0.34)
 end
 
 function BossAI.tick(dt, modeState)
@@ -604,6 +677,10 @@ function BossAI.tick(dt, modeState)
         c.staggerVulnRemain = math.max(0, c.staggerVulnRemain - dt)
     end
 
+    if c.share and not c.share.solo and c.share.fx and Bridge.Effect.move and Bridge.Unit.isAlive(c.share.unit) then
+        local x, y = Bridge.Unit.getXY(c.share.unit)
+        Bridge.Effect.move(c.share.fx, x, y)
+    end
     -- 推进深渊炽链检测
     if c.chain ~= nil then
         local ch = c.chain
@@ -638,17 +715,16 @@ function BossAI.tick(dt, modeState)
                     Bridge.Player.broadcast(string.format("|cff4ade80【深渊炽链扯断！】|r反噬魔王造成 %d 伤害！", backlash), 3.8)
                 end
             else
-                local burn = math.max(15, math.floor((Bridge.Unit.getMaxHp(ch.u1) or 600) * 0.025))
-                dealBossSkillDamage(boss, ch.u1, burn)
+                dealBossSkillDamage(boss, ch.u1, math.floor(Bridge.Unit.getMaxHp(ch.u1) * 0.045))
                 if ch.u2 ~= nil then
-                    dealBossSkillDamage(boss, ch.u2, burn)
+                    dealBossSkillDamage(boss, ch.u2, math.floor(Bridge.Unit.getMaxHp(ch.u2) * 0.045))
                 end
             end
         end
     end
 
     local aliveHumans = collectAliveAllies(c.humanPids, false)
-    if #aliveHumans == 0 then
+    if #aliveHumans == 0 or _ctx ~= c or not Bridge.Unit.isAlive(boss) then
         return
     end
 
@@ -663,21 +739,17 @@ function BossAI.tick(dt, modeState)
     local bcfg = c.fstats.boss
     local shockDmg = math.floor((bcfg and bcfg.atk or 220) * (bcfg and bcfg.shockMult or 2.15))
 
-    -- 多点名红圈（最多同时点 2 名存活玩家，不再永远只点房主）
-    local shockInterval = c.act == 1 and 8.5 or (c.act == 2 and 9.5 or 9.0)
-    if c.shockTimer >= shockInterval then
+    local enraged = Bridge.Unit.getHp(boss) <= Bridge.Unit.getMaxHp(boss) * 0.50
+    local shockInterval = (c.act == 1 and 8.5 or (c.act == 2 and 9.5 or 9.0)) - (enraged and 3 or 0)
+    if c.shockTimer >= shockInterval and not c.sanctuary and not c.chain and #c.prisons == 0
+        and (c.act ~= 3 or c.meteorTimer < 17) then
         c.shockTimer = 0
+        c.targetCursor = (c.targetCursor % #aliveHumans) + 1
+        local target = aliveHumans[c.targetCursor]
         if c.act == 2 then
-            c.targetCursor = (c.targetCursor % #aliveHumans) + 1
-            BossAI.triggerFrostShare(aliveHumans[c.targetCursor])
+            BossAI.triggerFrostShare(target)
         else
-            local count = math.min(2, #aliveHumans)
-            for k = 1, count do
-                c.targetCursor = (c.targetCursor % #aliveHumans) + 1
-                local tgt = aliveHumans[c.targetCursor]
-                local tx, ty = Bridge.Unit.getXY(tgt)
-                SpireWorld.triggerBossShock(boss, tx or c.room.cx, ty or c.room.cy, shockDmg, c.humanPids)
-            end
+            signature(c, target, shockDmg, enraged)
         end
     end
 
@@ -704,18 +776,16 @@ function BossAI.tick(dt, modeState)
             c.targetCursor = (c.targetCursor % #aliveHumans) + 1
             BossAI.triggerIcePrison(aliveHumans[c.targetCursor])
         else
-            -- 孤狼模式降级为 1.6s 霜环预警，不死锁单人
-            local hx, hy = Bridge.Unit.getXY(aliveHumans[1])
-            SpireWorld.triggerBossShock(boss, hx or c.room.cx, hy or c.room.cy, math.floor(shockDmg * 0.75), c.humanPids)
+            signature(c, aliveHumans[1], shockDmg, enraged)
         end
     elseif c.act >= 3 then
-        if c.specialTimer >= 14.0 then
+        if c.specialTimer >= (c.chainOpened and 9.5 or 4.5) and not c.sanctuary and c.meteorTimer <= 14 then
+            c.chainOpened = true
             c.specialTimer = 0
-            local u1 = aliveHumans[1]
-            local u2 = aliveHumans[2]
-            if u2 == nil then
-                u2 = AIPartner.getUnit()
-            end
+            local index = (c.chainCursor or 0) % #aliveHumans + 1
+            c.chainCursor = index
+            local u1 = aliveHumans[index]
+            local u2 = #aliveHumans > 1 and aliveHumans[index % #aliveHumans + 1] or AIPartner.getUnit()
             BossAI.triggerAbyssChain(u1, u2)
         end
         if c.meteorTimer >= 19.0 then

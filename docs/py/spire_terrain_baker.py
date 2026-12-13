@@ -422,6 +422,15 @@ def audit_terrain(bp: Dict[str, Any]) -> List[str]:
             issues.append("星庭 W3E 尺寸或底层地砖不匹配")
         elif any(x & 15 for x in raw[offset+4::7]) or max(raw[offset+5::7]) > 15:
             issues.append("星庭出现非原生底面或地砖变体越界")
+        elif any((x & 15) != 2 for x in raw[offset+6::7]):
+            issues.append("星庭不允许生成原生悬崖，避免门槛露土")
+        else:
+            for index, (height,) in enumerate(struct.iter_unpack("<H5x", raw[offset:])):
+                y,x = divmod(index,cells+1)
+                radius = max(abs(x-cells//2),abs(y-cells//2))
+                if radius >= 20 and height != (8192 if radius <= 21 else 7680):
+                    issues.append(f"星庭外环与台阶高度不匹配: {x},{y}")
+                    break
 
     wpm_raw = (MAP_DIR / "war3map.wpm").read_bytes()
     if wpm_raw[:4] != b"MP3W":

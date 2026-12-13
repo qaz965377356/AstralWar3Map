@@ -127,7 +127,8 @@ end
 ---@param maxY number
 function Player.setCameraBounds(p, minX, minY, maxX, maxY)
     if jass.GetLocalPlayer() == p and type(jass.SetCameraBounds) == "function" then
-        jass.SetCameraBounds(minX, minY, minX, maxY, maxX, maxY, maxX, minY)
+        -- 与地图初始化相同的对角顺序：西南、东北、西北、东南。
+        jass.SetCameraBounds(minX, minY, maxX, maxY, minX, maxY, maxX, minY)
     end
 end
 
@@ -206,14 +207,32 @@ function Player.setAlliance(p1, p2, allied)
     apply(p2, p1)
 end
 
----为玩家触发 War3 原生胜利/失败结算（供 KK 平台对局战绩与正式结算弹窗使用，需在存盘留足缓冲后调用；callEndGame=true 时调起 EndGame(true) 进入战绩页面）
+---退出与玩家胜负登记分开，最后一个玩家已掉线时仍能进入战绩页。
+function Player.endGame()
+    if type(jass.EndGame) ~= "function" then return false end
+    local ok, result = pcall(jass.EndGame, true)
+    return ok and result ~= false
+end
+
+---仅在自动结算后游戏仍在运行时使用。原生退出按钮无需再经 Dz 同步。
+function Player.showScoreDialog(pids)
+    if type(jass.DialogAddQuitButton) ~= "function" then return end
+    local dlg = jass.DialogCreate()
+    jass.DialogSetMessage(dlg, "本局已结束")
+    jass.DialogAddQuitButton(dlg, true, "查看战绩并退出", 0)
+    for i = 1, #pids do
+        jass.DialogDisplay(jass.Player(pids[i]), dlg, true)
+    end
+end
+
+---为玩家登记 War3 原生胜利/失败结果。
 ---@param p player|nil
 ---@param isVictory boolean
 ---@param msg string|nil
 ---@param callEndGame boolean|nil
 ---@return boolean
 function Player.finishGame(p, isVictory, msg, callEndGame)
-    if p == nil or p == 0 or type(jass.RemovePlayer) ~= "function" then
+    if p == nil or type(jass.RemovePlayer) ~= "function" then
         return false
     end
     if msg ~= nil and msg ~= "" and type(jass.DisplayTimedTextToPlayer) == "function" then
@@ -234,11 +253,9 @@ function Player.finishGame(p, isVictory, msg, callEndGame)
     if result == nil then
         return false
     end
-    local ok = pcall(jass.RemovePlayer, p, result)
-    if callEndGame == true and type(jass.EndGame) == "function" then
-        pcall(jass.EndGame, true)
-    end
-    return ok == true
+    local ok, value = pcall(jass.RemovePlayer, p, result)
+    if not ok or value == false then return false end
+    return not callEndGame or Player.endGame()
 end
 
 local _shakeResetTimers = {}

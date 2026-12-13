@@ -9,9 +9,9 @@ Content.synergies = {
         color = "ff6b35",
         vfx = [[common\models\VfxSpellFireBurst.mdx]],
         tiers = {
-            [2] = { desc = "攻击与技能附带火元素，技能伤害 +14%", attrs = { spellAmp = 14 }, burnPct = 0.12 },
-            [4] = { desc = "技能伤害 +28%，每 3 次攻击/施法触发烈焰爆震", attrs = { spellAmp = 28, dmgPct = 10 }, burnPct = 0.22, burstEvery = 3, burstMult = 0.55 },
-            [6] = { desc = "技能伤害 +45%，法术暴击 +18%，烈焰爆震伤害翻倍", attrs = { spellAmp = 45, spellCrit = 18, dmgPct = 18 }, burnPct = 0.35, burstEvery = 2, burstMult = 0.95 },
+            [2] = { desc = "强化所有技能的伤害。", attrs = { spellAmp = 14 }, burnPct = 0.12 },
+            [4] = { desc = "每施法 3 次，在目标点引发烈焰爆震，倍率 55%。", attrs = { spellAmp = 28, dmgPct = 10 }, burnPct = 0.22, burstEvery = 3, burstMult = 0.55 },
+            [6] = { desc = "每施法 2 次，在目标点引发烈焰爆震，倍率 95%。", attrs = { spellAmp = 45, spellCrit = 18, dmgPct = 18 }, burnPct = 0.35, burstEvery = 2, burstMult = 0.95 },
         },
     },
     thunder = {
@@ -20,9 +20,9 @@ Content.synergies = {
         color = "5ce1e6",
         vfx = [[common\models\VfxSlashCross.mdx]],
         tiers = {
-            [2] = { desc = "攻速 +18%，每 4 次命中降下天雷", attrs = { aspd = 18 }, boltEvery = 4, boltMult = 0.45 },
-            [4] = { desc = "攻速 +32%，暴击 +12%，攻击间隔 -0.08s，天雷额外连锁并减全技能 CD 0.3s", attrs = { aspd = 32, crit = 12, atkIntervalReduce = 0.08 }, boltEvery = 3, boltMult = 0.72, cdrRefund = 0.3 },
-            [6] = { desc = "攻速 +50%，暴击 +22%，攻击间隔 -0.16s，天雷必定暴击且减 CD 0.5s", attrs = { aspd = 50, crit = 22, critDmg = 30, atkIntervalReduce = 0.16 }, boltEvery = 2, boltMult = 1.05, cdrRefund = 0.5 },
+            [2] = { desc = "每施法 4 次，落雷击中 1 个目标，倍率 45%。", attrs = { aspd = 18 }, boltEvery = 4, boltMult = 0.45 },
+            [4] = { desc = "每施法 3 次，落雷击中 1 个目标，倍率 72%，冷却减少 0.3 秒。", attrs = { aspd = 32, crit = 12, atkIntervalReduce = 0.08 }, boltEvery = 3, boltMult = 0.72, cdrRefund = 0.3 },
+            [6] = { desc = "每施法 2 次，落雷最多击中 3 个目标，倍率 105%，冷却减少 0.5 秒。", attrs = { aspd = 50, crit = 22, critDmg = 30, atkIntervalReduce = 0.16 }, boltEvery = 2, boltMult = 1.05, cdrRefund = 0.5 },
         },
     },
     frost = {
@@ -31,9 +31,9 @@ Content.synergies = {
         color = "74c0fc",
         vfx = [[common\models\VfxSpellFrostNova.mdx]],
         tiers = {
-            [2] = { desc = "物抗 +12，魔抗 +6%，攻击附带减速并提升对冰冻/减速目标 12% 伤害", attrs = { armor = 4, physRes = 12, magRes = 6, dmgPct = 12 }, novaEvery = 0 },
-            [4] = { desc = "物抗 +26，魔抗 +12%，暴伤 +28%，每 4 次施法释放寒霜新星", attrs = { armor = 8, physRes = 26, magRes = 12, critDmg = 28, spellCritDmg = 28, dmgPct = 20 }, novaEvery = 4, novaMult = 0.65 },
-            [6] = { desc = "物抗 +45，魔抗 +18%，减伤 +16%，寒霜新星范围扩大并冻结目标", attrs = { armor = 14, physRes = 45, magRes = 18, dmgReduce = 16, critDmg = 45, spellCritDmg = 45, dmgPct = 32 }, novaEvery = 3, novaMult = 1.05 },
+            [2] = { desc = "同时强化攻击、物理抗性与魔法抗性。", attrs = { armor = 4, physRes = 12, magRes = 6, dmgPct = 12 }, novaEvery = 0 },
+            [4] = { desc = "每施法 4 次，在自身周围释放寒霜新星，倍率 65%。", attrs = { armor = 8, physRes = 26, magRes = 12, critDmg = 28, spellCritDmg = 28, dmgPct = 20 }, novaEvery = 4, novaMult = 0.65 },
+            [6] = { desc = "每施法 3 次，寒霜新星冻结周围敌人 1.2 秒，倍率 105%。", attrs = { armor = 14, physRes = 45, magRes = 18, dmgReduce = 16, critDmg = 45, spellCritDmg = 45, dmgPct = 32 }, novaEvery = 3, novaMult = 1.05 },
         },
     },
     blood = {
@@ -42,9 +42,9 @@ Content.synergies = {
         color = "e03131",
         vfx = [[common\models\VfxSlashHeavyCleave.mdx]],
         tiers = {
-            [2] = { desc = "吸血 +6%，击杀回复 4% 最大生命", attrs = { leech = 6, hp = 180 }, killHealPct = 0.04 },
-            [4] = { desc = "吸血 +12%，攻击 +18%，残血时最多额外 +30% 增伤", attrs = { leech = 12, hp = 380, dmgPct = 18 }, killHealPct = 0.07, lowHpAmp = 0.30 },
-            [6] = { desc = "吸血 +18%，攻击 +32%，每房首次致命伤锁血 1 点并回血 25%", attrs = { leech = 18, hp = 680, dmgPct = 32, armor = 6 }, killHealPct = 0.10, lowHpAmp = 0.50, cheatDeath = true },
+            [2] = { desc = "击杀回复最大生命的 4%。", attrs = { leech = 6, hp = 180 }, killHealPct = 0.04 },
+            [4] = { desc = "击杀回血 7%。生命越低，额外伤害越高，最高 30%。", attrs = { leech = 12, hp = 380, dmgPct = 18 }, killHealPct = 0.07, lowHpAmp = 0.30 },
+            [6] = { desc = "击杀回血 10%，残血增伤至多 50%。首次阵亡时复活并恢复 25% 生命。", attrs = { leech = 18, hp = 680, dmgPct = 32, armor = 6 }, killHealPct = 0.10, lowHpAmp = 0.50, cheatDeath = true },
         },
     },
     arcane = {
@@ -53,9 +53,9 @@ Content.synergies = {
         color = "cc5de8",
         vfx = [[common\models\VfxSpellArcaneOrb.mdx]],
         tiers = {
-            [2] = { desc = "冷却缩减 +10%，技能增伤 +12%", attrs = { cdr = 10, spellAmp = 12 }, echoChance = 0 },
-            [4] = { desc = "冷却缩减 +20%，技能增伤 +25%，每 3 次施法自动齐射奥术弹", attrs = { cdr = 20, spellAmp = 25, spellCrit = 10 }, echoEvery = 3, echoMult = 0.60 },
-            [6] = { desc = "冷却缩减 +32%，技能增伤 +44%，25% 概率触发双重施法回响", attrs = { cdr = 32, spellAmp = 44, spellCrit = 20 }, echoEvery = 2, echoMult = 0.90 },
+            [2] = { desc = "缩短技能冷却并提高技能伤害。", attrs = { cdr = 10, spellAmp = 12 }, echoChance = 0 },
+            [4] = { desc = "每施法 3 次，奥术齐射最多击中 3 个目标，倍率 60%。", attrs = { cdr = 20, spellAmp = 25, spellCrit = 10 }, echoEvery = 3, echoMult = 0.60 },
+            [6] = { desc = "每施法 2 次，奥术齐射最多击中 5 个目标，倍率 90%。", attrs = { cdr = 32, spellAmp = 44, spellCrit = 20 }, echoEvery = 2, echoMult = 0.90 },
         },
     },
 }

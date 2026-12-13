@@ -38,7 +38,7 @@ from server import StudioRuntime, make_handler  # noqa: E402
 
 ALL_SCENES = [
     "lobby", "combat", "combat_coop4", "unit_target", "draft", "portals",
-    "equip", "skills", "shop", "event", "talents", "meta", "victory", "tactics", "field_event", "final_boss",
+    "equip", "bonds", "skills", "shop", "event", "talents", "meta", "victory", "tactics", "field_event", "final_boss",
 ]
 
 
@@ -164,6 +164,8 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         active = self.client.click(hit["id"])
         self.assertEqual(active["meta"]["luaErrors"], [])
         self.assertIn("激战", visible(active)["spire_top_txt"]["text"])
+        self.assertIn("横向躲避", visible(active)["spire_qc_rew_t"]["text"])
+        self.assertEqual(audit_snapshot(active), [])
         self.assertNotIn("spire_boss_now_hit", visible(active))
         self.assertNotIn("spire_boss_now_hit", visible(self.client.set_scene("draft")))
 
@@ -234,6 +236,28 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
                 visible = {f["name"] for f in modal["frames"] if f["effectiveVisible"]}
                 self.assertNotIn("hero_status_tip", visible)
                 self.assertNotIn("spire_relic_bar", visible)
+
+    def test_bond_progress_and_effects(self) -> None:
+        def visible(snap):
+            self.assertEqual(snap["meta"]["luaErrors"], [])
+            self.assertEqual(audit_snapshot(snap), [])
+            return {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+
+        combat = visible(self.client.set_scene("combat"))
+        empty = visible(self.client.click(combat["spire_act_bonds_hit"]["id"]))
+        self.assertIn("尚未获得", empty["spire_bond_owned"]["text"])
+        self.assertNotIn("spire_action_dock", empty)
+        view = visible(self.client.set_scene("bonds"))
+        self.assertIn("已有 5 件", view["spire_bond_header"]["text"])
+        self.assertIn("当前生效", view["spire_bond_status_4"]["text"])
+        self.assertIn("还差 1 件", view["spire_bond_status_6"]["text"])
+        self.assertIn("冰火双生冠", view["spire_bond_owned"]["text"])
+        for tag, effect in [("blood","复活"), ("arcane","齐射"), ("thunder","落雷"),
+                            ("flame","烈焰爆震"), ("frost","冻结")]:
+            view = visible(self.client.click(view["spire_bond_tab_"+tag+"_hit"]["id"]))
+            self.assertIn(effect, view["spire_bond_desc_6"]["text"])
+        closed = visible(self.client.click(view["spire_bonds_close_hit"]["id"]))
+        self.assertIn("spire_act_bonds_hit", closed)
 
     def test_equipment_readability_and_live_cost(self) -> None:
         snap = self.client.set_scene("combat")

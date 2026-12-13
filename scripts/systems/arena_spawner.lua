@@ -93,6 +93,12 @@ local function spawnEntries(room, scope, waves, defaultOwner)
                 if entry.armor ~= nil and type(Bridge.Unit.setArmor) == "function" then
                     Bridge.Unit.setArmor(u, entry.armor)
                 end
+                if entry.scale and Bridge.Unit.setScale then
+                    Bridge.Unit.setScale(u, entry.scale, entry.scale, entry.scale)
+                end
+                if entry.speed and Bridge.Unit.setMoveSpeed then
+                    Bridge.Unit.setMoveSpeed(u, entry.speed)
+                end
                 Entity.register(u, {
                     kind = entry.kind or "enemy",
                     scope = scope,

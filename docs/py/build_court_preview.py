@@ -28,15 +28,27 @@ def decorate(t):
         for i in range(t["mx"]):
             x, y = i-48, j-48
             t["gt"][j][i] = t["ground_tiles"].index("Yblm")
-            # 平台内保留原高度与边界，外沿向下收一级。
-            t["layer"][j][i] = 2 if max(abs(x),abs(y)) <= 21 else 1
+            # 不跨原生 cliff 层，否则 1.27a 会在门槛和台阶之间插入泥土崖壁。
+            # 仅在 WPM 封锁区用顶点高度下沉 128 码，保留门柱和星空的相对高度。
+            t["layer"][j][i] = 2
+            if max(abs(x),abs(y)) > 21:
+                t["gh"][j][i] = 8192 - 4*128
             v = rng.randrange(12)
             if max(abs(x+.5),abs(y+.5)) > rng.uniform(16,20):
                 v = (13 if x>=0 else 15) if abs(x+.5)>abs(y+.5) else (12 if y>=0 else 14)
+            # 深蓝釉石勾勒星盘和四条环形轨道，浅色镶边集中在圣泉与道路。
+            u,w = sorted((abs(x+.5),abs(y+.5)))
+            radius = math.hypot(u,w)
+            if radius < 4.9 or (u > 1 and 9.8 < radius < 12.7):
+                v = 8 + (v % 2)
+            elif radius < 6.1 or (u < 1 and w < 16) or math.hypot(u,w-16) < 3.1:
+                v = 10 + (v % 2)
+            elif 8 <= v < 12:
+                v -= 8
             t["var"][j][i] = v
             # 起伏只在四象限的空地缓慢过渡。镶件、泉台及四边基座均留平地。
-            if 4 <= min(abs(x),abs(y)) and 8 <= max(abs(x),abs(y)) <= 18:
-                t["gh"][j][i] = 8192 + round(32*math.sin(.67*x)*math.sin(.81*y))
+            if 4 <= min(abs(x),abs(y)) and 8 <= max(abs(x),abs(y)) <= 18 and not (abs(x)==abs(y)==11):
+                t["gh"][j][i] = 8192 + round(12*math.sin(.67*x)*math.sin(.81*y))
 
     def add(kind, x, y, scale):
         lo, hi = base.VERIFIED_DOODADS[kind]
@@ -91,7 +103,11 @@ def layout(t, shadow):
         for i, idx in enumerate(row):
             tile = t["ground_tiles"][idx]
             rgb = base.TILE_COLORS[tile]
-            x, y = i*32-16, size-j*32-16
+            x, y = i*32, size-(j+1)*32
+            if t["var"][j][i] in (8,9):
+                rgb = (34,50,84)
+            elif t["var"][j][i] in (10,11):
+                rgb = (92,110,129)
             shade = .72 + t["var"][j][i]*.008 - shadow.getpixel((min(i*4,383),min(j*4,383)))/360
             color = tuple(round(c*shade) for c in rgb)
             d.rectangle((x,y,x+31,y+31), fill=color)

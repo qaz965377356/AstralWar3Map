@@ -90,12 +90,19 @@ local function drawCourt(room)
         local yaw = math.deg(math.atan(dy, dx)) - 90
         place("Causeway",room.cx+dx*1216,room.cy+dy*1216,yaw)
         place("Well_"..f.id,f.x,f.y,yaw)
-        place("Gate_"..f.id,room.cx+dx*2950,room.cy+dy*2950,yaw,dy<0 and 0.65 or 1)
+        place("Gate_"..f.id,room.cx+dx*2880,room.cy+dy*2880,yaw,dy<0 and 0.65 or 0.88)
         -- 外沿按 896 码分段。四向顶点已经烘焙到世界朝向，避免再对大网格做矩阵旋转。
         for segment = 0,5 do
             local offset = (segment-2.5)*896
             place("Rim_"..f.id.."_"..segment,room.cx+dx*2560+dy*offset,room.cy+dy*2560-dx*offset,0)
         end
+    end
+    -- 四块星轨按世界朝向烘焙。星仪移到每座泉台后方的门槛，外半径不越过可走边界。
+    for i,side in ipairs({"north", "east", "south", "west"}) do
+        local sx, sy = i <= 2 and 1 or -1, (i == 1 or i == 4) and 1 or -1
+        place("Orbit_"..side,room.cx+sx*1408,room.cy+sy*1408,0)
+        local dx,dy = (sx-sy)/2,(sx+sy)/2
+        place("Orrery",room.cx+dx*2688,room.cy+dy*2688,0,0.24)
     end
 end
 
@@ -125,29 +132,6 @@ local function safeDestroyFx(fx)
         if Bridge.Effect and type(Bridge.Effect.destroy) == "function" then
             pcall(Bridge.Effect.destroy, fx)
         end
-    end
-end
-
--- 原生英雄使用独立肩背饰件。只在换人、死亡和复活时更换绑定。
-local mantleModels = {
-    H001 = [[common\models\RiftMantle.mdx]],
-    H004 = [[common\models\AegisMantle.mdx]],
-    H005 = [[common\models\EmberMantle.mdx]],
-    H007 = [[common\models\GaleMantle.mdx]],
-}
-local mantles = {}
-local function syncMantle(slot, u)
-    local st = u and Bridge.Unit.isAlive(u) and SpireSkills.getState(u)
-    local model = st and mantleModels[st.heroId]
-    local old = mantles[slot]
-    if old and old.unit == u and old.model == model then return end
-    if old then
-        safeDestroyFx(old.fx)
-        mantles[slot] = nil
-    end
-    if model and Bridge.Effect and Bridge.Effect.attach then
-        local fx = Bridge.Effect.attach(model, u, "origin")
-        if fx then mantles[slot] = { unit = u, model = model, fx = fx } end
     end
 end
 
@@ -220,7 +204,6 @@ end
 ---清理全部当前房间的传送门光柱、常驻铭牌、商店建筑装饰与延迟红圈定时器
 function SpireWorld.clearRoomVisuals()
     clearFountains()
-    for slot = 0, 12 do syncMantle(slot, nil) end
     for i = 1, #_activePortals do
         safeDestroyFx(_activePortals[i].fx)
         if _activePortals[i].labelTag ~= nil and Bridge.Effect and type(Bridge.Effect.destroyLabel) == "function" then
@@ -440,7 +423,7 @@ function SpireWorld.focusCameraOnRoom(humanPids, roomId)
             Bridge.Player.panCamera(p, fx, fy, 0.0)
         end
         if Bridge.Player.setCameraDistance then
-            Bridge.Player.setCameraDistance(p, 1950, 0.15)
+            Bridge.Player.setCameraDistance(p, room.cameraDistance or 1950, 0.15)
         end
         if hero and Bridge.Player.selectUnit then
             Bridge.Player.selectUnit(p, hero)
@@ -589,8 +572,6 @@ function SpireWorld.tick(dt, modeState)
         return
     end
     _worldTime = _worldTime + dt
-    for pid = 0, 11 do syncMantle(pid, Entity.getHero(pid)) end
-    syncMantle(12, AIPartner.getUnit())
     -- 1. 检测主角是否步入北侧传送门（<= 165 码触发；若全队任一玩家仍有未完成三选一则暂缓切房）
     if #_activePortals > 0 and type(_onPortalEntered) == "function" then
         local Draft = require "systems.draft_system"
@@ -659,7 +640,7 @@ function SpireWorld.init(opts)
             local fx, fy = tx, ty
             if targetUnit ~= nil and targetUnit ~= 0 then
                 fx, fy = Bridge.Unit.getXY(targetUnit)
-            elseif fx == nil or fy == nil or (fx == 0 and fy == 0 and not (st.heroId == "H010" and info.slot == "e")) then
+            elseif fx == nil or fy == nil then
                 fx, fy = cx or 0, cy or 0
             end
             -- 保留 Lua 冷却校验作为双保险（0.25s 容差防原生计时器提前 1 帧），彻底杜绝 0 CD 漏洞
@@ -700,10 +681,13 @@ function SpireWorld.init(opts)
             giantSword = evt.giantSword,
             dragonForm = evt.dragonForm,
             parallelQ = evt.parallelQ,
+            links = evt.links,
             actualRadius = evt.actualRadius,
             actualReach = evt.actualReach,
             actualHalfW = evt.actualHalfW,
             castYaw = evt.castYaw,
+            combo = evt.combo,
+            highlights = evt.highlights,
             jinhsiBeam = evt.jinhsiBeam,
             jinhsiIncarnation = evt.jinhsiIncarnation,
         })
@@ -728,11 +712,8 @@ function SpireWorld.init(opts)
         local hero = Entity.getHero(evt.pid)
         if hero and Bridge.Unit.isAlive(hero) then
             local hx, hy = Bridge.Unit.getXY(hero)
-            local synVfx = evt.synergy == "flame" and VFX.fireBurst
-                or (evt.synergy == "frost" and VFX.frostNova
-                or (evt.synergy == "arcane" and VFX.arcaneOrb or VFX.slashCross))
             local posX, posY = evt.tx or hx, evt.ty or hy
-            playBurstAt(synVfx, posX, posY, 1.25)
+            VfxDirector.playProc(evt.synergy, posX, posY, evt.tier, evt.textOffset)
             if Bridge.PlaySoundAt then
                 pcall(Bridge.PlaySoundAt, [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]], posX, posY, 55, 0.12)
             end
@@ -744,8 +725,8 @@ function SpireWorld.init(opts)
 
     EventBus.on("ON_HERO_DASH", function(evt)
         if not evt then return end
-        playBurstAt(VFX.asBolt, evt.fromX, evt.fromY, 1.05)
-        playBurstAt(VFX.holyAura, evt.tx, evt.ty, 0.90)
+        playBurstAt(VFX.asBolt, evt.fromX, evt.fromY, 1.38)
+        playBurstAt(VFX.holyAura, evt.tx, evt.ty, 1.26)
         if Bridge.PlaySoundAt then
             pcall(Bridge.PlaySoundAt, [[Abilities\Weapons\SearingArrow\SearingArrowMissileLaunch1.wav]], evt.tx or 0, evt.ty or 0, 70, 0.08)
         end

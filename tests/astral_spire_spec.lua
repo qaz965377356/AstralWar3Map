@@ -49,6 +49,7 @@ local function makeWorld(activeUsers)
             setAlliance = noop,
             msg = noop,
             broadcast = noop,
+            endGame = function() w.exited = true; return true end,
             finishGame = function(p, isVictory, msg, callEndGame)
                 w.finishedGames[#w.finishedGames + 1] = {
                     pid = p,
@@ -754,16 +755,18 @@ do
     local r2 = Draft.reroll(0)
     assert(r2 == nil, "second reroll blocked by maxRerolls=1")
 
-    -- 9D) 胜利结算先落盘、上报统计，并在 2.5s 延迟定时器后调用原生 finishGame
+    -- 9D) 未点击时等满 6 秒，存档缓冲完成本身不触发退出。
     Mode.finishMatch("victory")
     eq(#w.finishedGames, 0, "finishGame must wait for 2.5s archive buffer timer")
     assert(#w.reportedStats >= 2, "reported platform stats on finish")
     local settleTimer = nil
     for i = 1, #w.afterTimers do
-        if w.afterTimers[i].dt >= 2.0 then settleTimer = w.afterTimers[i] end
+        if w.afterTimers[i].dt == 2.5 then w.afterTimers[i].fn() end
+        if w.afterTimers[i].dt == 6 then settleTimer = w.afterTimers[i] end
     end
-    assert(settleTimer ~= nil, "2.5s delayed finishGame timer scheduled")
+    assert(settleTimer and not w.exited and #w.finishedGames == 0)
     settleTimer.fn()
+    assert(w.exited)
     eq(#w.finishedGames, 1, "finishGame called once for solo player")
     eq(w.finishedGames[1].pid, 0, "finishGame target pid=0")
     eq(w.finishedGames[1].isVictory, true, "finishGame marked victory")

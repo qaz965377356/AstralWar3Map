@@ -183,7 +183,11 @@ if __name__ == "__main__":
     texture("OpalFacet", np.full((*d.shape,3),255), facet)
     for name in PALETTES:
         seal = draw_seal(name)
-        model(name, seal)
+        if name == "Spring":
+            model(name, seal)
+        else:
+            from build_spire_impacts import forge
+            forge(name)
         if name in ("Rift","Aegis","Ember","Gale"):
             model(name, seal, wearable=True)
         if name == "Spring":

@@ -5,15 +5,8 @@ Builds directly in War3 1.27a coordinate space:
   +X = Front, +Y = Character Left (Screen Right in Front view), +Z = Up
   Height: 0 (shoe sole) .. 100 (headdress crest), ahoge tip ~113.
 
-V5+ Production Polish:
-  - True 2.0-head-tall Nendoroid Q-Chibi proportions with sculpted squishy mochi face (Front + Side C-cheek).
-  - Seamless temple coverage in Side view (zero skin peek behind headband) + silky continuous back hair crown.
-  - 11 seamlessly overlapping sculpted white lace petals forming the ruffled maid headdress.
-  - Broad iconic whale-fin ears with 3-lobe pale scalloped underside + turquoise gem clips.
-  - Compact adorable navy maid dress, puffy bow + cyan diamond gem, crisp DeepSeek spouting whale apron,
-    gold wave embroidery + twin hem bows, fluffy white petticoat, Mary Jane shoes, and sweeping iridescent
-    scaled whale tail + broad twin-lobed fluke.
-  - Clean War3 1.27a budget (~7,900 tris / ~215 KB, 21 bones, 9 animations).
+Two mesh densities share the rig. The scalloped fringe is a continuous surface
+from the crown down to the lashes, with the cheeks framed by separate curls.
 """
 from __future__ import annotations
 
@@ -358,162 +351,128 @@ def make_lathe_bmesh(
 
 def build_head() -> None:
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=28, v_segments=18, radius=1.0)
+    bmesh.ops.create_uvsphere(bm, u_segments=22 if GAME_MESH else 36, v_segments=14 if GAME_MESH else 24, radius=1.0)
     cx, cy, cz = 1.4, 0.0, 71.5
     rx, ry, rz = 20.8, 24.4, 21.8
 
     for v in bm.verts:
         nx, ny, nz = v.co.x, v.co.y, v.co.z
         front_w = max(0.0, nx)
-        cheek_band = math.exp(-((nz + 0.36) / 0.33) ** 2)
+        cheek_band = math.exp(-((nz + 0.45) / 0.42) ** 2)
         eye_dip = math.exp(-((nz + 0.02) / 0.16) ** 2) * (front_w ** 1.6)
         crown_taper = max(0.0, nz - 0.18)
 
-        x = nx * rx + front_w * cheek_band * 3.4 - eye_dip * 0.95
+        x = nx * rx + front_w * cheek_band * 2.5 - eye_dip * 0.56
         y = ny * ry * (1.0 + 0.135 * cheek_band - 0.11 * crown_taper)
         z = nz * rz
         if nz < -0.66:
             z = (-0.66 + (nz + 0.66) * 0.62) * rz
         v.co = Vector((cx + x, cy + y, cz + z))
 
-    def head_uv(co: Vector, _no: Vector, _vi: int, _li: int) -> Tuple[float, float]:
-        dx, dy, dz = co.x - cx, co.y - cy, co.z - cz
-        if dx < -3.5:
+    def head_uv(co, _no, _vi, _li):
+        # Orthographic face coordinates, in model units. Keep the back on plain skin.
+        if co.x < 0:
             return (0.04, 0.04)
-        ang_y = math.atan2(dy, max(3.5, dx + 5.5))
-        u = 0.50 + (ang_y / 0.96) * 0.45
-        v_c = 0.50 - (dz / 22.2) * 0.46
-        return (max(0.02, min(0.98, u)), max(0.02, min(0.98, v_c)))
+        return 0.5 + co.y / 56, 0.5 - (co.z - 71) / 44
 
     add_bmesh_part("HeadFace", "face", bm, head_uv, lambda _p: mgrp("Head"))
 
 
 def build_hair() -> None:
-    bm_cap = bmesh.new()
-    bmesh.ops.create_uvsphere(bm_cap, u_segments=20 if GAME_MESH else 24, v_segments=14 if GAME_MESH else 16, radius=1.0)
-    cx, cy, cz = -0.8, 0.0, 73.2
-    to_del = []
-    for v in bm_cap.verts:
-        nx, ny, nz = v.co.x, v.co.y, v.co.z
-        # Cleanly open front face & baby-cheek window while sealing temple behind ear gem!
-        if nx > 0.34 and nz < 0.16:
-            to_del.append(v)
-            continue
-        back_w = max(0.0, -nx)
-        x = nx * (23.0 + back_w * 4.6)
-        y = ny * (27.2 + (1.0 - abs(nz)) * 1.8)
-        z = nz * 23.8
-        if nz < -0.10 and nx < 0.16:
-            z -= (-0.10 - nz) * 16.5 * (0.4 + 0.6 * back_w)
-            y *= 1.0 + (-0.10 - nz) * 0.12
-        v.co = Vector((cx + x, cy + y, cz + z))
-    if to_del:
-        bmesh.ops.delete(bm_cap, geom=to_del, context="VERTS")
+    # Angular landmarks allow openings over the brows without cutting through the cap.
+    # Additional rings turn the edge under the fringe, giving it thickness in profile.
+    fringe = [(0, 73.6), (9, 73.7), (16, 74), (21, 82), (28, 78),
+              (39, 73), (49, 68), (60, 63), (75, 59), (90, 57),
+              (105, 55), (120, 54), (135, 54), (150, 54), (165, 54)]
+    around = [(-a, z) for a,z in reversed(fringe[1:])] + fringe + [(180, 54)]
+    bm = bmesh.new()
+    rings = []
+    steps = 9 if GAME_MESH else 15
+    for i in range(steps+2):
+        row = []
+        t = min(i / steps, 1)
+        for angle, bottom in around:
+            a = math.radians(angle)
+            # The curtain widens below the temples. Upper hair stays rounded.
+            polar = math.acos(max(-1, (bottom-73)/24.5)) * t
+            z = 73 + 24.5 * math.cos(polar)
+            radius = math.sin(min(math.pi/2,polar))
+            rim = 0.89 if i > steps else 1
+            if i > steps:
+                z += 1.2
+            w = 1 + .065 * max(0, (74-z)/19)
+            x = -1 + (27.6 if abs(angle)<90 else 27.9) * radius * math.cos(a) * rim
+            y = 27.8 * radius * math.sin(a) * w * rim
+            row.append(bm.verts.new((x,y,z)))
+        if i:
+            for j in range(len(row)):
+                bm.faces.new((rings[-1][j-1], rings[-1][j], row[j], row[j-1]))
+        rings.append(row)
 
-    def cap_uv(co: Vector, _no: Vector, _vi: int, _li: int) -> Tuple[float, float]:
-        th = math.atan2(co.y, -co.x)
-        u = 0.29 + (th / math.pi) * 0.21
-        v_c = 0.04 + (97.5 - co.z) / 82.0 * 0.62
-        return (max(0.04, min(0.54, u)), max(0.03, min(0.72, v_c)))
+    def crown_uv(co, _no, _vi, _li):
+        # Reserve one region for face-framing highlights, a darker one for the back.
+        front = .04 + (97.5-co.z)*.010
+        back = .42 + (97.5-co.z)*.004
+        blend = min(1,max(0,(11-co.x)/16))
+        return .28 + co.y*.009, front*(1-blend)+back*blend
+    add_bmesh_part("HairCap", "hair", bm, crown_uv, lambda _p: mgrp("Head"))
 
-    add_bmesh_part("HairCap", "hair", bm_cap, cap_uv, lambda p: mgrp("Head") if p.z > 60.0 else mgrp("Head", "HairBackC"))
-
-    bm_bc = make_swept_strand_bmesh(
-        [
-            ( 6.5,  0.4, 95.8),
-            (18.5,  0.5, 89.8),
-            (23.6,  0.2, 82.2),
-            (23.8, -0.4, 76.2),
-            (23.0, -1.2, 72.8),
-        ],
-        rx_fn=lambda t: 3.3 * (0.62 + 0.52 * math.sin(t * math.pi)) * (1.0 - 0.52 * (t ** 2.3)),
-        ry_fn=lambda t: 8.6 * (0.68 + 0.42 * math.sin(t * math.pi)) * (1.0 - 0.60 * (t ** 2.2)),
-        n_len=8, n_rad=6, up_hint=(1.0, 0.0, 0.15),
-        u_range=(0.06, 0.50), v_range=(0.04, 0.42), flatness=0.48,
-    )
-    add_bmesh_part("HairBang_Center", "hair", bm_bc, None, lambda _p: mgrp("Head"), existing_uv_layer="UVMap")
-
-    for side, sname in [(1.0, "L"), (-1.0, "R")]:
-        bm_bw = make_swept_strand_bmesh(
-            [
-                ( 6.0, side * 5.2, 95.2),
-                (17.2, side * 8.0, 89.0),
-                (21.8, side * 11.4, 81.5),
-                (20.6, side * 14.5, 74.8),
-            ],
-            rx_fn=lambda t: 2.8 * (0.60 + 0.50 * math.sin(t * math.pi)) * (1.0 - 0.65 * (t ** 2.0)),
-            ry_fn=lambda t: 5.4 * (0.72 + 0.35 * math.sin(t * math.pi)) * (1.0 - 0.76 * (t ** 1.9)),
-            n_len=7, n_rad=6, up_hint=(1.0, side * 0.35, 0.15),
-            u_range=(0.06, 0.50), v_range=(0.05, 0.40), flatness=0.45,
-        )
-        add_bmesh_part(f"HairBang_Arch_{sname}", "hair", bm_bw, None, lambda _p: mgrp("Head"), existing_uv_layer="UVMap")
-
-        bm_tp = make_swept_strand_bmesh(
-            [
-                ( 2.8, side * 8.5, 94.6),
-                (10.8, side * 17.0, 87.6),
-                (13.2, side * 23.6, 79.0),
-                (11.4, side * 26.8, 70.2),
-                ( 9.2, side * 28.0, 64.2),
-            ],
-            rx_fn=lambda t: 4.5 * (0.68 + 0.45 * math.sin(t * math.pi)) * (1.0 - 0.62 * (t ** 2.2)),
-            ry_fn=lambda t: 7.8 * (0.72 + 0.38 * math.sin(t * math.pi)) * (1.0 - 0.70 * (t ** 2.0)),
-            n_len=8, n_rad=6, up_hint=(0.65, side * 0.75, 0.1),
-            u_range=(0.06, 0.50), v_range=(0.06, 0.46), flatness=0.35,
-        )
-        add_bmesh_part(f"HairCanopy_{sname}", "hair", bm_tp, None, lambda _p: mgrp("Head"), existing_uv_layer="UVMap")
-
-        bm_ck = make_swept_strand_bmesh(
-            [
-                ( 4.8, side * 23.2, 77.2),
-                ( 7.8, side * 27.0, 67.8),
-                ( 9.6, side * 27.6, 59.0),
-                (10.8, side * 23.8, 52.8),
-                (10.5, side * 19.8, 49.5),
-            ],
-            rx_fn=lambda t: 3.8 * (0.75 + 0.35 * math.sin(t * math.pi)) * (1.0 - 0.75 * (t ** 1.9)),
-            ry_fn=lambda t: 5.6 * (0.78 + 0.32 * math.sin(t * math.pi)) * (1.0 - 0.80 * (t ** 1.8)),
-            n_len=8, n_rad=6, up_hint=(0.8, side * 0.6, 0.0),
-            u_range=(0.06, 0.50), v_range=(0.18, 0.64), flatness=0.30,
-        )
-        add_bmesh_part(f"HairCheekCurl_{sname}", "hair", bm_ck, None, lambda _p: mgrp("Head"), existing_uv_layer="UVMap")
+    for side, name in [(1,"L"),(-1,"R")]:
+        for k, (path, width) in enumerate([
+            ([(10,13,91),(15,19,84),(13,22,75),(11,23,65),
+              (11,21,58),(13,15,54)], 6.6),
+            ([(11,19,83),(10,24,75),(10,25,66),(11,21,60),(13,15,59)], 3.8),
+            ([(5,22,69),(6,24,57),(8,22,50),(10,17,45),(12,19,42)], 3.7)
+        ]):
+            lock = make_swept_strand_bmesh(
+                [(x,side*y,z) for x,y,z in path],
+                rx_fn=lambda t: 4.3*(1-t**3)+.16,
+                ry_fn=lambda t: width*(.68+.42*math.sin(math.pi*t))*(1-t**5)+.12,
+                n_len=10, n_rad=6, up_hint=(.88,side*.48,.1),
+                u_range=(.04,.5), v_range=(.10 if k!=2 else .49,.385 if k!=2 else .96))
+            add_bmesh_part(f"CheekCurl_{name}_{k}", "hair",lock,None,
+                           lambda _p: mgrp("Head"),existing_uv_layer="UVMap")
 
     ahoge_pts = [
-        ( 0.8,  2.0,  98.2),
-        ( 1.2, -1.2, 108.0),
-        ( 0.8, -8.8, 113.5),
-        ( 0.2,-17.0, 109.5),
-        (-0.2,-21.8, 103.5),
+        (0.8, 1.0, 97.5),
+        (0.6, -0.7, 105.6),
+        (0.0, -7, 109.0),
+        (-1.2,-13.2,108.6),
+        (-3.0,-19.5,105.2),
     ]
     bm_ah = make_swept_strand_bmesh(
         ahoge_pts,
-        rx_fn=lambda t: 1.85 * (1.0 - 0.82 * (t ** 1.25)),
-        ry_fn=lambda t: 2.6 * (1.0 - 0.82 * (t ** 1.25)),
+        rx_fn=lambda t: 1.48 * (1.0 - 0.82 * (t ** 1.25)),
+        ry_fn=lambda t: 1.85 * (1.0 - 0.82 * (t ** 1.25)),
         n_len=8, n_rad=6, up_hint=(1.0, 0.0, 0.0),
         u_range=(0.08, 0.44), v_range=(0.05, 0.32),
     )
     add_bmesh_part("HairAhoge", "hair", bm_ah, None, lambda _p: mgrp("Ahoge"), existing_uv_layer="UVMap")
 
     hair_cape_profile = [
-        (74.0, 23.2, 26.8),
-        (61.0, 24.4, 29.0),
+        (74.0, 24.5, 25.1),
+        (61.0, 25.4, 28.1),
         (48.0, 25.2, 31.2),
         (35.0, 26.2, 33.4),
-        (24.5, 24.6, 31.2),
-        (19.0, 21.0, 26.0),
+        (24.5, 23.2, 26.2),
+        (21.5, 17.0, 21.0),
     ]
     bm_cape = make_lathe_bmesh(
         hair_cape_profile, n_seg=18,
-        wave_amp_fn=lambda t, th: (1.9 * math.sin(th * 6.0) + 1.4 * math.sin(t * math.pi * 2.0)) * (t ** 0.7),
+        wave_amp_fn=lambda t, th: (1.4 * math.sin(th * 6.0) + 1.4 * math.sin(t * math.pi * 2.0)) * (t ** 0.7),
         x_offset_fn=lambda t: -1.8 - 2.2 * math.sin(t * math.pi),
-        theta_min=math.radians(66.0), theta_max=math.radians(294.0),
-        closed_theta=False, u_box=(0.04, 0.14, 0.52, 0.94),
+        theta_min=math.radians(82.0), theta_max=math.radians(278.0),
+        closed_theta=False, u_box=(0.04, 0.51, 0.52, 0.94),
     )
     for v in bm_cape.verts:
         if v.co.x < -12.0 and abs(v.co.y) < 14.0 and v.co.z < 34.0:
             center_f = 1.0 - (abs(v.co.y) / 14.0) ** 1.6
             low_f = max(0.0, (34.0 - v.co.z) / 15.0)
-            v.co.z += center_f * low_f * 9.5
+            v.co.z += center_f * low_f * 18.0
+
+        if v.co.x > -14 and v.co.z < 34:
+            v.co.z += 4.0 * math.cos(v.co.x * .52)
+            v.co.x -= 4*(34-v.co.z)/14
 
     def cape_mgrp(co: Vector) -> int:
         if co.z > 65.0:
@@ -523,23 +482,28 @@ def build_hair() -> None:
 
     add_bmesh_part("HairBackMantle", "hair", bm_cape, None, cape_mgrp, existing_uv_layer="UVMap")
 
-    curl_specs = [
-        ("WaveFrontL", [( 1.5, 21.5, 70.0), ( 2.5, 29.8, 51.0), (-0.5, 32.5, 36.0), (-4.0, 38.2, 23.5), ( 0.8, 34.5, 14.2)], 6.0, 3.0, "HairBackL"),
-        ("WaveFrontR", [( 1.5,-21.5, 70.0), ( 2.5,-29.8, 51.0), (-0.5,-32.5, 36.0), (-4.0,-38.2, 23.5), ( 0.8,-34.5, 14.2)], 6.0, 3.0, "HairBackR"),
-        ("WaveMidL",   [(-7.0, 20.5, 72.0), (-13.5, 30.8, 52.0), (-17.2, 35.5, 36.0), (-19.5, 39.0, 22.5), (-14.5, 34.0, 14.0)], 6.8, 3.3, "HairBackL"),
-        ("WaveMidR",   [(-7.0,-20.5, 72.0), (-13.5,-30.8, 52.0), (-17.2,-35.5, 36.0), (-19.5,-39.0, 22.5), (-14.5,-34.0, 14.0)], 6.8, 3.3, "HairBackR"),
-        ("WaveBackL1", [(-12.5, 14.5, 73.0), (-23.0, 21.5, 54.0), (-28.5, 27.0, 37.5), (-30.2, 29.2, 24.0), (-25.8, 24.5, 16.5)], 7.2, 3.2, "HairBackL"),
-        ("WaveBackR1", [(-12.5,-14.5, 73.0), (-23.0,-21.5, 54.0), (-28.5,-27.0, 37.5), (-30.2,-29.2, 24.0), (-25.8,-24.5, 16.5)], 7.2, 3.2, "HairBackR"),
-        ("WaveBackL2", [(-14.5,  6.5, 74.0), (-25.5, 10.5, 55.0), (-30.2, 14.2, 40.0), (-29.8, 16.5, 28.0), (-26.5, 14.0, 21.5)], 7.0, 3.1, "HairBackC"),
-        ("WaveBackR2", [(-14.5, -6.5, 74.0), (-25.5,-10.5, 55.0), (-30.2,-14.2, 40.0), (-29.8,-16.5, 28.0), (-26.5,-14.0, 21.5)], 7.0, 3.1, "HairBackC"),
-    ]
+    curl_specs = []
+    # S-curves turn the tips back upwards, leaving negative space around the fluke.
+    for sign, suffix in [(-1,"R"),(1,"L")]:
+        for key,path,width,depth in [
+            ("Wave", [(1,22,69),(1,26,51),(-1,27,42),(-5,32,31),
+                      (-6,31,21),(-3,37,18),(1,41,25)],7.4,4.6),
+            ("Ribbon", [(-7,22,70),(-8,26,53),(-12,30,42),(-14,38,33),
+                        (-15,36,27),(-14,31,26)],3.2,2.4),
+            ("Back", [(-13,15,71),(-20,20,54),(-24,22,40),(-25,28,29),
+                      (-26,25,19),(-25,19,15),(-24,15,20)],9.5,5.7),
+            ("Inner", [(-22,8,69),(-28,9,54),(-29,10,44),(-31,15,31),
+                       (-30,19,22),(-27,16,18)],8.5,4.1),
+        ]:
+            curl_specs.append((key+suffix,[(x,sign*y,z) for x,y,z in path],
+                               width,depth,"HairBack"+suffix))
     for sname, pts, wm, tm, bone_lo in curl_specs:
         bm_s = make_swept_strand_bmesh(
             pts,
-            rx_fn=lambda t, tm=tm: tm * (0.45 + 0.72 * math.sin(min(1.0, t * 1.15) * math.pi)) * (1.0 - 0.80 * (t ** 1.85)),
-            ry_fn=lambda t, wm=wm: wm * (0.58 + 0.56 * math.sin(min(1.0, t * 1.15) * math.pi)) * (1.0 - 0.84 * (t ** 1.75)),
-            n_len=7, n_rad=5, up_hint=(-1.0, 0.0, 0.0),
-            u_range=(0.05, 0.51), v_range=(0.14, 0.97), flatness=0.25,
+            rx_fn=lambda t, tm=tm: tm * (0.6 + 0.6 * math.sin(t * math.pi)) * (1.0 - 0.96 * (t ** 4)),
+            ry_fn=lambda t, wm=wm: wm * (0.73 + 0.45 * math.sin(t * math.pi)) * (1.0 - 0.96 * (t ** 4)),
+            n_len=12, n_rad=5, up_hint=(-1.0, 0.0, 0.0),
+            u_range=(0.05, 0.51), v_range=(0.51, 0.99), flatness=0.25,
         )
 
         def make_hair_mgrp(b_lo: str) -> Callable[[Vector], int]:
@@ -565,7 +529,7 @@ def build_headdress() -> None:
         s = i / float(n_b)
         ang = math.radians(-78.0 + 156.0 * s)
         sa, ca = math.sin(ang), math.cos(ang)
-        band_pts.append((2.4 - ca * 5.2, sa * 26.8, 73.2 + ca * 24.4))
+        band_pts.append((5.0 - ca * 2.2, sa * 27.5, 73.2 + ca * 24.4))
     bm_band = make_swept_strand_bmesh(
         band_pts, rx_fn=lambda _t: 2.8, ry_fn=lambda _t: 3.6,
         n_len=14, n_rad=6, up_hint=(1.0, 0.0, 0.0),
@@ -585,15 +549,15 @@ def build_headdress() -> None:
         fx_a, fy_a, fz_a = 0.98, 0.0, 0.18
 
         end_scale = 0.78 + 0.22 * (math.sin(s * math.pi) ** 0.30)
-        px = 2.4 - ca * 5.2 + nx_a * (2.6 * end_scale)
-        py = sa * 26.8 + ny_a * (2.8 * end_scale)
-        pz = 73.2 + ca * 24.4 + nz_a * (2.8 * end_scale)
+        px = 5.0 - ca * 2.2 + nx_a * (2.6 * end_scale)
+        py = sa * 27.5 + ny_a * (2.8 * end_scale)
+        pz = 73.2 + ca * 24.4 + nz_a * (1.5 * end_scale)
 
         ret = small_sphere(bm, 8, 6)
         for v in ret["verts"]:
-            u_rad = v.co.z * (4.4 * end_scale)
+            u_rad = v.co.z * (2.8 * end_scale)
             u_tan = v.co.y * (5.8 * end_scale)
-            u_fb  = v.co.x * (2.3 * end_scale)
+            u_fb  = v.co.x * (3.6 * end_scale)
             v.co = Vector((
                 px + nx_a * u_rad + tx_a * u_tan + fx_a * u_fb,
                 py + ny_a * u_rad + ty_a * u_tan + fy_a * u_fb,
@@ -614,16 +578,16 @@ def build_fin_ears() -> None:
     for side, sname, bname in [(1.0, "L", "FinEarL"), (-1.0, "R", "FinEarR")]:
         bm = bmesh.new()
         uv_layer = bm.loops.layers.uv.new("UVMap")
-        n_u, n_v = 10, 5
+        n_u, n_v = (10, 4) if GAME_MESH else (12, 6)
         top_g, bot_g = [], []
 
         for iu in range(n_u + 1):
             t = iu / float(n_u)
-            ey = side * (24.0 + 21.5 * t)
-            ex = -0.2 - 11.2 * (t ** 1.15)
-            ez_top = 72.5 - 11.5 * (t ** 1.05) + 1.8 * math.sin(t * math.pi)
+            ey = side * (24.0 + 16.8 * t)
+            ex = 5.4 - 20.1 * (t ** 1.15)
+            ez_top = 76.0 - 13.5 * (t ** 1.05) + 1.8 * math.sin(t * math.pi)
             scallop = 2.6 * abs(math.sin(t * math.pi * 3.0)) * (1.0 - 0.30 * t)
-            chord = (12.2 * (1.0 - 0.72 * (t ** 1.35)) + scallop) * (0.65 + 0.35 * math.sin(min(1.0, t * 1.1 + 0.12) * math.pi) ** 0.35)
+            chord = (14.7 * (1.0 - 0.87 * (t ** 1.35)) + scallop) * (0.65 + 0.35 * math.sin(min(1.0, t * 1.1 + 0.12) * math.pi) ** 0.35)
             thick_max = 2.5 * (1.0 - 0.74 * t)
 
             t_row, b_row = [], []
@@ -660,7 +624,7 @@ def build_fin_ears() -> None:
 
         bm_g = bmesh.new()
         ret = small_sphere(bm_g, 10, 7)
-        gx, gy, gz = 3.2, side * 26.6, 74.8
+        gx, gy, gz = 4.2, side * 28.7, 76.2
         for v in ret["verts"]:
             v.co = Vector((gx + v.co.x * 2.8, gy + v.co.y * 2.5, gz + v.co.z * 3.3))
         add_bmesh_part(
@@ -708,30 +672,34 @@ def build_outfit() -> None:
         ( 7.3, 21.4, 23.4),
     ]
     bm_petti = make_lathe_bmesh(
-        petti_profile, n_seg=26,
-        wave_amp_fn=lambda t, th: 1.55 * math.cos(th * 16.0) if (0.25 < t < 0.9) else 0.0,
+        petti_profile, n_seg=44,
+        wave_amp_fn=lambda t, th: 1.0 * math.cos(th * 22) if t > 0.2 else 0.0,
         u_box=(0.02, 0.74, 0.48, 0.98), cap_top=False, cap_bot=True,
     )
+    for v in bm_petti.verts:
+        if v.co.z < 9:
+            v.co.z -= .55*math.cos(22*math.atan2(v.co.y/1.1,v.co.x))
     add_bmesh_part("Petticoat", "outfit", bm_petti, None, lambda _p: mgrp("Hips"), existing_uv_layer="UVMap")
 
+    # Shape the bib to the dress, inset the corners and flute the outer lace.
     apron_profile = [
-        (41.2, 11.6, 12.6),
-        (35.0, 15.6, 17.0),
-        (28.5, 19.4, 21.0),
-        (22.5, 22.0, 23.8),
-        (18.0, 23.4, 25.2),
+        (38.2, 14.0, 15.4), (35, 15.8, 17.4), (31, 18.2, 19.9),
+        (27, 20.2, 22.5), (23.4, 22.3, 24.5), (19, 24, 26.4),
     ]
     bm_apron = make_lathe_bmesh(
-        apron_profile, n_seg=16,
-        wave_amp_fn=lambda t, th: 0.80 * math.cos(th * 14.0) if t > 0.72 else 0.0,
-        theta_min=math.radians(-50.0), theta_max=math.radians(50.0),
+        apron_profile, n_seg=20,
+        theta_min=math.radians(-40), theta_max=math.radians(40),
         closed_theta=False, u_box=(0.52, 0.02, 0.98, 0.54),
     )
     for v in bm_apron.verts:
-        if v.co.z < 26.0:
-            side_f = min(1.0, abs(v.co.y) / 19.0)
-            v.co.z += (side_f ** 2.0) * 4.8
-    add_bmesh_part("MaidApron", "outfit", bm_apron, None, lambda _p: mgrp("Hips"), existing_uv_layer="UVMap")
+        x,y,z = v.co
+        t = max(0,(28-z)/9)
+        edge = abs(math.atan2(y/1.1,x)) / math.radians(40)
+        v.co.y *= 1.09 - .26*t
+        v.co.x += .65 + 1.15*t - 2.2*t*edge**2
+        v.co.z += t*(5*edge**2 + .44*math.cos(edge*math.pi*10))
+    add_bmesh_part("MaidApron", "outfit", bm_apron, None,
+                    lambda co: mgrp("Spine") if co.z > 36 else mgrp("Hips"), existing_uv_layer="UVMap")
 
     for side, sname in [(1.0, "L"), (-1.0, "R")]:
         pts = [
@@ -747,21 +715,24 @@ def build_outfit() -> None:
         )
         add_bmesh_part(f"ShoulderFrill_{sname}", "outfit", bm_fr, None, lambda _p: mgrp("Chest"), existing_uv_layer="UVMap")
 
+    neck = make_lathe_bmesh([(55,5,5),(49,4.3,4.3)], n_seg=8, u_box=(.88,.86,.97,.96))
+    add_bmesh_part("Neck", "outfit", neck, None, lambda _p: mgrp("Chest"), existing_uv_layer="UVMap")
+
     bm_bow = bmesh.new()
     for side in (-1.0, 1.0):
         ret = small_sphere(bm_bow, 10, 6)
         for v in ret["verts"]:
             lx = v.co.x * 2.0
             ly = v.co.y * 5.2 + side * 4.8
-            lz = v.co.z * (2.6 + 1.0 * abs(v.co.y))
-            v.co = Vector((12.0 + lx - abs(ly) * 0.14, ly, 48.2 + lz))
+            lz = v.co.z * (3.4 + 1.0 * abs(v.co.y))
+            v.co = Vector((12.0 + lx - abs(ly) * 0.14, ly, 47.0 + lz))
     ret_k = small_sphere(bm_bow, 8, 6)
     for v in ret_k["verts"]:
-        v.co = Vector((13.4 + v.co.x * 1.8, v.co.y * 2.2, 48.2 + v.co.z * 2.2))
-    add_bmesh_part("NeckBow", "outfit", bm_bow, lambda _co, _no, _vi, _li: (0.25, 0.25), lambda _p: mgrp("Chest"))
+        v.co = Vector((13.4 + v.co.x * 1.8, v.co.y * 2.2, 47.0 + v.co.z * 2.2))
+    add_bmesh_part("NeckBow", "outfit", bm_bow, lambda _co, _no, _vi, _li: (0.12, 0.19), lambda _p: mgrp("Chest"))
 
     bm_diam = bmesh.new()
-    cx_d, cy_d, cz_d = 15.0, 0.0, 48.2
+    cx_d, cy_d, cz_d = 15.0, 0.0, 47.0
     v_top = bm_diam.verts.new(Vector((cx_d, cy_d, cz_d + 2.6)))
     v_bot = bm_diam.verts.new(Vector((cx_d, cy_d, cz_d - 2.6)))
     v_l   = bm_diam.verts.new(Vector((cx_d, cy_d + 2.2, cz_d)))
@@ -804,7 +775,7 @@ def build_outfit() -> None:
             rx_fn=lambda t: 4.1 + 0.8 * math.sin(t * math.pi) - 0.5 * t,
             ry_fn=lambda t: 4.1 + 0.8 * math.sin(t * math.pi) - 0.5 * t,
             n_len=6, n_rad=8, up_hint=(1.0, 0.0, 0.0),
-            u_range=(0.05, 0.44), v_range=(0.08, 0.36),
+            u_range=(0.034, 0.21), v_range=(0.05, 0.32),
         )
         add_bmesh_part(
             f"Sleeve_{sname}", "outfit", bm_sl, None,
@@ -844,7 +815,7 @@ def build_outfit() -> None:
             nx, ny, nz = v.co.x, v.co.y, v.co.z
             x = 2.2 + nx * (5.9 if nx > 0 else 4.5)
             y = ly + ny * 4.7
-            z = max(0.0, 2.7 + (nz * 2.7 if nz >= -0.4 else (-0.4 + (nz + 0.4) * 0.45) * 2.7))
+            z = max(0.0, 2.2 + nz * 3.2)
             v.co = Vector((x, y, z))
         add_bmesh_part(
             f"Shoe_{sname}", "outfit", bm_shoe,
@@ -858,15 +829,15 @@ def build_whale_tail() -> None:
         (-6.0,   0.0, 26.5),
         (-16.5, -1.8, 20.5),
         (-25.5, -7.5, 13.0),
-        (-31.2,-17.0,  7.5),
-        (-32.4,-27.2,  5.8),
-        (-31.0,-35.2,  5.8),
+        (-33.0,-14.0, 10.0),
+        (-36.0,-21.0,  8.6),
+        (-38.0,-27.0,  8.4),
     ]
     bm_tail = make_swept_strand_bmesh(
         tail_pts,
         rx_fn=lambda t: 9.2 * (1.0 - 0.72 * (t ** 1.05)) + 0.7,
         ry_fn=lambda t: 10.4 * (1.0 - 0.72 * (t ** 1.05)) + 0.7,
-        n_len=14, n_rad=10, up_hint=(0.0, 0.0, 1.0),
+        n_len=12 if GAME_MESH else 14, n_rad=10, up_hint=(0.0, 0.0, 1.0),
         u_range=(0.02, 0.98), v_range=(0.02, 0.68),
         cap_start=True, cap_end=True,
     )
@@ -884,62 +855,37 @@ def build_whale_tail() -> None:
 
     add_bmesh_part("WhaleTailBody", "tail", bm_tail, None, tail_mgrp, existing_uv_layer="UVMap")
 
-    fluke_lobes = [
-        ("Upper", [
-            (-31.0, -34.8,  6.8),
-            (-35.8, -40.2, 11.2),
-            (-41.2, -45.6, 15.0),
-            (-44.8, -49.5, 16.4),
-        ], 1.0),
-        ("Lower", [
-            (-31.0, -34.8,  5.4),
-            (-36.8, -40.6,  3.5),
-            (-43.2, -46.0,  2.2),
-            (-48.2, -50.2,  1.2),
-        ], -1.0),
-    ]
-    for lname, cpts, lsign in fluke_lobes:
-        bm_f = bmesh.new()
-        uv_layer = bm_f.loops.layers.uv.new("UVMap")
-        vpts = [Vector(p) for p in cpts]
-        n_s, n_c = 9, 5
-        front_g, back_g = [], []
-        for i in range(n_s + 1):
-            s = i / float(n_s)
-            c = eval_catmull_rom(vpts, s)
-            blade_h = 6.9 * (math.sin(max(0.06, min(0.97, s * 0.92 + 0.08)) * math.pi) ** 0.62) + 1.0 * (1.0 - s)
-            blade_x = 4.8 * (math.sin(max(0.06, min(0.97, s * 0.92 + 0.08)) * math.pi) ** 0.62)
-            th_max = 1.9 * (1.0 - 0.72 * s)
-            f_row, b_row = [], []
-            for j in range(n_c + 1):
-                w = j / float(n_c)
-                arch = math.sin(w * math.pi)
-                px = c.x - blade_x * w
-                py = c.y + 2.4 * w * (1.0 - 0.35 * s)
-                pz = max(0.8, c.z - lsign * blade_h * w)
-                ht = th_max * (arch ** 0.55)
-                if j == 0 or j == n_c:
-                    vs = bm_f.verts.new(Vector((px, py, pz)))
-                    f_row.append(vs)
-                    b_row.append(vs)
-                else:
-                    f_row.append(bm_f.verts.new(Vector((px + ht * 0.75, py + ht * 0.65, pz))))
-                    b_row.append(bm_f.verts.new(Vector((px - ht * 0.75, py - ht * 0.65, pz))))
-            front_g.append(f_row)
-            back_g.append(b_row)
-
-        u0, v0, u1, v1 = 0.04, 0.71, 0.96, 0.98
-        for i in range(n_s):
-            ua, ub = u0 + (u1 - u0) * (i / float(n_s)), u0 + (u1 - u0) * ((i + 1) / float(n_s))
-            for j in range(n_c):
-                va, vb = 1.0 - (v0 + (v1 - v0) * (j / float(n_c))), 1.0 - (v0 + (v1 - v0) * ((j + 1) / float(n_c)))
-                ff = bm_f.faces.new((front_g[i][j], front_g[i + 1][j], front_g[i + 1][j + 1], front_g[i][j + 1]))
-                for lp, (uu, vv) in zip(ff.loops, [(ua, va), (ub, va), (ub, vb), (ua, vb)]):
-                    lp[uv_layer].uv = (uu, vv)
-                fb = bm_f.faces.new((back_g[i][j], back_g[i][j + 1], back_g[i + 1][j + 1], back_g[i + 1][j]))
-                for lp, (uu, vv) in zip(fb.loops, [(ua, va), (ua, vb), (ub, vb), (ub, va)]):
-                    lp[uv_layer].uv = (uu, vv)
-        add_bmesh_part(f"WhaleFluke_{lname}", "tail", bm_f, None, lambda _p: mgrp("TailTip"), existing_uv_layer="UVMap")
+    # The fluke blades diverge along their length. Their inner edges meet at the
+    # peduncle only, so neither blade cuts through the other during a tail beat.
+    for name, sign in [("Upper",1),("Lower",-1)]:
+        bm = bmesh.new()
+        layer = bm.loops.layers.uv.new("UVMap")
+        rows = []
+        steps = 9 if GAME_MESH else 13
+        for i in range(steps+1):
+            t = i/steps
+            span = math.sin(math.pi*t)**.72
+            z = 8.6 + sign*(1.05+4.9*t+.4*span)
+            height = 1.28*(1-t)+.27+2.1*span
+            depth = 1.6*(1-t)+.16+1.7*span
+            row = []
+            for k in range(8):
+                a = k*math.pi/4
+                d = depth*math.sin(a)
+                row.append(bm.verts.new((-36-15*t+d,-25-20*t-d*.65,
+                                          z+sign*height*math.cos(a))))
+            if rows:
+                for k in range(8):
+                    n = (k+1)%8
+                    face = bm.faces.new((rows[-1][k],row[k],row[n],rows[-1][n]))
+                    for lp,r,c in zip(face.loops,[i-1,i,i,i-1],[k,k,n,n]):
+                        lp[layer].uv = (.04+.92*r/steps,.155+.139*math.cos(c*math.pi/4))
+            rows.append(row)
+        for row,u in [(rows[0],.04),(rows[-1],.96)]:
+            for lp in bm.faces.new(row).loops:
+                lp[layer].uv = (u,.155)
+        add_bmesh_part("WhaleFluke_"+name,"tail",bm,None,lambda _p:mgrp("TailTip"),
+                       existing_uv_layer="UVMap")
 
 
 def build_spell_aura() -> None:

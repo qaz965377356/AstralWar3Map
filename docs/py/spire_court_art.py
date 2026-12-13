@@ -25,7 +25,11 @@ def paving_atlas(slate):
         light += np.where((x<3)|(y<3), .24, np.where((x>124)|(y>124),-.21,0))
         light[edge==0] = .54
         pic = np.clip(pic*light[:,:,None]+np.array([0,2,5]),0,255).astype("uint8")
-        if k>=12:
+        if k in (8,9):
+            pic = np.uint8(pic * [.68,.79,.96] + [0,1,5])
+        elif k in (10,11):
+            pic = np.uint8(np.minimum(255,pic * [1.24,1.23,1.13] + [4,5,7]))
+        elif k>=12:
             # 冰霜、苔痕、余烬和紫晶碎屑，仅出现在各自的外沿地带。
             hue = [(136,191,217),(101,158,91),(226,93,36),(148,95,184)][k-12]
             # 用岩石自身亮部和不同尺度的矿物斑驳，避免同形花纹在边界重复排布。

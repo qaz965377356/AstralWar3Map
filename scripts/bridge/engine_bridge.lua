@@ -1188,6 +1188,15 @@ function Bridge.setAbilityCooldown(u, abilId, cool, maxCool)
     end
 end
 
+---同步原生命令卡的射程或圆形指示器，不修改施法状态和冷却。
+function Bridge.setAbilityTargeting(u, abilId, range, area)
+    if u == nil or u == 0 or not abilId then return end
+    local setRange = japiFn("DzSetUnitAbilityRange")
+    local setArea = japiFn("DzSetUnitAbilityArea")
+    if range and setRange then pcall(setRange, u, abilId, range) end
+    if area and setArea then pcall(setArea, u, abilId, area) end
+end
+
 ---改写技能图标
 function Bridge.setAbilityArt(u, abilId, artPath)
     local fn = japiFn("DzSetUnitAbilityArt")
@@ -1996,6 +2005,61 @@ function Bridge.PreloadSound(path)
 end
 
 local _masterVolumeScale = 1.0
+local _musicVolumeScale = 1.0
+local background
+
+---本地音乐通道独立于技能音效，主音量调整时保留玩家的音乐比例。
+function Bridge.setMusicVolume(scale, targetPlayer)
+    if targetPlayer ~= nil and jass.GetLocalPlayer() ~= targetPlayer then return end
+    _musicVolumeScale = math.max(0, math.min(1, tonumber(scale) or 0))
+    local volume = math.floor(127 * _masterVolumeScale * _musicVolumeScale + 0.5)
+    if background and background.sound then
+        pcall(jass.SetSoundVolume, background.sound, background.fallback and 0 or volume)
+    end
+    if type(jass.SetMusicVolume) == "function" then
+        pcall(jass.SetMusicVolume, volume)
+    end
+end
+
+-- 长音轨单独持有一个循环 2D 声音，不能走短音效的预播、节流和 KillSoundWhenDone。
+-- 后端选择只影响本机声音，创建、检查与销毁句柄均在同步时点执行。
+function Bridge.startBackgroundMusic(path, durationMs)
+    if background then return end
+    local track = {}
+    background = track
+    local function useMusicChannel()
+        track.fallback = true
+        Bridge.setMusicVolume(_musicVolumeScale)
+        pcall(jass.SetMapMusic, path, false, 0)
+        pcall(jass.PlayMusic, path)
+    end
+    local ok, sound = pcall(jass.CreateSound, path, true, false, false, 10, 10, "")
+    if ok and sound and sound ~= 0 then
+        track.sound = sound
+        pcall(jass.SetSoundDuration, sound, durationMs)
+        pcall(jass.SetSoundChannel, sound, 0)
+        pcall(jass.SetSoundPitch, sound, 1.0)
+        Bridge.setMusicVolume(_musicVolumeScale)
+        if not pcall(jass.StartSound, sound) then useMusicChannel() end
+    else
+        useMusicChannel()
+    end
+    Bridge.Timer.after(3, function()
+        if background ~= track or track.fallback then return end
+        local checked, playing = pcall(jass.GetSoundIsPlaying, sound)
+        if checked and not playing then useMusicChannel() end
+    end)
+end
+
+function Bridge.stopBackgroundMusic()
+    if not background then return end
+    if background.sound then pcall(jass.StopSound, background.sound, true, true) end
+    if background.fallback then
+        pcall(jass.ClearMapMusic)
+        pcall(jass.StopMusic, true)
+    end
+    background = nil
+end
 
 ---设置本机全局音量比例（0.0 ~ 1.0）：同步缩放 8 组原生音量通道、BGM 与 Lua 自定义音效
 ---@param scale number 0.0..1.0（如 0.5 表示减半）
@@ -2016,9 +2080,7 @@ function Bridge.setMasterVolume(scale, targetPlayer)
             end
         end
     end
-    if type(jass.SetMusicVolume) == "function" then
-        pcall(jass.SetMusicVolume, math.max(0, math.min(127, math.floor(127 * s + 0.5))))
-    end
+    Bridge.setMusicVolume(_musicVolumeScale)
     return s
 end
 
@@ -2244,7 +2306,7 @@ end
 Bridge.Scenery = {}
 local scenery, sceneryCount = {}, 0
 function Bridge.Scenery.create(path, x, y, opts)
-    if sceneryCount >= 40 or not path or path == "" then return nil end
+    if sceneryCount >= 45 or not path or path == "" then return nil end
     local fx = XG.Effect.create(path, x, y, opts)
     if not fx or fx == 0 then return nil end
     scenery[fx] = true

@@ -81,6 +81,8 @@ local function dealSynergyDamage(hero, cx, cy, radius, amount, element, maxTarge
         return (Bridge.Unit.handleId(a) or 0) < (Bridge.Unit.handleId(b) or 0)
     end)
     local limit = maxTargets and math.min(maxTargets, #hits) or #hits
+    local firstX, firstY
+    if limit > 0 then firstX, firstY = Bridge.Unit.getXY(hits[1]) end
     local dealt = 0
     for i = 1, limit do
         local tgt = hits[i]
@@ -101,7 +103,7 @@ local function dealSynergyDamage(hero, cx, cy, radius, amount, element, maxTarge
             })
         end
     end
-    return dealt
+    return dealt, firstX, firstY
 end
 
 local function computeSynergyBase(pid, hero)
@@ -114,7 +116,7 @@ end
 
     -- 战斗羁绊联动：施法计数 -> 疾雷减CD与落雷 / 极寒新星 / 秘法奥术齐射 / 炽焰爆震（实际结算二次伤害）
     EventBus.on("ON_SPELL_CAST", function(evt)
-        if not evt or evt.pid == nil or not evt.unit or evt.slot == "d" then
+        if not evt or evt.pid == nil or not evt.unit or evt.isAI or not evt.slot or evt.slot == "d" then
             return
         end
         local tiers = _activeTiers[evt.pid]
@@ -126,6 +128,14 @@ end
         local hx, hy = Bridge.Unit.getXY(hero)
         local tx, ty = evt.tx or hx or 0, evt.ty or hy or 0
         local synBase = computeSynergyBase(evt.pid, hero)
+        local offset = 0
+        local function proc(tag, tier, mult, dealt, x, y)
+            EventBus.emit("ON_SYNERGY_PROC", {
+                pid=evt.pid, synergy=tag, tier=tier, mult=mult, dealt=dealt,
+                tx=x or tx, ty=y or ty, textOffset=offset,
+            })
+            offset = offset + 74
+        end
 
         -- 炽焰 4/6 件爆震
         local ft = tiers.flame or 0
@@ -135,7 +145,7 @@ end
             if tcfg.burstEvery and c.flameHits >= tcfg.burstEvery then
                 c.flameHits = 0
                 local dealt = dealSynergyDamage(hero, tx, ty, 340, synBase * (tcfg.burstMult or 1.4), "fire", nil, 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "flame", tier = ft, mult = tcfg.burstMult, dealt = dealt, tx = tx, ty = ty })
+                proc("flame", ft, tcfg.burstMult, dealt, tx, ty)
             end
         end
 
@@ -149,8 +159,8 @@ end
                 if tcfg.cdrRefund and tcfg.cdrRefund > 0 then
                     SpireSkills.reduceCooldowns(hero, tcfg.cdrRefund)
                 end
-                local dealt = dealSynergyDamage(hero, tx, ty, 420, synBase * (tcfg.boltMult or 0.9), "thunder", tt >= 6 and 3 or 1, 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "thunder", tier = tt, mult = tcfg.boltMult, dealt = dealt, tx = tx, ty = ty })
+                local dealt, x, y = dealSynergyDamage(hero, tx, ty, 420, synBase * (tcfg.boltMult or 0.9), "thunder", tt >= 6 and 3 or 1, 0)
+                proc("thunder", tt, tcfg.boltMult, dealt, x, y)
             end
         end
 
@@ -162,7 +172,7 @@ end
             if tcfg.novaEvery and c.frostCasts >= tcfg.novaEvery then
                 c.frostCasts = 0
                 local dealt = dealSynergyDamage(hero, hx or tx, hy or ty, 360, synBase * (tcfg.novaMult or 1.2), "frost", nil, frt >= 6 and 1.2 or 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "frost", tier = frt, mult = tcfg.novaMult, dealt = dealt })
+                proc("frost", frt, tcfg.novaMult, dealt, hx, hy)
             end
         end
 
@@ -173,8 +183,8 @@ end
             c.arcaneCasts = c.arcaneCasts + 1
             if tcfg.echoEvery and c.arcaneCasts >= tcfg.echoEvery then
                 c.arcaneCasts = 0
-                local dealt = dealSynergyDamage(hero, tx, ty, 460, synBase * (tcfg.echoMult or 0.55), "light", at >= 6 and 5 or 3, 0)
-                EventBus.emit("ON_SYNERGY_PROC", { pid = evt.pid, synergy = "arcane", tier = at, mult = tcfg.echoMult, dealt = dealt, tx = tx, ty = ty })
+                local dealt, x, y = dealSynergyDamage(hero, tx, ty, 460, synBase * (tcfg.echoMult or 0.55), "light", at >= 6 and 5 or 3, 0)
+                proc("arcane", at, tcfg.echoMult, dealt, x, y)
             end
         end
     end, 10)

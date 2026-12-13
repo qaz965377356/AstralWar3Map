@@ -154,7 +154,11 @@ def audit_skill_replay(
         for e in fxs:
             if e.get("pitchDeg") is None:
                 continue
-            pitched_active_sec += dt
+            # One-shot ground paths and chained hits have their own endpoints.
+            # A pitched transform alone does not make a path a channel.
+            path_end = e.get("pathEnd")
+            if path_end is None:
+                pitched_active_sec += dt
             m = e.get("mat4")
             if not m or len(m) != 16:
                 continue
@@ -166,7 +170,9 @@ def audit_skill_replay(
 
             # Pair with dynamic impactFx on this frame (or fall back to nearest dummy if single-dummy)
             pair_pt: Optional[Tuple[float, float, float]] = None
-            if impacts:
+            if path_end is not None:
+                pair_pt = tuple(map(float, path_end))
+            elif impacts:
                 best_imp = min(
                     impacts,
                     key=lambda im: (im["x"] - tip_x) ** 2 + (im["y"] - tip_y) ** 2 + (im["z"] - tip_z) ** 2,

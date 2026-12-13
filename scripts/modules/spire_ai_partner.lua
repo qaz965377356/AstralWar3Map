@@ -321,11 +321,23 @@ function AIPartner.step(dt, opts)
 
     local tx, ty = Bridge.Unit.getXY(target)
     local distToTarget = dist(px, py, tx, ty)
-    local isRanged = (_partner.heroId == "H007" or _partner.heroId == "H008" or _partner.heroId == "H009" or _partner.heroId == "H010" or _partner.heroId == "H011")
-    local castRange = isRanged and 650 or 380
+    local casterState = SpireSkills.getState(u)
+    if not casterState then return end
+    local kit = Balance.heroes[_partner.heroId].skills
+    local function skillReach(key)
+        local s = kit[key]
+        local range = casterState.dragonForm and s.dragonRange or s.castRange
+        if s.groundReach and (casterState.incarnationRemain or 0) <= 0 then return s.groundReach end
+        if range > 0 then return range end
+        -- 自强化没有敌方目标，在常规交战距离内使用。自中心伤害按实际半径判断。
+        return s.radius or kit.q.castRange
+    end
+    local castRange = skillReach("q")
+    for _, key in ipairs({"w", "e", "r"}) do
+        if SpireSkills.isUnlocked(u, key) then castRange = math.max(castRange, skillReach(key)) end
+    end
 
     -- 若首选目标暂时超出射程，但 AI 自身射程内已有贴身敌人，则直接对最近贴身敌施法不发呆
-    local castTarget = target
     local castTx, castTy = tx, ty
     local castDist = distToTarget
     if castDist > castRange then
@@ -337,7 +349,6 @@ function AIPartner.step(dt, opts)
                 local d = dist(px, py, ex, ey)
                 if d < nearestDist then
                     nearestDist = d
-                    castTarget = e
                     castTx, castTy = ex, ey
                     castDist = d
                 end
@@ -363,14 +374,13 @@ function AIPartner.step(dt, opts)
             local ok, res = SpireSkills.cast(u, "w", { tx = castTx, ty = castTy, enemies = enemies, allies = allies })
             if ok then return { action = "cast_w_support", result = res } end
         end
-        if castDist <= castRange then
-            if SpireSkills.isUnlocked(u, "e") then
+        if castDist <= skillReach("q") then
+            if castDist <= skillReach("e") and SpireSkills.isUnlocked(u, "e") then
                 local ok, res = SpireSkills.cast(u, "e", { tx = castTx, ty = castTy, enemies = enemies, allies = allies })
                 if ok then return { action = "cast_e_taunt", result = res } end
             end
             local ok, res = SpireSkills.cast(u, "q", { tx = castTx, ty = castTy, enemies = enemies, allies = allies })
             if ok then
-                if Bridge.Unit.issueAttackTarget then Bridge.Unit.issueAttackTarget(u, castTarget) end
                 return { action = "cast_q", result = res }
             end
         end
@@ -387,10 +397,9 @@ function AIPartner.step(dt, opts)
         local castOrder = { "r", "w", "q", "e" }
         for i = 1, #castOrder do
             local s = castOrder[i]
-            if SpireSkills.isUnlocked(u, s) then
+            if castDist <= skillReach(s) and SpireSkills.isUnlocked(u, s) then
                 local ok, res = SpireSkills.cast(u, s, { tx = castTx, ty = castTy, enemies = enemies, allies = allies })
                 if ok then
-                    if Bridge.Unit.issueAttackTarget then Bridge.Unit.issueAttackTarget(u, castTarget) end
                     return { action = "cast_" .. s, result = res }
                 end
             end

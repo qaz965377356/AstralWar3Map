@@ -47,7 +47,10 @@ Rooms.byId = {
         hy = 2688,
         heroSpawn = { x = 0, y = -220 },
         aiSpawn = { x = 180, y = -220 },
-        cameraBounds = {
+        -- 镜头可以越过外墙，闪步、突进仍仅使用下方的战场边界。
+        cameraDistance = 2380,
+        cameraBounds = { minX = -3072, minY = -3200, maxX = 3072, maxY = 3072 },
+        combatBounds = {
             minX = -2560,
             minY = -2560,
             maxX = 2560,
@@ -103,9 +106,22 @@ Rooms.bossByAct = {
 
 ---三幕怪物物编池（全部采用主动进攻且非魔免的陆地怪物，禁 ugrm 石像形态、纯空军与 ninf 魔免地狱火）
 Rooms.mobPoolsByAct = {
-    [1] = { "ugho", "uske", "ucry" },
-    [2] = { "uabo", "ucry", "unec" },
-    [3] = { "uabo", "unec", "nfgb" },
+    [1] = { "ugho", "uske", "ucry", "nwlt", "nspb", "nska", "nogr" },
+    [2] = { "uabo", "ucry", "nsqt", "nwlt", "unec", "nsko", "nska" },
+    [3] = { "nfgb", "nfel", "unec", "nsko", "uabo", "ndrf", "ucry" },
+}
+
+-- 同一怪物跨幕保持相同行为。远程沿用物编射程，轻骑抢位，重卫慢速压线。
+Rooms.mobRoles = {
+    nwlt = "hunter", nspb = "hunter", nfel = "hunter", ndrf = "hunter",
+    nogr = "guard", nsqt = "guard", uabo = "guard",
+    ucry = "ranged", nska = "ranged", unec = "ranged",
+}
+Rooms.mobProfiles = {
+    hunter = { hp = 0.72, atk = 0.90, speed = 386, scale = 0.92 },
+    guard  = { hp = 1.50, atk = 1.18, speed = 222, scale = 1.12 },
+    ranged = { hp = 0.82, atk = 1.08, speed = 250, scale = 1.00 },
+    melee  = { hp = 1.00, atk = 1.00, speed = 295, scale = 1.00 },
 }
 
 ---精英词缀池

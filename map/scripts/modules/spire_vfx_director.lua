@@ -8,6 +8,11 @@ local Director = {}
 
 local VFX = {
     -- 通用
+    emberPath = [[common\models\EmberPath.mdx]],
+    galePath = [[common\models\GalePath.mdx]],
+    prismPath = [[common\models\PrismPath.mdx]],
+    tidePath = [[common\models\TidePath.mdx]],
+    lunarPath = [[common\models\LunarPath.mdx]],
     riftSeal = [[common\models\RiftSeal.mdx]],
     aegisSeal = [[common\models\AegisSeal.mdx]],
     emberSeal = [[common\models\EmberSeal.mdx]],
@@ -87,6 +92,29 @@ local VFX = {
     innerFire     = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]],
     commandAura   = [[Abilities\Spells\Orc\CommandAura\CommandAura.mdl]],
     markChaos     = [[Abilities\Spells\Human\MarkOfChaos\MarkOfChaosTarget.mdl]],
+}
+
+-- 单次短动画，随模型自行消散。连招只在首个有效交点播放，避免按敌群数量增殖。
+local signatures = {
+    H001 = [[common\models\RiftCoda.mdx]],
+    H004 = [[common\models\AegisCoda.mdx]],
+    H005 = [[common\models\EmberCoda.mdx]],
+    H007 = [[common\models\GaleCoda.mdx]],
+    H008 = [[common\models\LotusCoda.mdx]],
+    H009 = [[common\models\PrismCoda.mdx]],
+    H010 = [[common\models\TideCoda.mdx]],
+    H011 = [[common\models\LunarCoda.mdx]],
+}
+
+local sparks = {
+    H001 = [[common\models\RiftSpark.mdx]],
+    H004 = [[common\models\AegisSpark.mdx]],
+    H005 = [[common\models\EmberSpark.mdx]],
+    H007 = [[common\models\GaleSpark.mdx]],
+    H008 = [[common\models\LotusSpark.mdx]],
+    H009 = [[common\models\PrismSpark.mdx]],
+    H010 = [[common\models\TideSpark.mdx]],
+    H011 = [[common\models\LunarSpark.mdx]],
 }
 
 local SFX = {
@@ -182,10 +210,24 @@ local function timed(path, x, y, dur, scaleOrOpts, isCore)
     end
 end
 
-local function onUnit(path, u, attachPt, dur)
+-- 走廊两边的光轨是实际判定宽度。地形仅影响视觉俯仰，不反向参与伤害计算。
+local function pathFx(model, x, y, yaw, reach, halfWidth)
+    if reach < 1 then return end
+    local ex, ey = polar(x, y, reach, yaw)
+    local height = Bridge.Effect and Bridge.Effect.getTerrainZ
+    local z = height and height(x,y) or 0
+    local dz = z - (height and height(ex,ey) or 0)
+    timed(model, x, y, 0.82, {z = z, yawDeg = yaw, pitchDeg = math.deg(math.atan(dz,reach)),
+        pathEnd = {ex, ey, z-dz}, scaleX = math.sqrt(reach^2+dz^2)/600, scaleY = halfWidth/100, scaleZ = 1})
+end
+
+local function onUnit(path, u, attachPt, dur, opts)
     if not u or not Bridge.Effect then return end
     if type(Bridge.Effect.onUnit) == "function" then
-        Bridge.Effect.onUnit(path, u, attachPt or "origin", dur or 1.2)
+        local fx = Bridge.Effect.onUnit(path, u, attachPt or "origin", dur or 1.2, opts)
+        if fx and opts and opts.scale and Bridge.Effect.setScale then
+            Bridge.Effect.setScale(fx, opts.scale)
+        end
     elseif type(Bridge.Effect.attach) == "function" then
         local fx = Bridge.Effect.attach(path, u, attachPt or "origin")
         if fx then
@@ -234,19 +276,42 @@ local burstModels = {
     tide = VFX.dfSplash, seal = VFX.jhImpact, frenzy = VFX.shockRing,
 }
 
+-- 短促的被动触发只在作用点出一次主效果。技能叠放时文字分层，避免和红圈混淆。
+local procs = {
+    flame   = {VFX.fireBurst, VFX.emberSeal, "烈焰爆震", "ff9954", 1.65},
+    thunder = {VFX.monsoon, VFX.galeSeal, "天雷", "69f3ff", 1.35},
+    frost   = {[[common\models\VfxSpellFrostNova.mdx]], VFX.tideSeal, "寒霜新星", "81cdff", 1.65},
+    blood   = {VFX.wlBlood, VFX.holyAura, "嗜血复生", "ff7788", 1.65},
+    arcane  = {[[common\models\VfxSpellArcaneOrb.mdx]], VFX.prismSeal, "奥术齐射", "e295ff", 1.85},
+    bolt    = {VFX.monsoon, nil, "连锁雷击", "65ecff", 1.25},
+    orb     = {[[common\models\VfxSpellArcaneOrb.mdx]], nil, "追击法球", "dab0ff", 1.65},
+    nova    = {[[common\models\VfxSpellFrostNova.mdx]], nil, "霜环", "81cdff", 1.50},
+    thorns  = {VFX.wlQuake, nil, nil, nil, 1.10},
+}
+
+function Director.playProc(kind, x, y, tier, offset)
+    local p = procs[kind]
+    if not p or Match.isOver() then return end
+    timed(p[1], x, y, 0.92, p[5], kind ~= "thorns")
+    if p[2] then timed(p[2], x, y, 0.86, 1.18) end
+    if p[3] then
+        floatText(p[3] .. (tier and (" · " .. tier .. "件") or ""), x, y + (offset or 0), p[4])
+    end
+end
+
 function Director.playResonance(kind, hero, posX, posY, targets, limit)
     if kind == "arrows" or kind == "prism" then
         local heroX, heroY = Bridge.Unit.getXY(hero)
         for index = 1, limit do
             local destX, destY = Bridge.Unit.getXY(targets[index])
             local yaw = angleDeg(heroX, heroY, destX, destY)
-            timed(kind == "arrows" and VFX.rgSplit or VFX.asLance, destX, destY, 0.48,
-                { scale = 0.68, yawDeg = yaw }, false)
+            timed(kind == "arrows" and VFX.rgSplit or VFX.asLance, destX, destY, 0.66,
+                { scale = 1.05, yawDeg = yaw }, index == 1)
         end
         return
     end
     local large = kind == "frenzy" or kind == "seal"
-    timed(burstModels[kind], posX, posY, 0.78, large and 1.25 or 0.78, large)
+    timed(burstModels[kind], posX, posY, 0.88, large and 1.35 or 1.12, true)
     if kind == "frenzy" then
         timed(VFX.slashCross, posX, posY, 0.52, 1.35)
         sfx(SFX.shockwave, posX, posY, 0.5)
@@ -260,7 +325,7 @@ function Director.playStreak(hero, count, refund)
     local title = count >= 100 and "无双" or (count >= 30 and "破阵" or "连斩")
     local color = count >= 100 and "ff805b" or (count >= 30 and "ffd166" or "67e8f9")
     floatText(string.format("%s ×%d  冷却 -%d秒", title, count, refund), posX, posY, color)
-    timed(VFX.holyAura, posX, posY, 0.58, 0.72, false)
+    timed(VFX.holyAura, posX, posY, 0.85, 1.18, true)
 end
 
 function Director.clearAll()
@@ -293,7 +358,7 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
     opts = opts or {}
     if slot == "q" then
         local isGiant = opts.giantSword == true
-        timed(VFX.lotusSeal, tx, ty, 0.86, (isGiant and 380 or 320) / 185)
+        timed(VFX.lotusSeal, tx, ty, 0.86, (opts.actualRadius or 320) / 185)
         sfx(SFX.shockwave, tx, ty, 0.06)
         floatText(isGiant and "|cffffe15f太虚巨剑！|r" or "|cff78fadc青莲剑雨|r", tx, ty, isGiant and "ffe15f" or "78fadc")
         for wi, delay in ipairs({ 0.0, 0.20, 0.40 }) do
@@ -322,12 +387,8 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
         local isFire = (opts.element == "fire")
         local model = isFire and VFX.siFire or VFX.siThunder
         local hx, hy = getUnitXY(caster, tx, ty)
-        local dx0, dy0 = tx - hx, ty - hy
-        local dist0 = math.sqrt(dx0 * dx0 + dy0 * dy0)
-        if dist0 < 20 then dx0, dy0, dist0 = 1, 0, 1 end
-        local travelDist = math.max(180, math.min(820, dist0))
-        local endX = hx + (dx0 / dist0) * travelDist
-        local endY = hy + (dy0 / dist0) * travelDist
+        local endX, endY = tx, ty
+        timed(VFX.lotusSeal, tx, ty, 0.86, (opts.actualRadius or 300) / 185)
         local startDeg = angleDeg(hx, hy, endX, endY)
         local boomScale = 1.32
 
@@ -348,14 +409,15 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
             and Bridge.Effect.create(model, hx, hy, { scale = boomScale, yawDeg = startDeg }) or nil
         if fx and type(Bridge.Effect.move) == "function" and Bridge.Timer and type(Bridge.Timer.every) == "function" then
             _handles[fx] = nextSeq()
-            local dt = 0.03
+            local dt, wakePeriod = 0.03, 0.15
             local curX, curY = hx, hy
             local phase = "out"
             local hoverElapsed, hoverStage, totalElapsed, wakeAccum = 0, 0, 0, 0
             local th = nil
             th = Bridge.Timer.every(dt, function()
                 totalElapsed = totalElapsed + dt
-                wakeAccum = wakeAccum + dt
+                -- 悬停时清空拖尾计时，避免折返第一帧集中补发。
+                wakeAccum = phase == "hover" and 0 or wakeAccum + dt
                 if Match.isOver() or totalElapsed > 2.60 then
                     if th then _timers[th] = nil end
                     safeDestroy(fx)
@@ -372,7 +434,7 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
                         phase = "hover"
                         Bridge.Effect.move(fx, curX, curY)
                         timed(VFX.shockRing, curX, curY, 0.65, 1.05, true)
-                        spawnWake(curX, curY, flyDeg)
+                        -- 落点已有独立冲击环，无需在最后一段尾迹上叠放同款特效。
                     else
                         curX = curX + (odx / remain) * step
                         curY = curY + (ody / remain) * step
@@ -380,8 +442,8 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
                         if type(Bridge.Effect.setYaw) == "function" then
                             Bridge.Effect.setYaw(fx, flyDeg, boomScale)
                         end
-                        if wakeAccum >= 0.08 - 1e-4 then
-                            wakeAccum = wakeAccum - 0.08
+                        if wakeAccum >= wakePeriod - 1e-4 then
+                            wakeAccum = wakeAccum - wakePeriod
                             spawnWake(curX, curY, flyDeg)
                         end
                     end
@@ -420,8 +482,8 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
                         if type(Bridge.Effect.setYaw) == "function" then
                             Bridge.Effect.setYaw(fx, backDeg, boomScale)
                         end
-                        if wakeAccum >= 0.08 - 1e-4 then
-                            wakeAccum = wakeAccum - 0.08
+                        if wakeAccum >= wakePeriod - 1e-4 then
+                            wakeAccum = wakeAccum - wakePeriod
                             spawnWake(curX, curY, backDeg)
                         end
                     end
@@ -441,7 +503,6 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
         sfx(SFX.holy, tx, ty, 0.05)
         sfx(SFX.cataclysm, tx, ty, 0.05)
         floatText("|cffffd24a万剑归宗！|r", tx, ty, "ffd24a")
-        if caster and Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(caster, "spell channel") end
         timed(VFX.siUlt, tx, ty, 1.26, { scale = 1.04, yawDeg = 0 }, true)
 
         local waveDelays = { 0.14, 0.36, 0.58, 0.80 }
@@ -449,7 +510,7 @@ local function playSwordImmortal(caster, slot, tx, ty, opts)
             after(waveDelays[wi], function()
                 sfx(SFX.slice, tx, ty, 0.04)
                 local baseYaw = (wi - 1) * 38
-                if wi == 1 then timed(VFX.lotusSeal, tx, ty, 0.72, 1.60) end
+                if wi == 1 then timed(VFX.lotusSeal, tx, ty, 0.72, (opts.actualRadius or 430) / 185) end
                 local ringR = (wi % 2 == 1) and 135 or 205
                 for k = 1, 3 do
                     local ang = baseYaw + k * 120 + (wi * 18)
@@ -474,30 +535,35 @@ end
 -- ============================================================================
 -- 2. 斗神·破军 (H001)
 -- ============================================================================
-local function playWarlord(caster, slot, tx, ty)
+local function playWarlord(caster, slot, tx, ty, opts)
     local hx, hy = getUnitXY(caster, tx, ty)
     local deg = angleDeg(hx, hy, tx, ty)
 
     if slot == "q" then
-        -- 蓄势光环 + 斩击预览 -> 0.18s 暴劈双层断岳斩弧
+        timed(VFX.riftSeal, tx, ty, 0.86, (opts.actualRadius or 340) / 185)
         timed(VFX.wlChargeAura, hx, hy, 0.48, 1.15)
         timed(VFX.wlChargePrev, hx, hy, 0.36, { scale = 1.18, yawDeg = deg })
         after(0.16, function()
             sfx(SFX.cleave, tx, ty, 0.05)
             sfx(SFX.slice, tx, ty, 0.05)
-            timed(VFX.wlCleave, hx, hy, 0.65, { scale = 1.32, yawDeg = deg })
-            timed(VFX.riftSeal, tx, ty, 0.86, 1.74)
+            timed(VFX.wlCleave, tx, ty, 0.65, { scale = 1.32, yawDeg = deg })
             floatText("|cffff6633断岳蓄力斩！|r", tx, ty, "ff6633")
         end)
     elseif slot == "w" then
         sfx(SFX.slam, tx, ty, 0.05)
         sfx(SFX.quake, tx, ty, 0.05)
+        local dx, dy = tx - (opts.fromX or tx), ty - (opts.fromY or ty)
+        if dx*dx + dy*dy > 64*64 then
+            timed(VFX.wlChargePrev, opts.fromX, opts.fromY, 0.35, {
+                yawDeg = angleDeg(opts.fromX, opts.fromY, tx, ty), scale = 0.92 })
+        end
         timed(VFX.wlQuake, tx, ty, 0.95, 1.35)
-        timed(VFX.riftSeal, tx, ty, 0.86, 1.55)
+        timed(VFX.riftSeal, tx, ty, 0.86, (opts.actualRadius or 300) / 185)
         floatText("|cffff9933破阵碎甲！|r", tx, ty, "ff9933")
     elseif slot == "e" then
         sfx(SFX.berserk, hx, hy, 0.06)
         sfx(SFX.roar, hx, hy, 0.06)
+        if opts.actualRadius then timed(VFX.riftSeal, hx, hy, 0.86, opts.actualRadius / 185) end
         onUnit(VFX.wlBlood, caster, "origin", 5.5)
         onUnit(VFX.innerFire, caster, "overhead", 5.5)
         timed(VFX.shockRing, hx, hy, 0.70, 1.1)
@@ -507,8 +573,7 @@ local function playWarlord(caster, slot, tx, ty)
         floatText("|cffff4422斗神 · 天崩三连斩！|r", tx, ty, "ff4422")
         for seg = 1, 3 do
             after((seg - 1) * 0.27, function()
-                local cx, cy = getUnitXY(caster, tx, ty)
-                local ox, oy = polar(cx, cy, 80 * seg, deg)
+                local ox, oy = polar(tx, ty, (seg - 3) * 65, deg)
                 if seg < 3 then
                     sfx(seg == 1 and SFX.cleave or SFX.slice, ox, oy, 0.05)
                     timed(VFX.wlCleave, ox, oy, 0.58, { scale = 1.25 + seg * 0.12, yawDeg = deg + (seg == 1 and -18 or 18) })
@@ -517,7 +582,7 @@ local function playWarlord(caster, slot, tx, ty)
                     sfx(SFX.cataclysm, ox, oy, 0.05)
                     sfx(SFX.slam, ox, oy, 0.05)
                     timed(VFX.wlUlt, ox, oy, 0.80, { scale = 1.10, yawDeg = deg })
-                    timed(VFX.riftSeal, tx, ty, 0.70, 1.38)
+                    timed(VFX.riftSeal, tx, ty, 0.70, (opts.actualRadius or 380) / 185)
                 end
             end)
         end
@@ -542,19 +607,25 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
     elseif slot == "q" then
         if isDragon then
             sfx(SFX.dragonRoar, hx, hy, 0.05)
-            timed(VFX.dkBreath, hx, hy, 0.90, { scale = 1.35, yawDeg = deg })
+            deg = opts.castYaw or deg
+            local reach = opts.actualReach or 750
+            pathFx(VFX.emberPath, hx, hy, deg, reach, opts.actualHalfW or 335)
+            timed(VFX.dkBreath, hx, hy, 0.90, {
+                scaleX = reach / 395, scaleY = (opts.actualHalfW or 335) / 175, scaleZ = 1, yawDeg = deg })
             for k = 1, 3 do
                 after((k - 1) * 0.12, function()
-                    local ox, oy = polar(hx, hy, 130 * k, deg)
+                    local ox, oy = polar(hx, hy, reach * k / 3, deg)
                     timed(VFX.fireExplode, ox, oy, 0.60, 1.05)
                 end)
             end
         else
             sfx(SFX.slice, tx, ty, 0.05)
+            timed(VFX.emberSeal, tx, ty, 0.86, (opts.actualRadius or 330) / 185)
             timed(VFX.dkLance, hx, hy, 0.65, { scale = 1.20, yawDeg = deg })
             timed(VFX.fireExplode, tx, ty, 0.55, 0.90)
         end
     elseif slot == "w" then
+        timed(VFX.emberSeal, tx, ty, 0.86, (opts.actualRadius or 310) / 185)
         if isDragon then
             sfx(SFX.fireLaunch, tx, ty, 0.05)
             for k = 1, 3 do
@@ -573,13 +644,13 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
     elseif slot == "e" then
         sfx(SFX.transform, hx, hy, 0.06)
         timed(VFX.dkDomain, hx, hy, 1.20, 1.35)
-        timed(VFX.emberSeal, hx, hy, 0.86, 1.92)
+        timed(VFX.emberSeal, hx, hy, 0.86, (opts.actualRadius or 380) / 185)
         onUnit(VFX.innerFire, caster, "overhead", 5.5)
     elseif slot == "r" then
         sfx(SFX.cataclysm, tx, ty, 0.05)
         sfx(SFX.dragonRoar, tx, ty, 0.05)
         floatText("|cffff4411炽焰天灾！|r", tx, ty, "ff4411")
-        timed(VFX.emberSeal, tx, ty, 0.86, 2.22)
+        timed(VFX.emberSeal, tx, ty, 0.86, (opts.actualRadius or 440) / 185)
         timed(VFX.dkUlt, tx, ty, 1.45, 1.35)
         for k = 1, 6 do
             after((k - 1) * 0.15, function()
@@ -595,20 +666,22 @@ end
 -- ============================================================================
 -- 4. 逐风游侠·希尔维娅 (H007)
 -- ============================================================================
-local function playRanger(caster, slot, tx, ty)
+local function playRanger(caster, slot, tx, ty, opts)
     local hx, hy = getUnitXY(caster, tx, ty)
     local deg = angleDeg(hx, hy, tx, ty)
 
     if slot == "q" then
         sfx(SFX.arrow, hx, hy, 0.05)
-        local distance = math.max(100, math.sqrt((tx - hx)^2 + (ty - hy)^2))
-        timed(VFX.rgPierce, hx, hy, 0.58, { scaleX = distance / 273, scaleY = 1, scaleZ = 1, yawDeg = deg })
+        local distance = opts.actualReach or 920
+        deg = opts.castYaw or deg
+        pathFx(VFX.galePath, hx, hy, deg, distance, opts.actualHalfW or 92)
+        timed(VFX.rgPierce, hx, hy, 0.58, { scaleX = distance / 273, scaleY = (opts.actualHalfW or 92) / 127, scaleZ = 1, yawDeg = deg })
         after(0.12, function()
             sfx(SFX.arrowHit, tx, ty, 0.05)
-            timed(VFX.galeSeal, tx, ty, 0.86, 1.32)
+            timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 260) / 185)
         end)
     elseif slot == "w" then
-        timed(VFX.galeSeal, tx, ty, 0.86, 340 / 185)
+        timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 340) / 185)
         floatText("|cff74c0fc霜风箭雨|r", tx, ty, "74c0fc")
         for wi = 1, 3 do
             after((wi - 1) * 0.22, function()
@@ -620,16 +693,19 @@ local function playRanger(caster, slot, tx, ty)
         end
     elseif slot == "e" then
         sfx(SFX.shockwave, hx, hy, 0.06)
-        timed(VFX.rgTrap, hx, hy, 1.10, 1.20)
-        for k = -1, 1 do
-            local ox, oy = polar(hx, hy, 180, deg + k * 22)
-            timed(VFX.rgSplit, ox, oy, 0.55, { scale = 1.05, yawDeg = deg + k * 22 })
+        timed(VFX.rgTrap, tx, ty, 1.10, 1.20)
+        timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 320) / 185)
+        for _, link in ipairs(opts.links or {}) do
+            local x, y, ex, ey = table.unpack(link)
+            local yaw = angleDeg(x, y, ex, ey)
+            pathFx(VFX.galePath, x, y, yaw, math.sqrt((ex-x)^2+(ey-y)^2), 16)
+            timed(VFX.rgSplit, ex, ey, 0.55, {scale = 0.90, yawDeg = yaw})
         end
         floatText("|cff66ffbb逐风步！|r", hx, hy, "66ffbb")
     elseif slot == "r" then
         sfx(SFX.cataclysm, tx, ty, 0.05)
         timed(VFX.starfallCast, hx, hy, 0.90, 1.15)
-        timed(VFX.galeSeal, tx, ty, 0.86, 420 / 185)
+        timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 420) / 185)
         floatText("|cff99ddff星陨万箭！|r", tx, ty, "99ddff")
         for wi = 1, 5 do
             after((wi - 1) * 0.20, function()
@@ -637,7 +713,7 @@ local function playRanger(caster, slot, tx, ty)
                 timed(VFX.rgUlt, tx, ty, 0.72, { scale = 1.35, yawDeg = wi * 72 })
                 local ox, oy = polar(tx, ty, 110, wi * 72)
                 timed(VFX.starfallHit, ox, oy, 0.68, 1.15)
-                if wi == 5 then timed(VFX.galeSeal, tx, ty, 0.86, 2.10) end
+                if wi == 5 then timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 420) / 185) end
             end)
         end
     end
@@ -646,22 +722,22 @@ end
 -- ============================================================================
 -- 5. 铁幕统帅·霍克 (H004 · 守护抗伤辅助 / AI 默认搭档)
 -- ============================================================================
-local function playHawke(caster, slot, tx, ty)
+local function playHawke(caster, slot, tx, ty, opts)
     local hx, hy = getUnitXY(caster, tx, ty)
     if slot == "q" then
         sfx(SFX.slam, tx, ty, 0.05)
-        timed(VFX.aegisSeal, tx, ty, 0.86, 1.48)
+        timed(VFX.aegisSeal, tx, ty, 0.86, (opts.actualRadius or 290) / 185)
         onUnit(VFX.divineShield, caster, "origin", 1.8)
     elseif slot == "w" then
         sfx(SFX.holy, hx, hy, 0.05)
         timed(VFX.holyAura, hx, hy, 1.15, 1.35)
-        timed(VFX.aegisSeal, hx, hy, 0.86, 1.74)
+        timed(VFX.aegisSeal, hx, hy, 0.86, (opts.actualRadius or 340) / 185)
         onUnit(VFX.divineShield, caster, "origin", 4.5)
         onUnit(VFX.devotion, caster, "origin", 4.5)
     elseif slot == "e" then
         sfx(SFX.roar, tx, ty, 0.05)
         timed(VFX.warStomp, tx, ty, 0.95, 1.40)
-        timed(VFX.aegisSeal, tx, ty, 0.86, 2.14)
+        timed(VFX.aegisSeal, tx, ty, 0.86, (opts.actualRadius or 420) / 185)
     elseif slot == "r" then
         sfx(SFX.roar, hx, hy, 0.05)
         sfx(SFX.holy, hx, hy, 0.05)
@@ -670,8 +746,7 @@ local function playHawke(caster, slot, tx, ty)
         onUnit(VFX.commandAura, caster, "origin", 6.0)
         for p = 1, 3 do
             after((p - 1) * 0.75, function()
-                local cx, cy = getUnitXY(caster, hx, hy)
-                timed(VFX.aegisSeal, cx, cy, 0.86, 1.54 + p * 0.43)
+                timed(VFX.aegisSeal, hx, hy, 0.86, (opts.actualRadius or 560) / 185)
             end)
         end
     end
@@ -699,25 +774,26 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
     end
     if slot == "q" then
         sfx(SFX.arrow, hx, hy, 0.05)
-        -- 主穿透棱晶光矛（AstralPrismLance 基准长度 555，scale=1.20 对应 666 码，紧贴 Q 680 码射程）
-        local sx, sy = polar(hx, hy, 22, yaw)
-        timed(VFX.asLance, sx, sy, 0.68, { scale = 1.20, yawDeg = yaw, z = terZ(sx, sy) + 74 })
-        -- 折射爆点严格钳制在主光矛轴线内（避免满射程 880 施法时折射浮空脱离矛尖！）
-        local midDist = math.max(180, math.min(dist > 8 and dist or 380, 540))
-        local mx, my = polar(hx, hy, midDist, yaw)
-        timed(VFX.asBeamImp, mx, my, 0.55, 0.72, false)
-        -- 2 道折射线从主矛轴线左右 ±42° 射出（标记 core=true 防止同格 0.06s 去重吞掉第二道折射线！）
-        local rx1, ry1 = polar(mx, my, 295, yaw + 42)
-        local rx2, ry2 = polar(mx, my, 295, yaw - 42)
-        local mz = terZ(mx, my) + 64
-        timed(VFX.asLance, mx, my, 0.58, { scale = 0.64, yawDeg = yaw + 42, z = mz }, true)
-        timed(VFX.asLance, mx, my, 0.58, { scale = 0.64, yawDeg = yaw - 42, z = mz }, true)
-        timed(VFX.starfallHit, rx1, ry1, 0.42, 0.75, false)
-        timed(VFX.starfallHit, rx2, ry2, 0.42, 0.75, false)
+        yaw = opts.castYaw or yaw
+        local reach = opts.actualReach or 680
+        pathFx(VFX.prismPath, hx, hy, yaw, reach, opts.actualHalfW or 135)
+        timed(VFX.asLance, hx, hy, 0.68, {scaleX = reach/555, scaleY = 1, scaleZ = 1,
+            yawDeg = yaw, z = terZ(hx, hy) + 66})
+        for _, link in ipairs(opts.links or {}) do
+            local x,y,ex,ey = table.unpack(link)
+            local d = math.sqrt((ex-x)^2+(ey-y)^2)
+            local dz = terZ(x,y)-terZ(ex,ey)
+            if d > 1 then
+                timed(VFX.asLance, x, y, 0.58, {scaleX = math.sqrt(d*d+dz*dz)/555,
+                    scaleY = .62, scaleZ = .62, yawDeg = angleDeg(x,y,ex,ey),
+                    pathEnd = {ex, ey, terZ(ex,ey)+58}, pitchDeg = math.deg(math.atan(dz,d)), z = terZ(x,y)+58}, true)
+            end
+            timed(VFX.starfallHit, ex, ey, 0.42, 0.75, false)
+        end
     elseif slot == "w" then
         sfx(SFX.holy, tx, ty, 0.05)
         -- AstralGravityRing 外径 196，scale=1.58 对应视觉半径 ~310 码，贴合 W 320 码牵引范围
-        timed(VFX.asRing, tx, ty, 0.95, 1.58)
+        timed(VFX.asRing, tx, ty, 0.95, (opts.actualRadius or 320) / 196)
         after(0.42, function()
             sfx(SFX.shockwave, tx, ty, 0.05)
             timed(VFX.prismSeal, tx, ty, 0.86, (opts.actualRadius or 320) / 185)
@@ -741,6 +817,7 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
                 }, false)
             end
         end
+        if opts.actualRadius then timed(VFX.prismSeal, tx, ty, 0.86, opts.actualRadius/185) end
         timed(VFX.asRing, tx, ty, 0.72, 1.05)
         onUnit(VFX.divineShield, caster, "origin", 3.2)
         floatText("|cff7ceeff光翼瞬步！|r", tx, ty, "7ceeff")
@@ -765,23 +842,25 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
         end
         return 0
     end
-    local dx, dy = (tx or hx) - hx, (ty or hy) - hy
-    local dist = math.sqrt(dx * dx + dy * dy)
     local yaw = resolveVisualYaw(caster, hx, hy, tx, ty, opts)
     if slot == "q" then
         local qReach = opts.actualReach or 720
         local qHalfW = opts.actualHalfW or 145
+        pathFx(VFX.tidePath, hx, hy, yaw, qReach, qHalfW)
         local lenScale = qReach / 620.0
         local widthScale = math.max(1.40, qHalfW / 64.0)
         sfx(SFX.frost, hx, hy, 0.05)
         local sz = terZ(hx, hy) + 52
         timed(VFX.dfJet, hx, hy, 0.82, { scaleX = lenScale, scaleY = widthScale, scaleZ = widthScale * 0.88, yawDeg = yaw, z = sz }, true)
         if opts.parallelQ then
+            for _,off in ipairs({-22,22}) do pathFx(VFX.tidePath, hx, hy, yaw+off, qReach, qHalfW) end
             timed(VFX.dfJet, hx, hy, 0.64, { scaleX = lenScale, scaleY = widthScale * 0.90, scaleZ = widthScale * 0.80, yawDeg = yaw + 22, z = sz }, true)
             timed(VFX.dfJet, hx, hy, 0.64, { scaleX = lenScale, scaleY = widthScale * 0.90, scaleZ = widthScale * 0.80, yawDeg = yaw - 22, z = sz }, true)
         end
-        local endDist = math.max(160, math.min(dist >= 24 and dist or qReach, qReach))
-        local mx, my = polar(hx, hy, endDist, yaw)
+        for _, link in ipairs(opts.links or {}) do
+            timed(VFX.dfSplash, link[3], link[4], 0.55, 0.52)
+        end
+        local mx, my = polar(hx, hy, qReach, yaw)
         timed(VFX.dfSplash, mx, my, 0.62, math.max(0.92, qHalfW / 115.0), true)
     elseif slot == "w" then
         local wRad = opts.actualRadius or 330
@@ -821,6 +900,7 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
         if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
             pcall(Bridge.Player.shakeAll, 11, 14, 0.36)
         end
+        timed(VFX.tideSeal, tx, ty, 0.86, rRad / 185)
         timed(VFX.dfVortex, tx, ty, 2.35, rRad / 190.0, true)
         timed(VFX.dfSpiritUlt, tx, ty, 2.15, { scale = rRad / 245.0, yawDeg = yaw, z = terZ(tx, ty) + 8 }, true)
         floatText("|cff7ceeff巨鲸吞海·深度共振！|r", tx, ty, "7ceeff")
@@ -843,7 +923,8 @@ local function playJinhsi(caster, slot, tx, ty, opts)
     if slot == "q" then
         sfx(SFX.slice, hx, hy, 0.05)
         local inc = opts.jinhsiIncarnation == true
-        local reach = opts.actualReach or (inc and 660 or 440)
+        local reach = opts.actualReach or (inc and 660 or 540)
+        pathFx(VFX.lunarPath, hx, hy, yaw, reach, opts.actualHalfW or 165)
         local sx, sy = polar(hx, hy, 54, yaw)
         local slashScale = inc and 1.35 or 1.12
         timed(VFX.jhSlash, sx, sy, 0.76, { scale = slashScale, yawDeg = yaw, z = terZ(sx, sy) + (inc and 34 or 0) }, true)
@@ -857,7 +938,7 @@ local function playJinhsi(caster, slot, tx, ty, opts)
             end
         end)
         -- 第 3 拍：0.24s 终点剑气爆裂晶碎
-        local ex, ey = polar(hx, hy, reach * (inc and 0.84 or 0.70), yaw)
+        local ex, ey = polar(hx, hy, reach, yaw)
         after(0.24, function()
             sfx(SFX.slice, ex, ey, 0.05)
             timed(VFX.jhImpact, ex, ey, 0.62, { scale = inc and 0.90 or 0.72, z = terZ(ex, ey) + 8 }, true)
@@ -869,7 +950,7 @@ local function playJinhsi(caster, slot, tx, ty, opts)
     elseif slot == "w" then
         sfx(SFX.holy, hx, hy, 0.05)
         timed(VFX.jhRing, hx, hy, 0.92, { scale = 1.35, z = terZ(hx, hy) + 8 }, true)
-        timed(VFX.lunarSeal, hx, hy, 0.86, 1.44)
+        timed(VFX.lunarSeal, hx, hy, 0.86, (opts.actualRadius or 280) / 185)
         floatText("|cfffef08a岁华凌空！|r", hx, hy, "fef08a")
     elseif slot == "e" then
         -- 一次性惊龙破空 3D 指向龙息核爆：白龙「角」俯冲 + 3D 俯仰光柱 + 同步落点核爆粒子
@@ -891,7 +972,9 @@ local function playJinhsi(caster, slot, tx, ty, opts)
         local pitchDeg = b.pitchDeg or 0
         local scaleX = b.scaleX or 0.72
         local widthScale = 0.74 + ratio * 0.32
-        local impactScale = 0.62 + ratio * 0.22
+        local impactScale = (opts.actualRadius or 240) / 420
+        pathFx(VFX.lunarPath, hx, hy, dragonYaw, opts.actualReach or 0, opts.actualHalfW or 145)
+        timed(VFX.lunarSeal, endX, endY, 0.86, (opts.actualRadius or 240) / 185)
 
         sfx(SFX.dragonRoar, srcX, srcY, 0.05)
         -- 先锁定龙嘴，光束淡出后再放终击，保留目标剪影。
@@ -949,6 +1032,25 @@ end
 function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     opts = opts or {}
     local caster = opts.caster
+    local model = signatures[heroId]
+    -- 起手时短暂勾出至多三个存活目标，环绕脚下，不与敌方红圈或头顶血条争位。
+    if sparks[heroId] and opts.highlights then
+        for i = 1, #opts.highlights do
+            onUnit(sparks[heroId], opts.highlights[i], "origin", 0.78, { core = true, scale = 1.35 })
+        end
+    end
+    local hit = opts.combo
+    if model and hit then
+        timed(model, hit.x, hit.y, 0.84, { scale = 1.18, yawDeg = opts.castYaw or 0 })
+        floatText("|cffffdf91" .. hit.name .. " ×" .. hit.count .. "|r", hit.x, hit.y, "ffdf91")
+    elseif model and slot == "r" then
+        local x, y = tx, ty
+        if heroId == "H004" or heroId == "H009" then x, y = getUnitXY(caster, tx, ty) end
+        timed(model, x, y, 0.84, { scale = 1.62, yawDeg = opts.castYaw or 0 })
+    elseif model and (slot == "e" or slot == "d") and heroId ~= "H011" then
+        local x, y = getUnitXY(caster, tx, ty)
+        timed(model, x, y, 0.84, 0.94)
+    end
     if heroId == "H008" then
         playSwordImmortal(caster, slot, tx, ty, opts)
     elseif heroId == "H009" then
@@ -958,13 +1060,13 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     elseif heroId == "H011" then
         playJinhsi(caster, slot, tx, ty, opts)
     elseif heroId == "H001" then
-        playWarlord(caster, slot, tx, ty)
+        playWarlord(caster, slot, tx, ty, opts)
     elseif heroId == "H005" then
         playDragonKnight(caster, slot, tx, ty, opts)
     elseif heroId == "H007" then
-        playRanger(caster, slot, tx, ty)
+        playRanger(caster, slot, tx, ty, opts)
     elseif heroId == "H004" then
-        playHawke(caster, slot, tx, ty)
+        playHawke(caster, slot, tx, ty, opts)
     else
         timed(VFX.slashCross, tx, ty, 0.65, 1.1)
     end

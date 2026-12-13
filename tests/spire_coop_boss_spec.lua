@@ -506,7 +506,8 @@ do
     w.step(2.6)
     eq(#w.finishedGames, 1, "finishGame fires after 2.5s flush when early end was clicked")
     eq(w.finishedGames[1].isVictory, false, "finishGame marks defeat (isVictory=false)")
-    eq(w.finishedGames[1].callEndGame, true, "finishGame passes callEndGame=true for score screen exit")
+    eq(w.finishedGames[1].callEndGame, false, "player result is independent of exit")
+    eq(w.exits, 1, "score screen requested")
 
     w.step(5.0)
     w.sync.spire_end_game(0, "1")
@@ -539,6 +540,41 @@ do
     w.killUnit(h0, st.roomEnemies[1])
     eq(match.getResult(), "defeat")
     eq(#w.errors, 0)
+end
+
+do
+    local w = makeWorld({0,1}, {uiAvailable=true})
+    local exits, dialog = 0, nil
+    w.B.Player.endGame = function()
+        exits = exits + 1
+        if exits == 1 then error("native failure") end
+        return true
+    end
+    w.B.Player.showScoreDialog = function(pids) dialog = pids end
+    w.load("modules.main").start()
+    local mode = w.load("modes.astral_spire")
+    assert(mode.beginClimb())
+    local click
+    for _,frame in ipairs(w.uiFrames) do
+        if frame.name == "spire_res_end_hit" then click = frame.events[w.B.UI.Event.CLICK] end
+    end
+    assert(click)()
+    assert(exits == 0)
+    mode.finishMatch("victory")
+    w.sync.spire_end_game(1,"1")
+    assert(not mode.getState().pendingEarlyEnd)
+    click()
+    click()
+    assert(exits == 0)
+    w.step(2.6)
+    assert(exits == 1 and not mode.getState().nativeEnded)
+    assert(#w.finishedGames == 2 and w.finishedGames[1].pid == 0 and w.finishedGames[2].pid == 1)
+    assert(w.finishedGames[1].isVictory and w.finishedGames[2].isVictory)
+    w.step(3.5)
+    click()
+    assert(exits == 2 and #w.finishedGames == 2 and mode.getState().nativeEnded and not dialog)
+    w.step(2)
+    assert(dialog[1] == 0 and dialog[2] == 1 and #w.errors == 0)
 end
 
 for _, outcome in ipairs({"defeat", "victory"}) do

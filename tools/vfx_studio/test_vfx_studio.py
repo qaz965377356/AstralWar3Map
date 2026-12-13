@@ -23,13 +23,30 @@ if str(STUDIO_DIR) not in sys.path:
 
 from blp_cache import BlpCache  # noqa: E402
 from mdx_parser import parse_mdx_bytes, parse_mdx_file, serialize_for_web  # noqa: E402
-from render_preview import blend_dx9_pixels, render_asset_sheet, render_skill_storyboard, render_vfx_sheet  # noqa: E402
+from render_preview import eval_node_matrices, blend_dx9_pixels, render_asset_sheet, render_skill_storyboard, render_vfx_sheet  # noqa: E402
 from server import create_server  # noqa: E402
 from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
 from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
 
 
 class TestMdxParserAndColors(unittest.TestCase):
+    def test_dafeiyu_fluke_clearance_and_jet_length(self) -> None:
+        from software_eval import skin_geoset
+        folder = RESOURCE_DIR / "dafeiyu/models"
+        hero = parse_mdx_file(folder / "DeepSeekWhale.mdx", RESOURCE_DIR)
+        tail = next(g for g in hero["geosets"] if g["materialId"] == 3)
+        for seq in hero["seqs"]:
+            if seq["name"] in ("Death", "Decay", "Dissipate"):
+                continue
+            bounds = (seq["start"], seq["end"])
+            for t in np.linspace(*bounds, 41):
+                points, _ = skin_geoset(tail, eval_node_matrices(hero, t, bounds))
+                self.assertGreaterEqual(points[:, 2].min(), 0, (seq["name"], t))
+        jet = parse_mdx_file(folder / "WhaleHydroJet.mdx", RESOURCE_DIR)
+        # Lua scales the 620-unit tube to the actual reach. Check the end caps too.
+        self.assertAlmostEqual(jet["stats"]["geomMin"][0], 0, places=3)
+        self.assertAlmostEqual(jet["stats"]["geomMax"][0], 620, places=3)
+
     def test_parse_all_78_mdx_zero_errors(self) -> None:
         mdxs = sorted(RESOURCE_DIR.rglob("*.mdx"))
         self.assertGreaterEqual(len(mdxs), 78)
@@ -54,19 +71,25 @@ class TestMdxParserAndColors(unittest.TestCase):
         self.assertGreaterEqual(types["vfx"], 60)
 
     def test_court_opaque_meshes_test_and_write_depth(self) -> None:
-        stems = ["Compass","Causeway"]
+        stems = ["Compass","Causeway","Orrery"]
         stems += [f"{kind}_{side}" for side in ("north","east","south","west")
-                  for kind in ("Gate","Well")]
+                  for kind in ("Gate","Well","Orbit")]
         stems += [f"Rim_{side}_{k}" for side in ("north","east","south","west") for k in range(6)]
         self.assertEqual(set(stems), {p.stem for p in (RESOURCE_DIR/"court").glob("*.mdx")})
         for stem in stems:
             p = RESOURCE_DIR / "court" / (stem + ".mdx")
             model = parse_mdx_file(p, RESOURCE_DIR)
+            if stem == "Orrery":
+                start, quarter, end = [eval_node_matrices(model,t,(0,32000))[0] for t in (0,8000,32000)]
+                self.assertGreater(np.linalg.norm(start[:3,:3]-quarter[:3,:3]),1)
+                np.testing.assert_allclose(start,end,atol=1e-5)
             self.assertLessEqual(sum(g["vertexCount"] for g in model["geosets"]),7500,stem)
             for mesh in model["geosets"]:
                 self.assertLessEqual(mesh["vertexCount"],1500,stem)
                 self.assertLess(max(mesh["indices"]),mesh["vertexCount"],stem)
                 v = np.array(mesh["verts"]).reshape(-1,3)
+                if stem.startswith("Orbit_"):
+                    self.assertTrue(((v[:,2] > 3) & (v[:,2] <= 14)).all(), stem)
                 tri = v[np.array(mesh["indices"]).reshape(-1,3)]
                 edges = tri - np.roll(tri,1,axis=1)
                 self.assertTrue(np.isfinite(v).all())
@@ -92,6 +115,53 @@ class TestMdxParserAndColors(unittest.TestCase):
                     if g["matrixGroups"] == [[1]]:
                         self.assertEqual(g["materialId"],0)
             self.assertAlmostEqual(area,(2704+6016)*3312,delta=1)
+
+    def test_gate_threshold_and_steps_overlap(self) -> None:
+        # 从实际 MDX 回读：在门中心和两侧分别检查泉台到末阶的水平面连续性。
+        for side in ("north","east","south","west"):
+            surfaces = []
+            for sector in (2,3):
+                model = parse_mdx_file(RESOURCE_DIR/"court"/f"Rim_{side}_{sector}.mdx", RESOURCE_DIR)
+                for mesh in model["geosets"]:
+                    if mesh["materialId"] != 0 or mesh["matrixGroups"] != [[0]]:
+                        continue
+                    x,y,z = np.asarray(mesh["verts"]).reshape(-1,3).T
+                    u,v = {"north":(x,y),"south":(-x,-y),"east":(-y,x),"west":(y,-x)}[side]
+                    local = np.column_stack((u+(sector-2.5)*896,v,z))
+                    tri = local[np.asarray(mesh["indices"]).reshape(-1,3)]
+                    flat = tri[np.ptp(tri[:,:,2],axis=1) < .01]
+                    surfaces.extend(flat[flat[:,0,2] > -112])
+            for offset in (-175,0,175):
+                spans = []
+                for face in surfaces:
+                    hits = []
+                    for a,b in zip(face,np.roll(face,1,axis=0)):
+                        if min(a[0],b[0]) <= offset < max(a[0],b[0]):
+                            hits.append(a[1]+(b[1]-a[1])*(offset-a[0])/(b[0]-a[0]))
+                    if hits:
+                        spans.append((min(hits),max(hits)))
+                edge = -90
+                for lo,hi in sorted(spans):
+                    if lo <= edge+.01:
+                        edge = max(edge,hi)
+                self.assertGreaterEqual(edge,550,(side,offset))
+
+    def test_combat_poses_at_native_contact_time(self) -> None:
+        for stem in ("RiftMarshal", "SunBastion", "EmberHeir", "WyrmAscendant", "WindKestrel",
+                     "SwordImmortal", "AstralMaiden", "DeepSeekWhale", "Jinhsi"):
+            m = parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{stem}.mdx")), RESOURCE_DIR)
+            seqs = {s["name"]: s for s in m["seqs"]}
+            for name in ("Attack - 1", "Attack - 2", "Spell", "Spell Channel"):
+                seq = seqs[name]
+                lo, hi = seq["start"], seq["end"]
+                attack = name.startswith("Attack")
+                ready, contact = (156, 285) if attack else (117, 222)
+                a, b = [eval_node_matrices(m, lo+t, (lo, hi)) for t in (ready, contact)]
+                for bone in m["bones"]:
+                    if bone["name"].endswith(("ArmR", "ArmL", "Chest")):
+                        i = bone["objectId"]
+                        self.assertGreater(np.linalg.norm(a[i][:3,:3]-b[i][:3,:3]), .10,
+                                           (stem, name, bone["name"]))
 
     def test_spire_cast_fades_and_mantles(self) -> None:
         seals = ["Rift", "Aegis", "Ember", "Gale", "Lotus", "Prism", "Tide", "Lunar"]
@@ -342,6 +412,30 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
             self.assertGreater(float(np.asarray(img, dtype=np.float32).std()), 15.0)
         finally:
             client.close()
+
+    def test_active_roster_slope_and_pack(self) -> None:
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011"):
+                for slot in ("qwerd" if hero == "H005" else "qwer"):
+                    for terrain, dummy in (("flat", "pack"), ("slope", "single")):
+                        with self.subTest(hero=hero, slot=slot, terrain=terrain):
+                            rec = client.record_skill(hero, slot, target_x=480, target_y=220,
+                                                      terrain_mode=terrain, dummy_mode=dummy)
+                            self.assertTrue(rec["castOk"])
+                            self.assertEqual(rec["errors"], [])
+                            self.assertEqual(rec["audit"]["issues"], [])
+                            self.assertEqual(rec["telemetry"]["leakedEffects"], [])
+        finally:
+            client.close()
+
+    def test_ground_path_checked_against_its_endpoint(self) -> None:
+        fx = {"id": 1, "modelPath": "common/models/GalePath.mdx", "pitchDeg": 0,
+              "x": 0, "y": 0, "z": 0, "mat4": np.eye(4).flatten().tolist(), "pathEnd": [600, 0, 0]}
+        rec = {"dt": .05, "frames": [{"effects": [fx]} for _ in range(12)]}
+        self.assertEqual(audit_skill_replay(rec, RESOURCE_DIR)["issues"], [])
+        fx["pathEnd"] = [500, 0, 0]
+        self.assertIn("SKILL_BEAM_AIM_DRIFT", [i["code"] for i in audit_skill_replay(rec, RESOURCE_DIR)["issues"]])
 
     def test_skill_audit_catches_all_5_kkwe_red_lines(self) -> None:
         # Synthetic recording violating all 5 KKWE rules simultaneously
