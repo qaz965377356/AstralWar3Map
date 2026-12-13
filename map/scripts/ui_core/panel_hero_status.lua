@@ -82,6 +82,7 @@ local ICON_BY_TYPE = {
     H008 = [[swordimmortal\icons\BTNSwordImmortalHero.blp]],
     H009 = [[astral\icons\BTNAstralMaidenHero.blp]],
     H010 = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
+    H012 = [[shunguang\icons\BTNYeShunguang.blp]],
     H011 = [[jinhsi\icons\BTNJinhsiHero.blp]],
     -- 本图常见普通单位（选中查看属性时使用原版指令按钮图标）
     ugho = [[ReplaceableTextures\CommandButtons\BTNGhoul.blp]],
@@ -689,6 +690,17 @@ local function renderSpec(d)
             ct("94cbe4", string.format("技伤+%d%% 冷却+%d%%", tokens * 5, tokens * 3))
             .. (ready and (" " .. ct("f0d39b", "回响")) or "")
             .. shieldPart)
+    elseif widgetType == "shunguang" then
+        local spec = Entity.getHeroSpec(d.pid, "shunguang") or {}
+        local stacks = spec.stacks or 0
+        local full = stacks >= 6
+        Bridge.UI.setTexture(_specIcon, full and [[shunguang\icons\BTNH012E.blp]] or [[shunguang\icons\PASBTNH012.blp]])
+        _specBar.setFillTex(full and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(stacks / 6)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, full and ct("f0d39b", "明心境") or ct("94cbe4", "剑势 " .. stacks .. "/6"))
+        Bridge.UI.setText(_specText, ct("f0d39b", "青溟") .. ct("c5d0e0", "  E 增伤 " .. (spec.bonus or 0) .. "%"))
     elseif widgetType == "jinhsi" then
         local st = Entity.getHeroSpec(d.pid, "jinhsi") or {}
         local stacks = st.stacks or 0

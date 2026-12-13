@@ -1077,10 +1077,20 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                         "critMult": sc_mult,
                     })
 
+        elif hero_id == "H012":
+            force = max(0, min(6, int(hs.get("swordForce") or 0)))
+            if slot == "q" and force == 6:
+                extra_mult = 1.60 if flags.get("sg_glint") else 1.30
+            elif slot == "e":
+                extra_mult = 1 + force * (0.16 if flags.get("sg_return") else 0.12)
+
         # Generic main skill damage hit (for all slots except H009/H010/H011 R)
         if base_dmg > 0 and not (hero_id in ("H009", "H010", "H011") and slot == "r"):
             raw_dmg = _compute_skill_damage(catalog, hcfg, totals, slot, skill_lv, base_dmg, extra_mult, is_ai, team_dmg_amp)
-            final_amt = raw_dmg
+            waves = []
+            if hero_id == "H012" and slot in ("e", "r"):
+                waves = [(0.45, 0.75)] if slot == "e" else [(0.55, 0.35), (1.15, 0.45 + 0.15 * (skill_lv - 1))]
+            final_amt = max(1, lua_floor(raw_dmg * (0.25 if slot == "e" else 0.20))) if waves else raw_dmg
             if hero_id == "H010" and slot == "w" and dafeiyu_mark_v > 0:
                 final_amt = lua_floor(final_amt * (1.0 + dafeiyu_mark_v))
             vm = current_vuln_mult(("hawke", "dafeiyu", "jinhsi", "astral"))
@@ -1115,6 +1125,13 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
             }
             # Put main hit first, followed by delayed hits (H010 W/E, H011 E etc.)
             hit_specs.insert(0, main_spec)
+            for t, weight in waves:
+                amt = max(1, lua_floor(raw_dmg * weight))
+                if vm > 1.0:
+                    amt = lua_floor(amt * vm)
+                if sunder_v > 0:
+                    amt = lua_floor(amt * (1.0 + sunder_v))
+                hit_specs.append(dict(main_spec, label=f"{slot.upper()} 青溟落剑", time=t, baseRaw=float(amt)))
 
             if hero_id == "H008" and slot == "w" and flags.get("si_w_twin_blades"):
                 hit_specs.append({

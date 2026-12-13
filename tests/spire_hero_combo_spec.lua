@@ -57,6 +57,8 @@ for _, id in ipairs(cfg.heroOrder) do
         assert(st.qiStacks == 0 and #hits == 2 and hits[1] == skills.computeSkillDamage(hero,"q",86,1.55))
     elseif id == "H010" then
         assert(st.mana == mp - 34 + 16)
+    elseif id == "H012" then
+        assert(st.swordForce == 6 and st.shield == math.floor(hero.maxHp*.12) and st.shieldRemain == 4)
     elseif id == "H011" then
         assert(st.shield == math.floor(hero.maxHp*.16) and st.shieldRemain == 4)
     end
@@ -185,5 +187,5 @@ do
     assert(q==540)
 end
 
-print("PASS  8 hero combos, isolation, expiration, death, cleanup, directional hits")
+print("PASS  9 hero combos, isolation, expiration, death, cleanup, directional hits")
 

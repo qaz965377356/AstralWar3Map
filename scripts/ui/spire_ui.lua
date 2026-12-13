@@ -1164,7 +1164,7 @@ local function buildLobby()
         heroBtns[hid] = btn
     end
 
-    local aiChoices = { "H004", "H001", "H005", "H007", "H008", "H009", "H010", "H011", "SOLO" }
+    local aiChoices = { "H004", "H001", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "SOLO" }
     local aiBtns = {}
     for i, hid in ipairs(aiChoices) do
         local btn = UiKit.CreateButton({

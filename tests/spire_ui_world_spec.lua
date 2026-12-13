@@ -465,4 +465,41 @@ do
     director.clearAll()
 end
 
+-- 主阵只创建一次。第二级解锁剑雨，死亡或切房后不再追加。
+for _, case in ipairs({{1, "cast"}, {2, "cast"}, {3, "cast"}, {2, "death"}, {2, "clear"}}) do
+    local w = makeWorld()
+    local director = w.load("modules.spire_vfx_director")
+    local fx = w.load("bridge.engine_bridge").Effect
+    local caster = { x = 0, y = 0, hp = 500 }
+    local models = {}
+    fx.getTerrainZ = function(x,y) return x / 10 + y end
+    fx.timed = function(path, x, y, dur, opts, flags)
+        eq(x, 600)
+        eq(y, 20)
+        eq(opts.z, 86, "height at target")
+        eq(opts.scale, 0.5, "radius follows the actual hit area")
+        eq(flags.core, true, "allow co-located sword effects")
+        models[#models+1] = { path = path, dur = dur }
+    end
+    director.playHeroSkill("H011", "r", 600, 20, {caster = caster, level = case[1], actualRadius = 230})
+    eq(#models, 1)
+    assert(models[1].path:find("JinhsiJuSpiritUlt.mdx",1,true))
+    eq(models[1].dur, 1.50)
+    eq(w.afterTimers[1].dt, 0.45)
+    if case[2] == "death" then caster.hp = 0 end
+    if case[2] == "clear" then director.clearAll() end
+    for _, t in ipairs(w.afterTimers) do
+        if not t.cancelled then t.fn() end
+    end
+    if case[1] >= 2 and case[2] == "cast" then
+        eq(#models, 2)
+        assert(models[2].path:find("JinhsiSwordRain.mdx",1,true))
+        eq(models[2].dur, 0.80)
+        eq(w.afterTimers[2].dt, 0.85)
+    else
+        eq(#models, 1, "no extra rain")
+    end
+    director.clearAll()
+end
+
 print("PASS  spire_ui_world_spec: UiSync, native cast, 6-equip click, evolution, boss shock & cleanup passed!")

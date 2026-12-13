@@ -1359,7 +1359,7 @@ do
     local Content = w.load("config.spire_content_cfg")
 
     -- 1) 8 英雄序列与 3 枚 H010 专属觉醒祝福齐全
-    eq(#Balance.heroOrder, 8, "Balance.heroOrder contains all 8 heroes")
+    eq(#Balance.heroOrder, 9, "Balance.heroOrder contains all 9 heroes")
     local hasH010 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H010" then hasH010 = true end
@@ -1442,7 +1442,7 @@ do
     local Content = w.load("config.spire_content_cfg")
 
     -- 1) 8 英雄序列含 H011，且有 3 枚专属觉醒祝福
-    eq(#Balance.heroOrder, 8, "Balance.heroOrder contains all 8 heroes")
+    eq(#Balance.heroOrder, 9, "Balance.heroOrder contains all 9 heroes")
     local hasH011 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H011" then hasH011 = true end
@@ -1824,7 +1824,7 @@ do
     eq(#world.errors, 0, world.errors[1])
 end
 
-for _, heroId in ipairs({ "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011" }) do
+for _, heroId in ipairs({ "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012" }) do
     local world = makeWorld({ 0 })
     world.load("modules.main").start()
     local mode = world.load("modes.astral_spire")

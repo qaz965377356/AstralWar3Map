@@ -356,10 +356,32 @@ Balance.heroes = {
             r = { id = "A068", castRange = 800, animation = "spell channel", name = "移岁诛邪·岁主降临", icon = [[common\icons\BTNH011R.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 460, element = "light", tip = "白龙「角」降临，恢复 50% 韶光，凝滞时间 1.2 秒 · Lv.2 追加剑雨 · Lv.3 施加易伤，击杀返还冷却" },
         },
     },
+    H012 = {
+        id = "H012", name = "青溟剑主·叶瞬光", role = "spellblade", roleLabel = "瞬步剑阵",
+        combatStyle = "melee", styleLabel = "近战", tag = "敏捷 · 青溟剑势 · 明心境",
+        evoPassive = {
+            id = "evo_h012", name = "青溟回响", shortName = "青溟回响",
+            icon = [[shunguang\icons\PASBTNH012.blp]],
+            desc = "敏捷 +14、技伤 +12%。每次施法回复 5 点法力",
+            stats = { agi = 14, spellAmp = 12 }, procKey = "evo_qingming",
+        },
+        icon = [[shunguang\icons\BTNYeShunguang.blp]], specWidget = "shunguang",
+        primary = "agi", recommendedForAI = false,
+        base = { hp = 550, mp = 320, dmg = 36, armor = 3, physRes = 14, magRes = 12, atkInterval = 1.4, spd = 320, str = 15, agi = 23, int = 19 },
+        perLevel = { hp = 80, mp = 22, dmg = 5.8, armor = 0.78, physRes = 9.5, magRes = 1.2, str = 2.1, agi = 4.6, int = 3.6 },
+        aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "q", finisher = "w", name = "照影", tip = "额外获得 2 点剑势，护盾持续 4 秒" },
+        skills = {
+            q = { id = "A070", castRange = 600, animation = "attack", name = "斩流光", icon = [[shunguang\icons\BTNH012Q.blp]], cd = 4.6, mp = 22, baseDmg = 86, radius = 240, element = "light", tip = "桃色弧斩，命中获得 2 点剑势。明心境伤害提高 30%" },
+            w = { id = "A071", castRange = 520, animation = "spell", name = "踏影双飞", icon = [[shunguang\icons\BTNH012W.blp]], cd = 7.5, mp = 28, baseDmg = 92, radius = 265, element = "light", tip = "瞬步至目标处，双影夹击，命中获得 2 点剑势。接 Q 标记可满势并获得 12% 护盾" },
+            e = { id = "A072", castRange = 740, animation = "spell slam", name = "飞光剑阵", icon = [[shunguang\icons\BTNH012E.blp]], cd = 10, mp = 36, baseDmg = 115, radius = 330, element = "light", tip = "消耗全部剑势，每点增伤 12%。布阵后 0.45 秒落剑，满势返还 25 法力" },
+            r = { id = "A073", castRange = 800, animation = "spell channel", name = "明心境·一剑开天", icon = [[shunguang\icons\BTNH012R.blp]], cd = 26, mp = 75, baseDmg = 275, radius = 465, element = "light", tip = "剑势充满，升空展开墨域，剑雨与青溟巨剑分三段落伤。Lv.2 和 Lv.3 强化终击" },
+        },
+    },
 }
 
 Balance.comboWindow = 4
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 
@@ -552,6 +574,7 @@ Balance.survival = {
         H008 = { flag = "si_q_instant_giant", label = "破虚", text = "每次 Q 都召唤太虚巨剑" },
         H009 = { flag = "astral_q_prism", label = "棱镜", text = "Q 折射上限翻倍，增伤 30%" },
         H010 = { flag = "dafeiyu_q_parallel", label = "分流", text = "Q 同时射出三道激流" },
+        H012 = { flag = "sg_mirror", label = "映月", text = "W 命中获得额外剑势，护盾强化" },
         H011 = { flag = "jinhsi_w_stasis", label = "驻停", text = "W 延长 2 秒，浮空时自动落剑" },
     },
     events = {

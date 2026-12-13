@@ -495,7 +495,15 @@ def compile_model(spec: dict) -> Tuple[str, bytes]:
                 static_alpha = 1.0
                 kmta = _pack_track_float(b"KMTA", alpha_spec, line_type=1)
 
-            layer_body = struct.pack("<2I2iIf", fmode, sflags, tex_id, tex_anim_val, 0, static_alpha) + kmta
+            # Discrete texture swap on Alternate sequences. Never interpolate texture indices.
+            kmtf = b""
+            keys = _dedup_track_keys(lyr.get("texture_keys", []))
+            if keys:
+                if any(not (0 <= tid < len(textures)) for _, tid in keys):
+                    raise ValueError("TextureID outside TEXS")
+                kmtf = struct.pack("<4s3i", b"KMTF", len(keys), 0, -1)
+                kmtf += b"".join(struct.pack("<ii", t, tid) for t, tid in keys)
+            layer_body = struct.pack("<2I2iIf", fmode, sflags, tex_id, tex_anim_val, 0, static_alpha) + kmta + kmtf
             layers_bin.append(struct.pack("<I", 4 + len(layer_body)) + layer_body)
         mat_flags = int(mat.get("flags", 0))
         if mat_idx in const_color_mats:
@@ -853,7 +861,13 @@ def compile_model(spec: dict) -> Tuple[str, bytes]:
                 mdl_lines.append("\t\t\tNoDepthTest,")
             if lyr.get("no_depth_set", True):
                 mdl_lines.append("\t\t\tNoDepthSet,")
-            mdl_lines.append(f"\t\t\tstatic TextureID {int(lyr['tex_id'])},")
+            keys = _dedup_track_keys(lyr.get("texture_keys", []))
+            if keys:
+                mdl_lines.extend([f"\t\t\tTextureID {len(keys)} {{", "\t\t\t\tDontInterp,"])
+                mdl_lines.extend(f"\t\t\t\t{t}: {tid}," for t, tid in keys)
+                mdl_lines.append("\t\t\t}")
+            else:
+                mdl_lines.append(f"\t\t\tstatic TextureID {int(lyr['tex_id'])},")
             if lyr.get("tex_anim_id") is not None:
                 mdl_lines.append(f"\t\t\tTVertexAnimId {int(lyr['tex_anim_id'])},")
             alpha_spec = lyr.get("alpha", 1.0)

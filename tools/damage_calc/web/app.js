@@ -100,6 +100,8 @@ function renderHeroStateControls() {
     html = `<label>星辉层数 astralStacks (0~4)<input type="number" id="hsAstral" min="0" max="4" value="0" /></label>`;
   } else if (heroId === "H010") {
     html = `<label>灵感 Token (0~4)<input type="number" id="hsTokens" min="0" max="4" value="0" /></label>`;
+  } else if (heroId === "H012") {
+    html = '<label>青溟剑势 (0~6)<input type="number" id="hsForce" min="0" max="6" value="6" /></label>';
   } else if (heroId === "H011") {
     html = `
       <label>韶光层数 (0~60)<input type="number" id="hsInc" min="0" max="60" value="30" /></label>
@@ -129,6 +131,7 @@ function collectPayload() {
     qiStacks: Number(el("hsQi")?.value || 0),
     astralStacks: Number(el("hsAstral")?.value || 0),
     dafeiyuTokens: Number(el("hsTokens")?.value || 0),
+    swordForce: Number(el("hsForce")?.value || 0),
     incandescence: Number(el("hsInc")?.value || 0),
     inIncarnation: Boolean(el("hsIncarnation")?.checked),
     teamDmgAmp: el("teamDmgAmp").checked,

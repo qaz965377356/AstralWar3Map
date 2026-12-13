@@ -565,7 +565,21 @@ function syncReplayInstances(dtSec, playing) {
     }
     inst.worldMatrix = makeUnitMat4(ux, uy, uz, uFace);
     selectAnimOnInstance(inst, u0.anim);
-    inst.step(playing ? dtSec : 0, playing);
+    // Repeated ANcl keep-alives and a mid-cast change both reset the unit clock.
+    const seq = inst.currentSeq();
+    if (Number.isFinite(u0.animAgeSec) && seq) {
+      const age = (u0.animAgeSec + alpha * dtFrame) * 1000;
+      const duration = Math.max(1, seq.end - seq.start);
+      const t = seq.start + (seq.nonLooping ? Math.min(age, duration) : age % duration);
+      if (scrubJump || Math.abs(inst.timeMs - t) > 65) {
+        inst.seekTo(t);
+      } else {
+        inst.timeMs = playing ? t - dtSec * 1000 : t;
+        inst.step(playing ? dtSec : 0, playing);
+      }
+    } else {
+      inst.step(playing ? dtSec : 0, playing);
+    }
     out.push(inst);
   }
 

@@ -29,6 +29,14 @@ Use this procedure whenever authoring or upgrading Warcraft III 1.27a / KKWE `.m
    - Make small projectiles **>= 2.5x** tapered comet/spear silhouettes (never flat rectangular cards).
    - When spawning multiple core burst/refraction effects near the same point via `Bridge.Effect.timed`, pass `{ core = true }` to bypass spatial cell deduplication.
 
+## Match each skill's motion
+
+Read the target, area, direction and hit times in `spire_skills.lua` or `spire_elite_ai.lua`. Check the complete effect stack in `spire_vfx_director.lua` before changing a mesh. See [the production guide](../../../docs/特效与模型制作规范.md) and [the three-version comparison](../../../docs/art/sword_wave/ThreeVersions.png).
+
+- A planted giant sword supplies its own vertical silhouette. Keep its point fixed at contact and spread a low wake around it. A forward cut can carry an upright arc with the ground wake attached to its foot. Keep short sweeps near the target and jumps centred on the landing.
+- Use `python docs/py/sword_wave.py` for the three impact and slash models. Use `python docs/py/build_shunguang.py` for H012, including the hero. Check the wider scope of `rebuild_sword_models.py` before running it.
+- Compare normal speed first, then scrub contact frames in side and combat views. Keep target, camera and terrain fixed between versions. Run `lua tests/spire_sword_wave_spec.lua` and `python tools/vfx_studio/test_vfx_studio.py -k sword` for the relevant regressions. Verify that real combo cues occur once and that regular casts stay readable.
+
 ## Step-by-Step Authoring & Verification
 
 1. **Edit or add builders**:

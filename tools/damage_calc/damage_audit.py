@@ -1,4 +1,4 @@
-"""Comprehensive damage cross-verification suite, 8-hero parity audit, and architecture diagnostics."""
+"""Comprehensive damage cross-verification suite, hero parity audit, and architecture diagnostics."""
 from __future__ import annotations
 
 from statistics import median
@@ -9,13 +9,13 @@ from sandbox_client import DamageSandboxClient
 
 
 def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Build 55+ deterministic scenarios covering all 8 heroes, 10 reactions, hooks, caps, and edge cases."""
+    """Build 55+ deterministic scenarios covering all heroes, 10 reactions, hooks, caps, and edge cases."""
     scenarios: List[Dict[str, Any]] = []
 
     def add(name: str, category: str, req: Dict[str, Any], tolerance: float = 1.0) -> None:
         scenarios.append({"name": name, "category": category, "req": req, "tolerance": tolerance})
 
-    # 1. All 8 heroes × basic Q/W/R & Lv.1 vs Max level
+    # 1. All heroes × basic Q/W/R & Lv.1 vs Max level
     for hid in catalog["heroOrder"]:
         hcfg = catalog["heroes"][hid]
         skills = hcfg["skills"]
@@ -28,6 +28,11 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
             add(f"{hid} R Lv.3 终极技能+4阶装", "hero_skills", {"heroId": hid, "level": 15, "slot": "r", "skillLevel": 3, "equipTier": 4, "target": {"floor": 14, "kind": "boss"}})
         add(f"{hid} 原生普攻落伤", "auto_attack", {"heroId": hid, "level": 10, "slot": "auto", "equipTier": 3, "relics": ["r_thunder_5"], "target": {"floor": 10}})
 
+    for slot, lv, stacks, blessings in [("q", 5, 6, ["b_h012_q"]), ("e", 1, 0, []),
+                                        ("e", 5, 6, ["b_h012_e"]), ("r", 1, 0, [])]:
+        add(f"H012 {slot.upper()} Lv.{lv} 剑势{stacks}", "hero_mechanics", {
+            "heroId": "H012", "level": 14, "slot": slot, "skillLevel": lv,
+            "heroState": {"swordForce": stacks}, "blessings": blessings, "target": {"floor": 10, "kind": "boss"}})
     # 2. Hero-specific mechanics & awakenings
     add("H001 E Lv.3 破盾反震", "hero_mechanics", {"heroId": "H001", "level": 8, "slot": "e", "skillLevel": 3, "equipTier": 3, "target": {"floor": 8}})
     add("H001 Q+浴血狂澜觉醒 (真伤)", "hero_mechanics", {"heroId": "H001", "level": 13, "slot": "q", "skillLevel": 5, "blessings": ["b_h001_q"], "target": {"floor": 12}})
@@ -180,7 +185,7 @@ def run_hero_parity_matrix(
     has_ai: bool = True,
     target_kind: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Compare all 8 heroes using Live-Lua + Formula engine on the same floor build."""
+    """Compare all heroes using Live-Lua + Formula engine on the same floor build."""
     catalog = client.get_catalog()
     fstats = get_floor_stats(catalog, floor_num, difficulty, human_count, has_ai)
     kind = target_kind or ("boss" if fstats.get("boss") else "mob")
@@ -207,6 +212,8 @@ def run_hero_parity_matrix(
                 hs["qiStacks"] = 1
             elif hid == "H011" and s == "e":
                 hs["incandescence"] = 30
+            elif hid == "H012" and s == "e":
+                hs["swordForce"] = 6
             slot_reqs.append({
                 "heroId": hid,
                 "level": level,

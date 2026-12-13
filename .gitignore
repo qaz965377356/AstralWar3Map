@@ -8,6 +8,11 @@ tools/*
 map.w3x
 AstralSpire-Court.w3x
 
+# 本地交付压缩包。地图使用的 MDX / BLP 由 map/resource 跟踪。
+/docs/art/shunguang/*.zip
+/docs/art/sword_wave/*.zip
+/docs/art/shunguang/*.blend[0-9]
+
 # Python / Node / 编辑器缓存与系统临时文件
 __pycache__/
 *.py[cod]

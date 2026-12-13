@@ -23,6 +23,7 @@ local HERO_MODEL_BY_ID = {
     H008 = "swordimmortal/models/SwordImmortal.mdx",
     H009 = "astral/models/AstralMaiden.mdx",
     H010 = "dafeiyu/models/DeepSeekWhale.mdx",
+    H012 = "shunguang/models/YeShunguang.mdx",
     H011 = "jinhsi/models/Jinhsi.mdx",
 }
 
@@ -105,6 +106,7 @@ local function listSkills()
                             or ((hid == "H011" and sl == "w") and 6.2)
                             or ((hid == "H011" and sl == "e") and 2.8)
                             or ((hid == "H011" and sl == "r") and 3.8)
+                            or (hid == "H012" and ({q=1,w=1,e=1.3,r=2.1})[sl])
                             or DEFAULT_SLOT_DURATION[sl] or 3.0,
                     }
                 end
@@ -135,6 +137,7 @@ local function recordSkill(req)
         or ((heroId == "H011" and slot == "w") and 6.2)
         or ((heroId == "H011" and slot == "e") and 2.8)
         or ((heroId == "H011" and slot == "r") and 3.8)
+        or (heroId == "H012" and ({q=1,w=1,e=1.3,r=2.1})[slot])
         or DEFAULT_SLOT_DURATION[slot] or 3.0
     local duration = tonumber(req.duration) or defaultDur
     if duration < 0.5 then duration = 0.5 end
@@ -597,11 +600,13 @@ local function recordSkill(req)
             getFacing = function(u) return u and u.facing or 0 end,
             setFacing = function(u, deg) if u then u.facing = deg or 0 end end,
             enableFly = noop,
+            setAlternate = function(u, enabled) if u then u.alternate = enabled end end,
             setFlyHeight = function(u, h, _rate) if u then u.flyHeight = h or 0 end end,
             getFlyHeight = function(u) return u and u.flyHeight or 0 end,
             setAnimation = function(u, anim)
                 if u then
                     u.anim = tostring(anim or "stand")
+                    u.animStart = simTime
                     telemetry.animEvents[#telemetry.animEvents + 1] = {
                         t = roundN(simTime, 3), unitId = u.hid, role = u.role, anim = u.anim,
                     }
@@ -719,6 +724,7 @@ local function recordSkill(req)
             castYaw = evt.castYaw,
             combo = evt.combo,
             highlights = evt.highlights,
+            level = evt.level,
             jinhsiBeam = evt.jinhsiBeam,
             jinhsiIncarnation = evt.jinhsiIncarnation,
         })
@@ -794,7 +800,8 @@ local function recordSkill(req)
                     terrainZ = roundN(tz, 2),
                     flyHeight = roundN(u.flyHeight or 0, 2),
                     facingDeg = roundN(u.facing or 0, 2),
-                    anim = u.anim or "stand",
+                    animAgeSec = roundN(simTime - (u.animStart or 0), 3),
+                    anim = (u.anim or "stand") .. (u.alternate and " alternate" or ""),
                     hp = math.floor(u.hp),
                     maxHp = math.floor(u.maxHp),
                 }

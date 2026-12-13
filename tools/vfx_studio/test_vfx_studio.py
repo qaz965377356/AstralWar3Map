@@ -30,6 +30,167 @@ from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
 
 
 class TestMdxParserAndColors(unittest.TestCase):
+    def test_sword_field_strike_times(self) -> None:
+        from software_eval import skin_geoset
+        for name, bones, strike in (("MirrorVerdict", ["Qingming"], 1150),
+                                    ("SwordImmortalGiantSword", ["GiantBlade"], 240),
+                                    ("SpiralRain", ["Spiral0", "Spiral1", "Spiral2"], 450),
+                                    ("JinhsiJuSpiritUlt", ["CrownBlade"], 450),
+                                    ("JinhsiSwordRain", ["Rain0", "Rain1"], 400)):
+            model = parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{name}.mdx")), RESOURCE_DIR)
+            birth = model["seqs"][0]
+            self.assertTrue(birth["nonLooping"])
+            for bone in bones:
+                idx = next(n["objectId"] for n in model["bones"] if n["name"] == bone)
+                blade = next(g for g in model["geosets"] if g["matrixGroups"] == [[idx]])
+                def tip(t):
+                    matrices = eval_node_matrices(model, t, (0, birth["end"]))
+                    return skin_geoset(blade, matrices)[0][:, 2].min()
+                self.assertGreater(tip(strike-50), 100)
+                self.assertAlmostEqual(tip(strike), 0, places=3)
+                self.assertAlmostEqual(tip(strike+50), 0, places=3)
+
+    def test_sword_wave_profiles(self) -> None:
+        from software_eval import skin_geoset
+
+        def load(name):
+            return parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{name}.mdx")), RESOURCE_DIR)
+
+        def points(model, label, time):
+            idx = next(node["objectId"] for node in model["bones"] if node["name"] == label)
+            geo = next(g for g in model["geosets"] if g["matrixGroups"] == [[idx]])
+            mats = eval_node_matrices(model, time, (0, model["seqs"][0]["end"]))
+            return skin_geoset(geo, mats)[0]
+
+        # A plunge stays centred. The radial wake grows past the opening
+        # lotus while the petals rise, then fold back into the floor.
+        giant = load("SwordImmortalGiantSword")
+        self.assertTrue(giant["seqs"][0]["nonLooping"])
+        self.assertNotIn("PassingCut", [b["name"] for b in giant["bones"]])
+        wake = [points(giant, "ImpactWake", t) for t in (240, 331, 411, 525)]
+        radii = [np.linalg.norm(v[:, :2], axis=1).max() for v in wake]
+        self.assertTrue(all(a < b for a, b in zip(radii, radii[1:])))
+        for v in wake:
+            self.assertLess(np.linalg.norm(v[:, :2].mean(axis=0)), 1)
+            self.assertLess(v[:, 2].max(), 23)
+        flower = points(giant, "LotusImpact", 331)
+        self.assertGreater(flower[:, 2].max(), 100)
+        self.assertLess(points(giant, "LotusImpact", 525)[:, 2].max(), 38)
+        self.assertGreater(radii[2], np.linalg.norm(flower[:, :2], axis=1).max())
+
+        # The passing cut and both banks of its wake share a foot which
+        # crosses the target. A close slash must stay over the target.
+        long_cut = load("WarlordCleaveArc")
+        idx = next(b["objectId"] for b in long_cut["bones"] if b["name"] == "PassingCut")
+        parts = [g for g in long_cut["geosets"] if g["matrixGroups"] == [[idx]]]
+        last = -218
+        for t in (30, 73, 121, 186, 253):
+            mats = eval_node_matrices(long_cut, t, (0, long_cut["seqs"][0]["end"]))
+            blade = skin_geoset(parts[0], mats)[0]
+            foam = skin_geoset(parts[4], mats)[0]
+            foot = blade[0]
+            self.assertGreater(foot[0], last)
+            last = foot[0]
+            self.assertLess(np.linalg.norm(foot - foam[0]), .1)
+            self.assertLess(foam[:, 2].max(), 24)
+            if t == 121:
+                self.assertAlmostEqual(float(foot[0]), 0, delta=.1)
+                self.assertGreater(np.ptp(blade[:, 2]), 190)
+        heavy = load("VfxSlashHeavyCleave")
+        self.assertNotIn("PassingCut", [b["name"] for b in heavy["bones"]])
+        a, b = [points(heavy, "RakingCut", t) for t in (83, 159)]
+        self.assertGreater(np.ptp(a[:, 1]), 300)
+        self.assertGreater(np.linalg.norm(a[0, :2]-b[0, :2]), 95)
+        self.assertLess(np.linalg.norm(b[:, :2].mean(axis=0)), 65)
+
+    def test_sword_silhouettes(self) -> None:
+        # Measure the exported bind poses, excluding the wings and pommel.
+        # Both bounds matter: a one-pixel line can vanish at the combat camera.
+        def load(name):
+            return parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{name}.mdx")),RESOURCE_DIR)
+        def vertices(g):
+            return np.frombuffer(g["_vertsBytes"],dtype="<f4").reshape(-1,3)
+        for name, bone, length, width_axis in (
+                ("MirrorVerdict","Qingming",540,1),
+                ("SwordImmortalGiantSword","GiantBlade",460,0),
+                ("JinhsiJuSpiritUlt","CrownBlade",414,1)):
+            m = load(name)
+            idx = next(n["objectId"] for n in m["bones"] if n["name"]==bone)
+            xyz = vertices(next(g for g in m["geosets"] if g["matrixGroups"]==[[idx]]))
+            with self.subTest(name=name):
+                body = xyz[(xyz[:,2]>.075*length)&(xyz[:,2]<.64*length)]
+                ratio = np.ptp(body[:,width_axis])/length
+                self.assertGreater(ratio,.038)
+                self.assertLess(ratio,.071)
+                self.assertLess(np.ptp(xyz[:,width_axis])/length,.235)
+                self.assertLess(np.ptp(xyz[xyz[:,2]==0,width_axis]),.01)
+        lotus = load("SwordImmortal")
+        for i in (1,5,6,7,8,9):
+            v = vertices(lotus["geosets"][i])
+            grip_to_tip = np.linalg.norm(v[40]-v[:8].mean(axis=0))+5.25
+            widths = [np.linalg.norm(v[a]-v[b]) for a,b in ((26,29),(23,27),(30,32),(34,36))]
+            self.assertTrue(.05 < widths[0]/grip_to_tip < .075)
+            self.assertTrue(all(a>b for a,b in zip(widths,widths[1:])))
+        rune = vertices(load("CommonRuneSword")["geosets"][0])
+        self.assertLess(np.ptp(rune[rune[:,2]>23,1]),9)
+
+    def test_shunguang_plunge_and_depth(self) -> None:
+        from software_eval import skin_geoset
+        for name, count, impact in (("SpiralRain",12,450),("MirrorVerdict",16,550)):
+            m = parse_mdx_file(RESOURCE_DIR / f"shunguang/models/{name}.mdx", RESOURCE_DIR)
+            targets = [(f"Spiral{i}", impact) for i in range(count)]
+            if name == "MirrorVerdict":
+                targets.append(("Qingming",1150))
+            matrices = {}
+            for bone, strike in targets:
+                idx = next(n["objectId"] for n in m["bones"] if n["name"] == bone)
+                body = next(g for g in m["geosets"] if g["matrixGroups"] == [[idx]])
+                layer = m["materials"][body["materialId"]]["layers"][0]
+                self.assertEqual(layer["filterMode"],1)
+                self.assertEqual(layer["shadingFlags"] & 0xc0, 0)
+                def points(offset):
+                    t = strike + offset
+                    if t not in matrices:
+                        matrices[t] = eval_node_matrices(m,t,(0,m["seqs"][0]["end"]))
+                    return skin_geoset(body,matrices[t])[0]
+                # The same tip must accelerate on-axis, then hold the entire
+                # rigid silhouette for 100 ms, even after the contact burst.
+                tip = np.argmin(points(0)[:,2])
+                path = np.array([points(ms)[tip] for ms in (-75,-50,-25,0)])
+                self.assertLess(np.ptp(path[:,:2],axis=0).max(),.01)
+                self.assertAlmostEqual(path[-1,2],0,places=3)
+                self.assertGreater(path[1,2],140)
+                self.assertGreater(path[2,2],path[1,2]*.65)
+                np.testing.assert_allclose(points(0),points(100),atol=.01)
+
+    def test_shunguang_relief_and_flow(self) -> None:
+        from software_eval import skin_geoset
+        for asset, bone, time, height in (("PetalCut","Draw",122,105),
+                ("CrossingEchoes","WingRight",150,91), ("MirrorVerdict","Ink",885,86)):
+            m = parse_mdx_file(RESOURCE_DIR / f"shunguang/models/{asset}.mdx", RESOURCE_DIR)
+            self.assertTrue(m["texAnims"])
+            idx = next(n["objectId"] for n in m["bones"] if n["name"] == bone)
+            mats = eval_node_matrices(m,time,(0,m["seqs"][0]["end"]))
+            zs = [skin_geoset(g,mats)[0][:,2] for g in m["geosets"] if g["matrixGroups"] == [[idx]]]
+            self.assertGreater(max(np.ptp(z) for z in zs),height)
+            if asset == "MirrorVerdict":
+                self.assertGreaterEqual(sum(n["name"].startswith("Shard") for n in m["bones"]), 20)
+
+    def test_shunguang_alternate_textures(self) -> None:
+        hero = parse_mdx_file(RESOURCE_DIR / "shunguang/models/YeShunguang.mdx", RESOURCE_DIR)
+        for start in (16800,34800):
+            for age in (0,230,450,990):
+                root = eval_node_matrices(hero, start+age, (start,start+1000))[0]
+                np.testing.assert_allclose(root, np.eye(4), atol=1e-5)
+        for mat, normal, alternate in ((3,3,5), (5,4,6)):
+            track = hero["materials"][mat]["layers"][0]["kmtf"]
+            self.assertEqual(track["lineType"], 0)
+            keys = {k["t"]: k["v"] for k in track["keys"]}
+            for seq in hero["seqs"]:
+                expected = alternate if "Alternate" in seq["name"] else normal
+                self.assertEqual(keys[seq["start"]], expected)
+                self.assertEqual(keys[seq["end"]], expected)
+
     def test_dafeiyu_fluke_clearance_and_jet_length(self) -> None:
         from software_eval import skin_geoset
         folder = RESOURCE_DIR / "dafeiyu/models"
@@ -148,7 +309,7 @@ class TestMdxParserAndColors(unittest.TestCase):
 
     def test_combat_poses_at_native_contact_time(self) -> None:
         for stem in ("RiftMarshal", "SunBastion", "EmberHeir", "WyrmAscendant", "WindKestrel",
-                     "SwordImmortal", "AstralMaiden", "DeepSeekWhale", "Jinhsi"):
+                     "SwordImmortal", "AstralMaiden", "DeepSeekWhale", "Jinhsi", "YeShunguang"):
             m = parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{stem}.mdx")), RESOURCE_DIR)
             seqs = {s["name"]: s for s in m["seqs"]}
             for name in ("Attack - 1", "Attack - 2", "Spell", "Spell Channel"):
@@ -399,6 +560,10 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 self.assertEqual(rec["errors"], [], f"{hero}:{slot}")
                 self.assertEqual(rec["audit"]["errors"], 0, f"{hero}:{slot}: {rec['audit']['issues']}")
                 self.assertEqual(rec["telemetry"]["leakedEffects"], [], f"{hero}:{slot}")
+                if hero == "H011" and slot == "r":
+                    casts = [(Path(b["modelPath"]).stem, b["t"]) for b in rec["telemetry"]["transformBatches"]
+                             if b["isCreate"] and "JinhsiTemporalRing" not in b["modelPath"]]
+                    self.assertEqual(casts, [("JinhsiJuSpiritUlt", 0), ("JinhsiSwordRain", .45)])
                 if hero == "H011" and slot == "e":
                     bm_jh = rec["audit"]["beamMetrics"]
                     self.assertGreaterEqual(bm_jh["samples"], 10)
@@ -413,10 +578,23 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         finally:
             client.close()
 
+    def test_shunguang_release_clock(self) -> None:
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            rec = client.record_skill("H012","r",target_x=480,target_y=0,dummy_mode="none",dt=.025)
+            def caster(at):
+                return next(u for u in rec["frames"][at]["units"] if u["role"] == "caster")
+            self.assertEqual(caster(29)["anim"],"spell channel alternate")
+            self.assertEqual(caster(30)["anim"],"spell slam alternate")
+            self.assertAlmostEqual(caster(46)["animAgeSec"],.4)
+            self.assertEqual(caster(46)["flyHeight"],0)
+        finally:
+            client.close()
+
     def test_active_roster_slope_and_pack(self) -> None:
         client = SkillReplayClient(RESOURCE_DIR)
         try:
-            for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011"):
+            for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012"):
                 for slot in ("qwerd" if hero == "H005" else "qwer"):
                     for terrain, dummy in (("flat", "pack"), ("slope", "single")):
                         with self.subTest(hero=hero, slot=slot, terrain=terrain):

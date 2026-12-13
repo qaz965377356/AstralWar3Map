@@ -98,7 +98,7 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         self.assertIn("1 / 4", frames["spire_lobby_ai_info"]["text"])
 
     def test_hero_text_layout(self) -> None:
-        for hid in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011"):
+        for hid in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012"):
             for scene in ("skills", "draft"):
                 snap = self.client.set_scene(scene, hero_id=hid)
                 self.assertEqual(snap["meta"]["luaErrors"], [])
@@ -379,7 +379,7 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         self.assertFalse(modal2["effectiveVisible"])
 
     def test_forge_pick_returns_to_readable_combat_hud(self) -> None:
-        for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011"):
+        for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012"):
             with self.subTest(hero=hero):
                 self.check_forge_pick(hero)
 

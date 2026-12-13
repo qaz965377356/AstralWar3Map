@@ -641,6 +641,9 @@ local function simulateSingle(req, critMode)
 
     -- Apply hero state overrides (dragonForm, stacks, tokens, incandescence, teamDmgAmp, heroHpPct)
     local hs = req.heroState or {}
+    if heroId == "H012" then
+        stHero.swordForce = math.max(0, math.min(6, math.floor(tonumber(hs.swordForce) or 0)))
+    end
     if heroId == "H005" and hs.dragonForm == true then
         stHero.dragonForm = true
     end

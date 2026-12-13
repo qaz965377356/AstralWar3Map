@@ -1255,7 +1255,7 @@ def render_skill_storyboard(
             mp = str(u.get("modelPath", "")).replace("\\", "/").lstrip("/")
             pm = parsed_cache.get(mp)
             if pm is not None:
-                tms, srange = _pick_seq_for_anim(pm, u.get("anim", "stand"), float(fr["t"]))
+                tms, srange = _pick_seq_for_anim(pm, u.get("anim", "stand"), float(u.get("animAgeSec", fr["t"])))
                 wm = _unit_world_mat4(u["x"], u["y"], u["z"], u.get("facingDeg", 0.0), 1.0)
                 _collect_instance_draw_items(draw_items, pm, blp_cache, cam, light_dir, tms, srange, wm)
 
@@ -1424,6 +1424,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             "astral/models/AstralMaiden.mdx",
             "dafeiyu/models/DeepSeekWhale.mdx",
             "jinhsi/models/Jinhsi.mdx",
+            "shunguang/models/YeShunguang.mdx",
             "dragonknight/models/DragonBreathCone.mdx",
         ]
         targets = [root / d for d in defaults if (root / d).is_file()]

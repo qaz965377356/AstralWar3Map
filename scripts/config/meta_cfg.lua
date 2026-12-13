@@ -7,7 +7,7 @@ return {
     attrSourceKey = "meta_progression",
     winResult = "victory",
     schema = {
-        wins = { type = "str", default = "", maxLen = 16 },
+        wins = { type = "str", default = "", maxLen = 18 },
         book = { type = "str", default = "", maxLen = 35 },
         badges = { type = "int", default = 0, min = 0, max = 63 },
         streak = { type = "int", default = 0, min = 0, max = 99999 },

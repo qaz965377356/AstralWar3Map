@@ -161,6 +161,9 @@ Content.blessings = {
     { id = "b_h010_w", hero = "H010", title = "【觉醒】长上下文漩涡", rarity = 4, flag = "dafeiyu_w_context", attrs = { spellAmp = 16, cdr = 8 }, desc = "W 思维漩涡范围 +28%，引爆后保留 3 段深海余波持续水系轰击" },
     { id = "b_h010_r", hero = "H010", title = "【觉醒】满血 R1·鲸吞万象", rarity = 4, flag = "dafeiyu_r_r1", attrs = { int = 18, spellCrit = 10 }, desc = "R 巨鲸吞海终段附加 35% 深渊易伤并返还 25% R 冷却" },
 
+    { id = "b_h012_q", hero = "H012", title = "【觉醒】流光缀影", rarity = 4, flag = "sg_glint", attrs = { agi = 12 }, desc = "Q 命中多得 1 点剑势，明心境 Q 增伤提高至 60%" },
+    { id = "b_h012_w", hero = "H012", title = "【觉醒】双影映月", rarity = 4, flag = "sg_mirror", attrs = { cdr = 8 }, desc = "W 命中多得 1 点剑势，照影护盾增至最大生命的 22%" },
+    { id = "b_h012_e", hero = "H012", title = "【觉醒】青溟无尽", rarity = 4, flag = "sg_return", attrs = { spellCrit = 10 }, desc = "E 每点剑势增伤提高至 16%，满势施放后保留 2 点剑势" },
     -- H011 岁华令尹·今汐专属（协同叠韶光 × 岁华凌空 × 双龙破空）
     { id = "b_h011_passive", hero = "H011", title = "【觉醒】同频韶光", rarity = 4, flag = "jinhsi_co_incandescence", attrs = { spellAmp = 18 }, desc = "队友/AI 每次施法额外叠韶光（+6层），「韶光」上限提升至 60 层" },
     { id = "b_h011_w",       hero = "H011", title = "【觉醒】时序驻停", rarity = 4, flag = "jinhsi_w_stasis", attrs = { cdr = 10, spellCrit = 10 }, desc = "W 岁华凌空持续 +2.0 秒，浮空期间每 1 秒自动降下追踪星芒光剑轰击" },

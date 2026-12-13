@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Command-line Damage Calculator, 8-Hero Parity Comparator, and Live-Lua Verifier."""
+"""Command-line Damage Calculator, Hero Parity Comparator, and Live-Lua Verifier."""
 from __future__ import annotations
 
 import argparse
@@ -156,7 +156,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             return 0
 
         print(
-            f"=== {res['floor']}F (N{res['difficulty']}, {res['targetKind']}) 8 英雄横向数值对比 | "
+            f"=== {res['floor']}F (N{res['difficulty']}, {res['targetKind']}) {len(res['heroes'])} 英雄横向数值对比 | "
             f"标准构筑 Lv.{res['standardBuild']['level']} 装备T{res['standardBuild']['equipTier']} "
             f"遗物x{len(res['standardBuild']['relics'])} 祝福x{len(res['standardBuild']['blessings'])} ==="
         )
@@ -275,7 +275,7 @@ def main() -> int:
     p_calc = sub.add_parser("calc", help="Calculate damage waterfall + verify against live Lua")
     _add_build_flags(p_calc)
 
-    p_cmp = sub.add_parser("compare", help="Compare all 8 heroes on a floor")
+    p_cmp = sub.add_parser("compare", help="Compare all heroes on a floor")
     p_cmp.add_argument("--floor", type=int, default=10)
     p_cmp.add_argument("--difficulty", type=int, default=1)
     p_cmp.add_argument("--humans", type=int, default=1)

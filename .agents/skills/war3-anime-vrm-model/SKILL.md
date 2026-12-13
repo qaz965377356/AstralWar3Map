@@ -25,6 +25,12 @@ Use this workflow instead of assembling primitive spheres/cones by hand whenever
 3. **Collision Shape (`CLID`)**: Always emit a `CLID` collision sphere/box—without it, players cannot click-select the hero in-game.
 4. **Glowing accessories**: Wings, halos, and forehead gems must use `MTLS FilterMode.AddAlpha (4)` (never `Additive (3)`).
 
+## H012 and shared sword geometry
+
+- `docs/py/build_shunguang.py` reuses the Victoria extract. Edit the procedural library in `docs/py/shunguang_sculpt.py` to regenerate the Blender file and mesh cache together. Inspect both base and Alternate sequences, including transitions back after E.
+- Check the central blade silhouette at gameplay scale with glow isolated, then restore the aura. Preserve differences between heavy and light silhouettes. Keep the hero attachment, bone weights and animation intact during mesh replacements.
+- See [asset rebuild scope](../../../docs/特效与模型制作规范.md) for the difference between rebuilding an individual effect, a hero and all sword meshes.
+
 ## Common Pitfalls to Avoid
 
 1. **Anime face / bangs z-fighting**: Keep bangs and eyelash alpha clean (`Transparent (1)` or ordered `Blend (2)`) so black fringes never occlude irises/highlights.

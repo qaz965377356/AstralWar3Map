@@ -178,11 +178,26 @@ function dress(m,id,portrait) {
             }
         }
         if(!portrait) {
-            // Right-hand focus follows the base's attack and slam poses.
-            blade(10,0,[[9,-28,46,2],[25,-30,51,3],[52,-34,62,marshal?13:6],[76,-37,72,.1]],2,3);
-            blade(10,1,[[19,-31,50,1],[48,-36,57,marshal?6:3],[76,-37,72,.1]],2);
-            blade(10,2,[[18,-33,50,.2],[52,-38,63,2],[76,-38,72,.1]],2,1,true);
-            blade(10,1,[[29,-30,37,.2],[25,-30,52,5],[22,-30,68,.1]]);
+            // Hand, guard and tip stay on the existing animation axis. A narrow
+            // diamond section keeps both edges visible when the wrist turns.
+            const width=marshal?3.22:guard?2.65:2.31;
+            const at=(x,w)=>[x,-28-(x-9)*9/67,46+(x-9)*26/67,w];
+            const edge=(x,y,z,w)=>[[x,y,z-w],[x,y-.44*w,z],[x,y,z+w],[x,y+.44*w,z],[x,y,z-w]];
+            const loft=(color,rows)=>solid.strip(10,color,rows.map(r=>edge(...r)));
+            loft(1,[at(8,1.56),at(12,1.03),at(24,1.05)]);
+            loft(11,[at(24,width),at(56,width*.89),at(70,width*.69),at(77,.045)]);
+            for(const side of [-1,1]) {
+                const rim=(x,s)=>{const [p,y,z,w]=at(x,s*width);return [[p,y-.155*w,z+side*.72*w],[p,y-.012*w,z+side*w]]};
+                solid.strip(10,1,[[24,1],[56,.89],[70,.69],[77,.015]].map(r=>rim(...r)));
+            }
+            const rib=(x,s)=>{const [p,y,z,w]=at(x,s*width);return [[p,y-.48*w,z-w*.19],[p,y-.48*w,z+w*.19]]};
+            light.strip(10,2,[[25,1],[56,.89],[70,.69],[77,.015]].map(r=>rib(...r)));
+            const span=marshal?9:7.9;
+            solid.strip(10,1,[-1,-.61,0,.61,1].map(s=>{
+                const x=24-s*span*.39+2.1*Math.abs(s), z=51.8+s*span;
+                const w=2.05-1.87*Math.abs(s);
+                return [[x-w,-30,z],[x,-30-w,z],[x+w,-30,z],[x,-30+w,z],[x-w,-30,z]];
+            }));
             if(guard) {
                 for(const [x,c,w] of [[31,1,24],[33,5,20],[35,11,15]]) {
                     blade(5,c,[[x,27,17+20-w,.1],[x,27,44,w],[x,27,68,w],[x,27,81-20+w,.1]],1,5);
@@ -226,6 +241,22 @@ function dress(m,id,portrait) {
     }
     const tex=m.Textures.push({Image:atlas,ReplaceableId:0,Flags:0})-1;
     solid.finish(tex); light.finish(tex);
+}
+// Rebuild only the dress batches containing the revised hand-held models.
+if (process.argv[2]==='--blades') {
+    for (const id of ['H001','H004','H005','H006']) {
+        const file=path.join(root,models[id]+'.mdx');
+        const raw=fs.readFileSync(file);
+        const m=wm.parseMDX(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+        const next=load(path.join(root,models.H008+'.mdx'));
+        dress(next,id,false);
+        for (const i of [1,2]) {
+            const material=m.Materials[m.Geosets[i].MaterialID];
+            if (m.Textures[material.Layers[0].TextureID].Image!==atlas) throw Error(file);
+            m.Geosets[i]={...next.Geosets[i],MaterialID:m.Geosets[i].MaterialID,Anims:m.Geosets[i].Anims};
+        }
+        fs.writeFileSync(file,Buffer.from(wm.generateMDX(m)));
+    }
 }
 for (const [id,name] of Object.entries(models)) {
     if (process.argv[2] && id!==process.argv[2]) continue;

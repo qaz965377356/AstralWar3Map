@@ -407,6 +407,13 @@ function unitExt.setPaused(u, flag)
     end
 end
 
+---切换同一 MDX 内的 Alternate 动作组，不替换单位或中断施法。
+function unitExt.setAlternate(u, enabled)
+    if u ~= nil and u ~= 0 and type(jass.AddUnitAnimationProperties) == "function" then
+        jass.AddUnitAnimationProperties(u, "alternate", enabled)
+    end
+end
+
 ---播放单位动画
 function unitExt.setAnimation(u, animName)
     if u ~= nil and u ~= 0 and animName ~= nil then

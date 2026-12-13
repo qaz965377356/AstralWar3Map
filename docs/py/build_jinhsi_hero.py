@@ -318,17 +318,17 @@ def build_jinhsi_accessories(pivots: Dict[str, List[float]]) -> Dict[str, Mesh]:
     # 2) 浮游礼仪宽刃「时和岁稔」（枢轴设于剑格中心 (cx-14, cy-16, cz+10)，沿本地 +Z 垂直指向剑尖）
     bx, by, bz = cx - 14.0, cy - 16.0, cz + 10.0
     blade_core = bam.make_lathe_z([
-        (bz - 28.0, 1.3, 1.3),   # 剑首尾锥
-        (bz - 10.0, 2.2, 2.2),   # 剑柄
-        (bz - 2.0,  7.5, 2.8),   # 龙纹剑格
-        (bz + 4.0,  5.6, 1.8),   # 刃根
-        (bz + 46.0, 6.4, 1.9),   # 宽刃中段
-        (bz + 64.0, 4.2, 1.4),   # 收锋
-        (bz + 74.0, 0.4, 0.4),   # 锋尖
+        (bz - 28.0, .9, .9),   # 剑首尾锥
+        (bz - 10.0, 1.3, 1.3),   # 剑柄
+        (bz - 2.0,  7.4, 1.9),   # 龙纹剑格
+        (bz + 3.0,  3.7, 1.25),   # 刃根
+        (bz + 46.0, 3.25, 1.10),   # 宽刃中段
+        (bz + 66.0, 2.7, .91),   # 收锋
+        (bz + 74.0, .08, .08),   # 锋尖
     ], (0.05, 0.05, 0.95, 0.95), segs=8, center_xy=(bx, by))
     blade_aura = bam.merge_meshes([
-        bam.make_quad_panel((bx, by - 7.8, bz - 2.0), (bx, by + 7.8, bz - 2.0), (bx, by + 5.8, bz + 75.0), (bx, by - 5.8, bz + 75.0), uv_box=(0.05, 0.25, 0.95, 0.75)),
-        bam.make_quad_panel((bx - 6.8, by, bz - 2.0), (bx + 6.8, by, bz - 2.0), (bx + 4.8, by, bz + 75.0), (bx - 4.8, by, bz + 75.0), uv_box=(0.05, 0.25, 0.95, 0.75)),
+        bam.make_quad_panel((bx, by - 1.7, bz - 2.0), (bx, by + 1.7, bz - 2.0), (bx, by + .05, bz + 75.0), (bx, by - .05, bz + 75.0), uv_box=(0.05, 0.25, 0.95, 0.75)),
+        bam.make_quad_panel((bx - 3.9, by, bz - 2.0), (bx + 3.9, by, bz - 2.0), (bx + .05, by, bz + 75.0), (bx - .05, by, bz + 75.0), uv_box=(0.05, 0.25, 0.95, 0.75)),
     ])
 
     # 3) 脑后岁华时序日冕光环（位于脑后偏上，开大招/凌空态明亮展开）
@@ -763,6 +763,188 @@ def make_pulse_ring_tracks(idx: int) -> Tuple[List[Tuple[int, float, float, floa
     return trn, scl, alp
 
 
+def field_blades(count: int, radius: float, height: float) -> Tuple[Mesh, Mesh, Mesh]:
+    """尖端在 z=0。四棱剑脊、燕尾护手和纵向辉光分别着色，转到侧面也有厚度。"""
+    from sword_profiles import section, sword_parts
+    steel, gilding, light = [], [], []
+    for i in range(count):
+        a = math.tau * i / count
+        ca, sa = math.cos(a), math.sin(a)
+
+        def point(x, y, z):
+            r = radius + height * y
+            return (r * ca - height * x * sa, r * sa + height * x * ca, height * z)
+
+        blade, *fittings = sword_parts(point, .063, .215, back_swept=True)
+        steel.append(blade)
+        gilding.extend(fittings)
+        # Keep the cyan reflection within the two bevels, even in profile.
+        light.append(section([(0,0,0,0,.24),(0,.097,.009,.008,.34),
+                              (0,.738,.014,.012,.62),(0,.778,0,0,.71)],point))
+    return tuple(bam.merge_meshes(group) for group in (steel, gilding, light))
+
+
+def coiled_dragon() -> Tuple[Mesh, Mesh, Mesh]:
+    """绕阵盘旋的龙。以弧长布置躯干，鳍、鬃、角和须沿局部切线后掠。"""
+    uv = (.05, .12, .95, .88)
+
+    def spine(t, side=0, lift=0):
+        a = -4.96*t
+        r = 219 + 24*math.sin(9*t) + side
+        return (r*math.cos(a), r*math.sin(a), 121+46*math.cos(10*t)-52*t+lift)
+
+    def radius(t):
+        return 31*(1-t**1.6)+2
+
+    def tube(points, sides=6):
+        return bam.make_curved_tube(points, uv, segs=sides)
+
+    def oval(center, size):
+        return bam.make_ellipsoid(center, size, uv, stacks=5, slices=10)
+
+    body = [tube([(spine(i/60), radius(i/60)) for i in range(61)], 10),
+            oval((220, 17, 168), (43, 49, 38)), oval((216, 61, 157), (31, 42, 22))]
+    mane, gold = [], []
+    for i in range(19):
+        t = .047*i
+        h = radius(t)
+        mane.append(tube([(spine(t, 0, h*.68), h*.52), (spine(t+.02, 0, h*1.5), h*.38),
+                          (spine(t+.068, 0, h*1.94), .6)], 5))
+    for sign in (-1, 1):
+        def head(x, y, z):
+            return (220+sign*x, y, 168+z)
+
+        mane.append(oval(head(29, 39, 7), (10, 19, 10)))
+        gold.append(oval(head(36, 41, 9), (6, 13, 6)))
+        for i in range(5):
+            mane.append(tube([(head(27, 26-i*13, 23-i*7), 16),
+                              (head(55+i*4, -10-i*10, 43-i*9), 11),
+                              (head(62+i*9, -44-i*18, 58-i*11), .5)]))
+        gold.extend([
+            tube([(head(18, 21, 24), 9), (head(32, -19, 61), 6), (head(48, -95, 107), .6)]),
+            tube([(head(30, -16, 57), 5), (head(56, -30, 84), .5)]),
+            tube([(head(21, 78, -9), 4), (head(78, 74, -1), 3),
+                  (head(118, 44, 28), 2), (head(130, -13, 16), .5)]),
+            tube([(spine(i/40, sign*radius(i/40)*.84, radius(i/40)*.55), 3.5-i*.08)
+                  for i in range(41)], 4),
+        ])
+    return bam.merge_meshes(body), bam.merge_meshes(mane), bam.merge_meshes(gold)
+
+
+def build_sword_field(textures: list, rain: bool) -> dict:
+    """R 目标端。用不循环的 Birth 完整播放一次，避免引擎在 Stand 重复落剑。"""
+    end = 800 if rain else 1500
+    bones = [{"name": "Root", "pivot": (0, 0, 0)}]
+    geos, anims, emitters = [], [], []
+    spec = {
+        "name": "JinhsiSwordRain" if rain else "JinhsiJuSpiritUlt",
+        "bounds_radius": 920, "sequences": [("Birth", 0, end, True), ("Death", end+10, end+110, True)],
+        "textures": textures, "bones": bones, "geosets": geos, "geoset_anims": anims,
+        "emitters": emitters,
+        "materials": [
+            {"tex_id": tex, "filter_mode": mode, "unshaded": True, "two_sided": True,
+             "no_depth_set": True, "alpha": 1.0}
+            for tex, mode in ((0, "Blend"), (4, "Blend"), (1, "AddAlpha"),
+                              (6, "AddAlpha"), (4, "AddAlpha"), (2, "AddAlpha"), (5, "AddAlpha"))
+        ],
+    }
+
+    def bone(name, **tracks):
+        bones.append({"name": name, "parent": 0, "pivot": (0, 0, 0), **tracks})
+        return len(bones)-1
+
+    def add(mesh, mat, node, color, keys):
+        anims.append({"geoset_id": len(geos), "color": color,
+                      "alpha": [(0, 0), *keys, (end, 0), (end+10, 0), (end+110, 0)]})
+        geos.append({"geo": mesh, "material_id": mat, "bone_id": node, "unselectable": True})
+
+    def disc(r, z):
+        return bam.make_quad_panel((-r, -r, z), (r, -r, z), (r, r, z), (-r, r, z))
+
+    def swords(node, count, radius, height, keys):
+        blade, guard, glow = field_blades(count, radius, height)
+        add(blade, 1, node, (.34, .65, .94), keys)
+        add(guard, 1, node, (1, .85, .46), keys)
+        add(glow, 2, node, (.38, .84, 1), [(t, v*.48) for t, v in keys])
+
+    if rain:
+        # 内外两圈错开蓄势，落点统一在第 400ms，始终只需要一个特效句柄。
+        for i, (r, h) in enumerate(((224, 216), (365, 160))):
+            flight = bone(f"Rain{i}", trn=[(0, 0, 0, 335), (200+i*55, 0, 0, 395-i*60),
+                                           (335, 0, 0, 230), (400, 0, 0, 0), (650, 0, 0, 0)],
+                          rot=[(0, 0, 0, -60+120*i), (350, 0, 0, 30*i), (650, 0, 0, 30*i)])
+            swords(flight, 6, r, h, [(90, .92), (400, 1), (510, .92), (710, 0)])
+        wave = bone("RainWake", scl=[(380, .52), (470, .87), (650, 1.05)])
+        add(disc(540, 13), 3, wave, (.45, .85, 1), [(380, 0), (420, 1), (560, .75), (710, 0)])
+        return spec
+
+    # 先形成留空的漩涡，阵缘和地表暗痕在亮草地上仍可分辨。
+    add(disc(500, 3), 0, 0, (.21, .34, .54), [(65, .73), (450, .98), (990, .86)])
+    spin = bone("TidalEye", rot=[(i*100, 0, 0, i*91) for i in range(7)],
+                scl=[(0, .35), (110, 1.12), (310, .94), (450, .31)])
+    arcs = [make_crescent_arc(62, 227, a, a+172, 14, 18, 36) for a in (0, 180)]
+    add(bam.merge_meshes(arcs), 2, spin, (.67, .98, 1), [(35, 1), (285, .98), (500, 0)])
+    edge = bone("TideLine", scl=[(0, .56), (95, 1), (420, .94), (520, 1.01), (1060, 1.03)])
+    add(disc(545, 9), 3, edge, (.53, .89, 1), [(65, .53), (320, .3), (470, .65), (900, .42), (1150, 0)])
+    seal = bone("StarDial", rot=[(0, 0, 0, 80), (540, 0, 0, 0), (1200, 0, 0, -42)])
+    add(disc(468, 12), 5, seal, (1, .87, .55), [(75, .16), (410, .56), (850, .35), (1150, 0)])
+
+    body, mane, horns = coiled_dragon()
+    orbit = bone("Coil", rot=[(i*150, 0, 0, -165+i*64) for i in range(9)],
+                 trn=[(0, 0, 0, 200), (290, 0, 0, 69), (510, 0, 0, 5), (900, 0, 0, 22), (1180, 0, 0, 125)],
+                 scl=[(0, .47), (300, 1.07), (500, 1.10), (960, 1.01), (1210, .46)])
+    solid = [(115, 0), (230, 1), (920, 1), (1200, 0)]
+    add(body, 1, orbit, (.46, .72, .88), solid)
+    add(mane, 1, orbit, (.14, .33, .54), solid)
+    add(horns, 4, orbit, (1, .78, .34), [(135, 0), (275, .82), (900, .72), (1130, 0)])
+
+    # 纵向光柱以扇形截面交叉，收尖至顶端。先出现细光，剑尖落地时展宽，再抽成细丝。
+    shaft = bone("SkyRay", scl=[(160, .03, .03, .64), (410, .24, .24, 1),
+                                 (450, 1.18, 1.18, 1), (620, .74, .74, 1),
+                                 (850, .48, .48, .96), (1030, .045, .045, .84)])
+    rays = []
+    for a in (0, math.pi/3, math.pi*2/3):
+        x, y = math.cos(a)*70, math.sin(a)*70
+        rays.append(bam.make_quad_panel((-x, -y, 8), (-x*.38, -y*.38, 740),
+                                        (x*.38, y*.38, 740), (x, y, 8)))
+        rays.append(bam.make_quad_panel((-x*.38, -y*.38, 740), (-x*.01, -y*.01, 865),
+                                        (x*.01, y*.01, 865), (x*.38, y*.38, 740)))
+    add(bam.merge_meshes(rays), 2, shaft, (.15, .66, 1), [(155, 0), (285, .48), (450, .83),
+                                                           (575, .52), (900, .42), (1090, 0)])
+    plunge = bone("CrownBlade", trn=[(0, 0, 0, 448), (265, 0, 0, 410), (365, 0, 0, 315),
+                                      (450, 0, 0, 0), (990, 0, 0, 0)],
+                  rot=[(0, 0, 0, -65), (450, 0, 0, 60), (990, 0, 0, 115)])
+    swords(plunge, 1, 0, 414, [(150, 0), (265, .95), (450, 1), (890, .98), (1130, 0)])
+    wave = bone("Breaker", scl=[(425, .1), (495, .62), (630, .98), (800, 1.08)])
+    add(disc(536, 20), 3, wave, (1, .92, .67), [(420, 0), (455, 1), (600, .92), (815, 0)])
+    # 剑尖触地，蓝焰沿地面向外泼开。每束的高度与方向固定，不消耗玩法随机数。
+    petals = []
+    for i in range(15):
+        a = i*math.tau/15
+        ca, sa = math.cos(a), math.sin(a)
+        reach = 285 + 68*math.sin(i*2.7)
+        top = 135 + 86*math.cos(i*2.2)
+        petals.append(bam.make_quad_panel(
+            (ca*31+sa*44, sa*31-ca*44, 10), (ca*31-sa*44, sa*31+ca*44, 10),
+            (ca*reach-sa*92, sa*reach+ca*92, top), (ca*reach+sa*92, sa*reach-ca*92, top)))
+    splash = bone("Whitewater", scl=[(420, .16), (520, .92), (690, 1.15), (980, 1.38)])
+    add(bam.merge_meshes(petals), 6, splash, (.18, .65, 1), [(415, 0), (465, .93),
+                                                               (630, .74), (910, .36), (1100, 0)])
+    emitters.extend([
+        {"name": "Spray", "parent": 0, "pivot": (0, 0, 36), "tex_id": 9, "speed": 510,
+         "lat": 78, "grav": 810, "life": .54, "l": 185, "w": 185,
+         "rate": [(0, 0), (410, 0), (450, 56), (750, 44), (920, 0), (end+10, 0)],
+         "c1": (1, 1, 1), "c2": (.43, .87, 1), "c3": (.2, .39, 1),
+         "alpha": (85, 235, 0), "scale": (24, 19, 4)},
+        {"name": "InkMist", "parent": 0, "pivot": (0, 0, 30), "tex_id": 8, "filter_mode": "Blend",
+         "rows": 4, "cols": 4, "speed": 290, "lat": 85, "grav": 120, "life": .56,
+         "rate": [(0, 0), (435, 0), (485, 40), (840, 36), (935, 0), (end+10, 0)],
+         "l": 250, "w": 250, "c1": (.12, .29, .52), "c2": (.085, .13, .22), "c3": (.05, .08, .12),
+         "alpha": (62, 175, 0), "scale": (91, 205, 300)},
+    ])
+    return spec
+
+
 def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
     VFX_TEXS = [
         r"jinhsi\textures\JinhsiCrater.blp",       # 0 Blend dark ink-wash ground fracture
@@ -779,7 +961,9 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
 
     specs: List[Tuple[str, dict, float]] = []
 
-    # 1) JinhsiSwordBolt (普攻/岁华浮游剑光飞弹：≥2.5× 尖锐流光彗星剑影 + 暗墨对照核)
+    # 1) 浮游剑光沿本地 +X 飞出。剑尖和尾迹仍在原来的两个端点。
+    from sword_profiles import sword_parts
+    bolt = bam.merge_meshes(sword_parts(lambda x,y,z:(52-162*z,162*x,162*y),.067,.2,True))
     specs.append(("jinhsi/models/JinhsiSwordBolt.mdx", {
         "name": "JinhsiSwordBolt",
         "bounds_radius": 180.0,
@@ -797,12 +981,9 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
             {"name": "BoltSpin", "parent": 0, "pivot": (0, 0, 0), "rot": [(0, 0, 0, 0), (500, 180, 0, 0), (1000, 360, 0, 0)]},
         ],
         "geosets": [
-            {"geo": bam.make_ellipsoid((8.0, 0.0, 0.0), (28.0, 18.0, 18.0), (0.15, 0.15, 0.85, 0.85), stacks=6, slices=10), "material_id": 0, "bone_id": 0},
-            {"geo": bam.merge_meshes([
-                bam.make_beam_tube_x(-110.0, 12.0, 2.0, 20.0, segs=12, twist_deg=35.0, u_reps=0.8),
-                bam.make_beam_tube_x(12.0, 52.0, 20.0, 1.5, segs=12, twist_deg=15.0, u_reps=0.4),
-            ]), "material_id": 1, "bone_id": 0},
-            {"geo": bam.make_crossed_planes(84.0, 84.0, 0.0, planes=3), "material_id": 2, "bone_id": 1},
+            {"geo": bolt, "material_id": 0, "bone_id": 0},
+            {"geo": bolt, "material_id": 1, "bone_id": 0},
+            {"geo": bam.make_crossed_planes(35.0, 35.0, 0.0, planes=3), "material_id": 2, "bone_id": 1},
         ],
         "geoset_anims": [
             {"geoset_id": 0, "color": (0.14, 0.18, 0.28), "alpha": [(0, 0.0), (40, 0.86), (920, 0.86), (1180, 0.0)]},
@@ -821,12 +1002,12 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
     # 2) JinhsiCrescentSlash (Q 流光剑舞：双交叉 3D 斩弧 + 飞掠浮游宽刃「时和岁稔」虚影 + 双色剑尖丝带 + 剑气爆裂云/星碎)
     phantom_blade = bam.make_lathe_z([
         (-22.0, 1.4, 1.4),
-        (-6.0,  2.4, 2.4),
-        (0.0,   7.2, 3.0),
-        (8.0,   5.6, 2.0),
-        (58.0,  6.8, 2.2),
-        (80.0,  4.4, 1.6),
-        (92.0,  0.5, 0.5),
+        (-6.0,  1.3, 1.3),
+        (0.0,   8.0, 1.8),
+        (5.0,   3.9, 1.3),
+        (58.0,  3.4, 1.2),
+        (82.0,  2.9, .9),
+        (92.0,  .08, .08),
     ], (0.08, 0.25, 0.92, 0.75), segs=8, center_xy=(0.0, 0.0))
     # 将宽刃放平为切向横扫姿态（+Z 刀身转向 +Y 挥砍切线方向，置于弧锋 x=196, z=58）
     pb_v = [(196.0 + v[0], v[2] - 28.0, 58.0 - v[1]) for v in phantom_blade[0]]
@@ -1057,51 +1238,12 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 520.0))
 
-    # 7) JinhsiJuSpiritUlt (R 移岁诛邪·岁主降临：高空云门破空入场 0..320ms -> 绕场俯冲降临 320..1280ms -> 昂首腾空散华退场 1280..1860ms)
-    specs.append(("jinhsi/models/JinhsiJuSpiritUlt.mdx", {
-        "name": "JinhsiJuSpiritUlt",
-        "bounds_radius": 580.0,
-        "preview_ortho": 340.0,
-        "sequences": [("Birth", 0, 300, True), ("Stand", 320, 1280, False), ("Death", 1300, 1860, True)],
-        "textures": VFX_TEXS,
-        "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": 1.0},
-            {"tex_id": 4, "filter_mode": "Blend",    "unshaded": False, "two_sided": False, "no_depth_set": False, "alpha": 1.0},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": False, "no_depth_set": True,  "alpha": 1.0},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True,  "two_sided": True,  "no_depth_set": True,  "alpha": 1.0},
-        ],
-        "bones": [
-            {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "JueDragon", "parent": 0, "pivot": (0, 0, 130),
-             "trn": [(0, -240, -70, 340), (180, -105, -25, 235), (320, -20, 0, 175), (780, 18, 0, 125), (1280, 65, 25, 55), (1580, 135, 55, 195), (1860, 190, 80, 340)],
-             "rot": [(0, 0, 38, -42), (180, 0, 26, -12), (320, 0, 22, 18), (780, 0, 28, 86), (1280, 0, 34, 155), (1560, 0, -28, 215), (1860, 0, -52, 265)],
-             "scl": [(0, 0.14), (180, 0.88), (320, 1.12), (900, 1.18), (1280, 1.12), (1600, 0.68), (1860, 0.08)]},
-            {"name": "EclipseSeal", "parent": 0, "pivot": (0, 0, 12),
-             "rot": [(0, 0, 0, 0), (930, 0, 0, -180), (1860, 0, 0, -360)],
-             "scl": [(0, 0.35), (140, 1.12), (1280, 1.20), (1650, 1.32), (1860, 1.44)]},
-        ],
-        "geosets": [
-            {"geo": bam.make_quad_panel((-295, -295, 6), (295, -295, 6), (295, 295, 6), (-295, 295, 6)), "material_id": 0, "bone_id": 2},
-            {"geo": dragon_core, "material_id": 1, "bone_id": 1},
-            {"geo": dragon_aura, "material_id": 2, "bone_id": 1},
-            {"geo": bam.make_quad_panel((-285, -285, 14), (285, -285, 14), (285, 285, 14), (-285, 285, 14)), "material_id": 3, "bone_id": 2},
-        ],
-        "geoset_anims": [
-            {"geoset_id": 0, "color": (1.00, 1.00, 1.00), "alpha": [(0, 0.0), (80, 0.88), (1280, 0.80), (1650, 0.42), (1860, 0.0)]},
-            {"geoset_id": 1, "color": (0.98, 0.99, 1.00), "alpha": [(0, 0.0), (110, 0.98), (1280, 0.98), (1620, 0.52), (1860, 0.0)]},
-            {"geoset_id": 2, "color": (0.64, 0.94, 1.00), "alpha": [(0, 0.0), (110, 0.58), (1280, 0.54), (1620, 0.28), (1860, 0.0)]},
-            {"geoset_id": 3, "color": (1.00, 0.92, 0.56), "alpha": [(0, 0.0), (80, 0.72), (1280, 0.65), (1650, 0.35), (1860, 0.0)]},
-        ],
-        "emitters": [
-            {"name": "UltEntryCloud4x4", "parent": 0, "pivot": (-210, -60, 320), "tex_id": 7, "rows": 4, "cols": 4, "speed": 210, "lat": 72, "grav": -40, "life": 0.52, "rate": [(0, 56), (220, 0)], "l": 85, "w": 85, "c1": (1.0, 0.98, 0.88), "c2": (1.0, 0.88, 0.44), "c3": (0.58, 0.95, 1.0), "alpha": (235, 175, 0), "scale": (72, 140, 188)},
-            {"name": "JueStarTrail", "parent": 1, "pivot": (-85, 0, 40), "tex_id": 3, "head_or_tail": "Head", "speed": 210, "lat": 85, "grav": 90, "life": 0.54, "rate": [(0, 0), (120, 34), (1560, 34), (1640, 0)], "l": 70, "w": 70, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.92, 0.52), "c3": (0.58, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (30, 20, 6)},
-            {"name": "DiveInkSmoke4x4", "parent": 0, "pivot": (0, 0, 32), "tex_id": 8, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 240, "lat": 70, "grav": -60, "life": 0.76, "rate": [(0, 0), (420, 44), (920, 22), (1200, 0)], "l": 120, "w": 120, "c1": (0.20, 0.22, 0.30), "c2": (0.12, 0.14, 0.18), "c3": (0.06, 0.07, 0.10), "alpha": (200, 145, 0), "scale": (72, 144, 194)},
-            {"name": "DiveFireCloud4x4", "parent": 0, "pivot": (0, 0, 28), "tex_id": 7, "rows": 4, "cols": 4, "speed": 270, "lat": 66, "grav": -110, "life": 0.68, "rate": [(0, 0), (420, 52), (920, 26), (1200, 0)], "l": 110, "w": 110, "c1": (1.0, 0.98, 0.86), "c2": (1.0, 0.86, 0.38), "c3": (0.56, 0.95, 1.0), "alpha": (245, 195, 0), "scale": (68, 138, 188)},
-            {"name": "UltExitShards", "parent": 1, "pivot": (0, 0, 60), "tex_id": 9, "head_or_tail": "Head", "speed": 420, "lat": 76, "grav": 180, "life": 0.48, "squirt": True, "rate": [(0, 0), (1300, 28), (1440, 0)], "l": 75, "w": 75, "c1": (1.0, 1.0, 1.0), "c2": (1.0, 0.90, 0.48), "c3": (0.56, 0.95, 1.0), "alpha": (255, 225, 0), "scale": (32, 22, 8)},
-        ],
-    }, 680.0))
+    # R 的主阵与二级剑雨分别由技能导演调度，E 仍独占核爆。
+    for rain in (False, True):
+        field = build_sword_field(VFX_TEXS, rain)
+        specs.append((f"jinhsi/models/{field['name']}.mdx", field, 600.0))
 
-    # 8) JinhsiNuclearBurst (E 光束蓄满收尾 & R 龙落收尾重型核爆：对标 WarlordCataclysm 狂暴火云 + 暗墨冲击烟浪 + 12向光枪 + 双螺旋龙气丝带，零光圈！)
+    # 8) E 光束收尾
     specs.append(("jinhsi/models/JinhsiNuclearBurst.mdx", {
         "name": "JinhsiNuclearBurst",
         "bounds_radius": 520.0,
@@ -1157,7 +1299,6 @@ def build_jinhsi_vfx_specs() -> List[Tuple[str, dict, float]]:
         "JinhsiDragonDive": (1.00, 0.25),
         "JinhsiDragonImpact": (0.76, 0.31, 0.72, 0.26),
         "JinhsiNuclearBurst": (0.88, 0.35, 0.78, 0.55),
-        "JinhsiJuSpiritUlt": (1.00, 0.32),
     }
     for _, spec, _ in specs:
         if spec["name"] not in exposure:
@@ -1387,7 +1528,11 @@ def main() -> int:
     vfx_only = "--vfx-only" in cli_args
     vfx_specs = build_jinhsi_vfx_specs()
 
-    emit_vfx_textures()
+    if "--sword-field-only" in cli_args:
+        vfx_only = True
+        vfx_specs = [v for v in vfx_specs if v[1]["name"] in ("JinhsiJuSpiritUlt", "JinhsiSwordRain")]
+    else:
+        emit_vfx_textures()
 
     if vfx_only:
         written: List[Path] = []

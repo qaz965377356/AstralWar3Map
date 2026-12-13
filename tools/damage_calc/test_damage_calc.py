@@ -37,15 +37,15 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         cls.client.close()
 
     def test_catalog_completeness(self) -> None:
-        self.assertEqual(len(self.catalog["heroList"]), 8)
+        self.assertEqual(len(self.catalog["heroList"]), 9)
         self.assertEqual(len(self.catalog["relics"]), 35)
         self.assertEqual(len(self.catalog["synergyOrder"]), 5)
         self.assertEqual(len(self.catalog["reactions"]), 10)
         self.assertGreaterEqual(len(self.catalog["blessings"]), 36)
 
-    def test_all_75_cross_verification_scenarios_zero_drift(self) -> None:
+    def test_all_cross_verification_scenarios_zero_drift(self) -> None:
         res = run_cross_verification(self.client)
-        self.assertGreaterEqual(res["total"], 70)
+        self.assertGreaterEqual(res["total"], 84)
         self.assertEqual(res["failed"], 0, f"Mismatched scenarios: {[x for x in res['items'] if not x['matched']]}")
         self.assertTrue(res["allMatched"])
         self.assertLessEqual(res["maxDiff"], 1.0)
@@ -73,7 +73,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
     def test_hero_parity_matrix_across_tiers(self) -> None:
         for floor_num in (1, 5, 10, 15):
             par = run_hero_parity_matrix(self.client, floor_num=floor_num)
-            self.assertEqual(len(par["heroes"]), 8)
+            self.assertEqual(len(par["heroes"]), 9)
             for h in par["heroes"]:
                 self.assertTrue(h["allLuaMatched"], f"Lua mismatch for {h['heroId']} at {floor_num}F")
                 self.assertGreater(h["singleTargetDpsPostArmor"], 0.0)
@@ -95,7 +95,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         ]
         p2 = subprocess.run(cmd_cmp, cwd=REPO_ROOT, capture_output=True, text=True, check=True)
         d2 = json.loads(p2.stdout)
-        self.assertEqual(len(d2["heroes"]), 8)
+        self.assertEqual(len(d2["heroes"]), 9)
 
     def test_http_server_endpoints(self) -> None:
         runtime = DamageStudioRuntime()
@@ -107,7 +107,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
             with urlopen(f"http://127.0.0.1:{port}/api/catalog", timeout=10) as r:
                 cat_data = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(cat_data["ok"])
-                self.assertEqual(len(cat_data["catalog"]["heroList"]), 8)
+                self.assertEqual(len(cat_data["catalog"]["heroList"]), 9)
 
             req = Request(
                 f"http://127.0.0.1:{port}/api/calc",

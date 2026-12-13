@@ -9,7 +9,7 @@
   2. 3 个彻底重做的 3D 飞剑大招 MDX800 模型（全 AddAlpha(4) + 暗青墨 Blend(2) 底衬，0 FM3）：
      - map/resource/swordimmortal/models/SwordImmortalMyriadUlt.mdx  (12 把立体青金飞剑双层凌空剑阵)
      - map/resource/swordimmortal/models/SwordImmortalRain.mdx       (5 把斜切流光飞剑穿刺插地 + 剑气拖尾)
-     - map/resource/swordimmortal/models/SwordImmortalGiantSword.mdx (460u 镇渊太虚巨剑天降插地 + 八方放射剑气刃)
+     - map/resource/swordimmortal/models/SwordImmortalGiantSword.mdx (460u 镇渊太虚巨剑天降插地 + 青莲绽放与环形余波)
 """
 from __future__ import annotations
 
@@ -100,152 +100,10 @@ def make_ring_xy(r_in: float, r_out: float, z_in: float, z_out: float, segs: int
     return verts, faces, fuvs
 
 
-def make_3d_sword_mesh(
-    length: float = 150.0,
-    blade_w: float = 15.0,
-    thickness: float = 4.6,
-    *,
-    tip_down: bool = True,
-    with_aura: bool = True,
-) -> Mesh:
-    """构建具有清晰立体棱脊、双翼仙侠剑格与剑柄的 3D 飞剑实体（默认 z=0 为剑尖，z=+length 为剑首）。
-    当 tip_down=False 时反向朝上；配套发光剑气十字鞘使远距俯视角依然锋芒毕露。"""
-    s_dir = 1.0 if tip_down else -1.0
-    z_tip = 0.0
-    z_shoulder = length * 0.16 * s_dir
-    z_guard = length * 0.72 * s_dir
-    z_hilt = length * 0.94 * s_dir
-    z_pommel = length * 1.00 * s_dir
-
-    w_sh = blade_w * 0.72
-    w_gd = blade_w * 1.00
-    t_sh = thickness * 0.75
-    t_gd = thickness * 1.05
-    gw = blade_w * 2.15  # 宽展飞翼护手，高空极易辨识“剑”之十字轮廓
-    gt = thickness * 1.35
-
-    verts: List[Vec3] = [
-        # 0: 剑尖
-        (0.0, 0.0, z_tip),
-        # 1..4: 剑锋肩部菱形截面 (L, Front, R, Back)
-        (-w_sh, 0.0, z_shoulder),
-        (0.0, t_sh, z_shoulder),
-        (w_sh, 0.0, z_shoulder),
-        (0.0, -t_sh, z_shoulder),
-        # 5..8: 剑身根部菱形截面
-        (-w_gd, 0.0, z_guard),
-        (0.0, t_gd, z_guard),
-        (w_gd, 0.0, z_guard),
-        (0.0, -t_gd, z_guard),
-        # 9..14: 仙侠双翼护手剑格
-        (-gw, 0.0, z_guard + 0.06 * length * s_dir),
-        (gw, 0.0, z_guard + 0.06 * length * s_dir),
-        (0.0, gt, z_guard + 0.03 * length * s_dir),
-        (0.0, -gt, z_guard + 0.03 * length * s_dir),
-        (-gw * 0.45, 0.0, z_guard - 0.03 * length * s_dir),
-        (gw * 0.45, 0.0, z_guard - 0.03 * length * s_dir),
-        # 15..19: 剑柄与剑首
-        (-blade_w * 0.24, 0.0, z_hilt),
-        (0.0, thickness * 0.48, z_hilt),
-        (blade_w * 0.24, 0.0, z_hilt),
-        (0.0, -thickness * 0.48, z_hilt),
-        (0.0, 0.0, z_pommel),
-    ]
-
-    faces: List[Tuple[int, ...]] = [
-        # 剑锋四棱面 (tip -> shoulder)
-        (0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 1),
-        # 剑身四棱面 (shoulder -> guard)
-        (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 8, 4), (4, 8, 5, 1),
-        # 双翼剑格立体棱面
-        (13, 9, 11), (13, 12, 9), (9, 11, 15), (9, 15, 12),
-        (14, 11, 10), (14, 10, 12), (10, 17, 11), (10, 12, 17),
-        (11, 16, 17), (11, 15, 16), (12, 18, 15), (12, 17, 18),
-        # 剑柄 & 剑首棱锥
-        (15, 19, 16), (16, 19, 17), (17, 19, 18), (18, 19, 15),
-    ]
-
-    # 精确映射至 SwordImmortalBladeVfx.blp（v=0.04 剑尖 -> v=0.72 剑格 -> v=0.96 剑首；u=0.5 中脊 -> u=0.08/0.92 剑锋）
-    uv_tip = (0.50, 0.04)
-    uv_sh = [(0.12, 0.22), (0.50, 0.22), (0.88, 0.22), (0.50, 0.22)]
-    uv_gd = [(0.10, 0.70), (0.50, 0.70), (0.90, 0.70), (0.50, 0.70)]
-    uv_wing_l, uv_wing_r = (0.04, 0.76), (0.96, 0.76)
-    uv_g_c = (0.50, 0.76)
-    uv_hilt = (0.50, 0.90)
-    uv_pom = (0.50, 0.97)
-
-    fuvs: List[List[Tuple[float, float]]] = [
-        [uv_tip, uv_sh[0], uv_sh[1]],
-        [uv_tip, uv_sh[1], uv_sh[2]],
-        [uv_tip, uv_sh[2], uv_sh[3]],
-        [uv_tip, uv_sh[3], uv_sh[0]],
-        [uv_sh[0], uv_gd[0], uv_gd[1], uv_sh[1]],
-        [uv_sh[1], uv_gd[1], uv_gd[2], uv_sh[2]],
-        [uv_sh[2], uv_gd[2], uv_gd[3], uv_sh[3]],
-        [uv_sh[3], uv_gd[3], uv_gd[0], uv_sh[0]],
-        [uv_gd[0], uv_wing_l, uv_g_c],
-        [uv_gd[0], uv_g_c, uv_wing_l],
-        [uv_wing_l, uv_g_c, uv_hilt],
-        [uv_wing_l, uv_hilt, uv_g_c],
-        [uv_gd[2], uv_g_c, uv_wing_r],
-        [uv_gd[2], uv_wing_r, uv_g_c],
-        [uv_wing_r, uv_hilt, uv_g_c],
-        [uv_wing_r, uv_g_c, uv_hilt],
-        [uv_g_c, uv_hilt, uv_hilt],
-        [uv_g_c, uv_hilt, uv_hilt],
-        [uv_g_c, uv_hilt, uv_hilt],
-        [uv_g_c, uv_hilt, uv_hilt],
-        [uv_hilt, uv_pom, uv_hilt],
-        [uv_hilt, uv_pom, uv_hilt],
-        [uv_hilt, uv_pom, uv_hilt],
-        [uv_hilt, uv_pom, uv_hilt],
-    ]
-
-    mesh = (verts, faces, fuvs)
-    if not with_aura:
-        return mesh
-
-    # 外包一层正交十字剑气光翼片（沿剑身中心放大轮廓，保证任何角度皆有锐利剑锋光影）
-    aw = blade_w * 1.45
-    az0, az1 = z_tip, z_pommel
-    aura_v: List[Vec3] = [
-        (-aw, 0.0, az0), (aw, 0.0, az0), (aw, 0.0, az1), (-aw, 0.0, az1),
-        (0.0, -aw, az0), (0.0, aw, az0), (0.0, aw, az1), (0.0, -aw, az1),
-    ]
-    aura_f: List[Tuple[int, ...]] = [(0, 1, 2, 3), (4, 5, 6, 7)]
-    uv_quad = [(0.02, 0.02), (0.98, 0.02), (0.98, 0.98), (0.02, 0.98)]
-    aura_u = [list(uv_quad), list(uv_quad)]
-    return merge_meshes([mesh, (aura_v, aura_f, aura_u)])
-
-
-def make_radial_ground_blades(
-    count: int = 8,
-    r_in: float = 42.0,
-    r_out: float = 285.0,
-    half_w: float = 26.0,
-    z_base: float = 12.0,
-    z_crest: float = 68.0,
-) -> Mesh:
-    """在地面放射出 N 道立体三角剑气光刃（代替普通圆球爆炸！）。"""
-    meshes: List[Mesh] = []
-    for k in range(count):
-        a = (k / count) * math.tau
-        ca, sa = math.cos(a), math.sin(a)
-        px, py = -sa, ca
-        p_in = (ca * r_in, sa * r_in, z_base)
-        p_out = (ca * r_out, sa * r_out, z_base + 14.0)
-        p_top = (ca * (r_in * 0.45 + r_out * 0.55), sa * (r_in * 0.45 + r_out * 0.55), z_crest)
-        p_l = (ca * (r_in * 0.65 + r_out * 0.35) + px * half_w, sa * (r_in * 0.65 + r_out * 0.35) + py * half_w, z_base + 4.0)
-        p_r = (ca * (r_in * 0.65 + r_out * 0.35) - px * half_w, sa * (r_in * 0.65 + r_out * 0.35) - py * half_w, z_base + 4.0)
-        # 竖立剑气翼 + 贴地扇形剑痕
-        verts = [p_in, p_top, p_out, p_l, p_r]
-        faces = [(0, 1, 2), (0, 3, 2, 4)]
-        fuvs = [
-            [(0.50, 0.72), (0.50, 0.25), (0.50, 0.01)],
-            [(0.50, 0.72), (0.12, 0.42), (0.50, 0.01), (0.88, 0.42)],
-        ]
-        meshes.append((verts, faces, fuvs))
-    return merge_meshes(meshes)
+def make_3d_sword_mesh(length: float, width: float = .058) -> Mesh:
+    """Only the physical facets emit light. The tip is a single point at Z=0."""
+    from sword_profiles import sword_parts
+    return merge_meshes(sword_parts(lambda x,y,z:(x*length,y*length,z*length), width, .195))
 
 
 def make_orbit_keys(
@@ -420,14 +278,14 @@ def build_sword_immortal_vfx_specs() -> List[Tuple[str, dict, float]]:
         a = k * 60.0
         rad = math.radians(a)
         # 剑尖朝下微向阵心内倾（+22° 倾斜），清晰展示剑形轮廓
-        b = make_3d_sword_mesh(142.0, 13.5, 4.2, tip_down=True, with_aura=True)
+        b = make_3d_sword_mesh(142.0)
         b = transform_mesh(b, offset=(math.cos(rad) * 145.0, math.sin(rad) * 145.0, 145.0), rot_deg=(0.0, 18.0, a))
         inner_blades.append(b)
     outer_blades = []
     for k in range(6):
         a = k * 60.0 + 30.0
         rad = math.radians(a)
-        b = make_3d_sword_mesh(158.0, 15.0, 4.5, tip_down=True, with_aura=True)
+        b = make_3d_sword_mesh(158.0)
         b = transform_mesh(b, offset=(math.cos(rad) * 238.0, math.sin(rad) * 238.0, 210.0), rot_deg=(0.0, 22.0, a))
         outer_blades.append(b)
 
@@ -488,12 +346,12 @@ def build_sword_immortal_vfx_specs() -> List[Tuple[str, dict, float]]:
 
     # 2) SwordImmortalRain.mdx：5 把斜切流光飞剑高速贯穿插地 + 划空剑气丝带 + 落地十字剑气斩痕（绝无炸烟圆球！）
     rain_configs = [
-        # (dx, dy, len, w, rot_x, rot_y, rot_z, delay_ms)
-        (0.0,   0.0,   162.0, 15.0, 6.0,  -8.0,  15.0,  0),
-        (-74.0, 48.0,  146.0, 13.5, -10.0, 12.0, 72.0,  35),
-        (68.0,  54.0,  148.0, 13.5, 11.0,  10.0, 145.0, 70),
-        (-56.0, -68.0, 144.0, 13.5, -9.0, -13.0, 218.0, 105),
-        (76.0,  -50.0, 150.0, 14.0, 12.0, -9.0,  296.0, 135),
+        # (dx, dy, len, rot_x, rot_y, rot_z, delay_ms)
+        (0.0,   0.0,   162.0, 6.0,  -8.0,  15.0,  0),
+        (-74.0, 48.0,  146.0, -10.0, 12.0, 72.0,  35),
+        (68.0,  54.0,  148.0, 11.0,  10.0, 145.0, 70),
+        (-56.0, -68.0, 144.0, -9.0, -13.0, 218.0, 105),
+        (76.0,  -50.0, 150.0, 12.0, -9.0,  296.0, 135),
     ]
     rain_bones: List[dict] = [
         {"name": "Root", "pivot": (0, 0, 0)},
@@ -508,12 +366,12 @@ def build_sword_immortal_vfx_specs() -> List[Tuple[str, dict, float]]:
         {"geoset_id": 1, "color": (0.58, 0.96, 1.00), "alpha": [(0, 0.0), (170, 0.0), (240, 0.98), (520, 0.45), (760, 0.0)]},
     ]
     rain_ribbons: List[dict] = []
-    for idx, (dx, dy, slen, sw, rx, ry, rz, dly) in enumerate(rain_configs):
+    for idx, (dx, dy, slen, rx, ry, rz, dly) in enumerate(rain_configs):
         b_id = 2 + idx
         t_hit = 210 + dly
         t_end = 760
         mesh = transform_mesh(
-            make_3d_sword_mesh(slen, sw, 4.2, tip_down=True, with_aura=True),
+            make_3d_sword_mesh(slen),
             offset=(dx, dy, 0.0),
             rot_deg=(rx, ry, rz),
         )
@@ -579,62 +437,14 @@ def build_sword_immortal_vfx_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 340.0))
 
-    # 3) SwordImmortalGiantSword.mdx：460u 镇渊青莲太虚巨剑天降插地 + 双螺旋剑气丝带 + 八方立体放射剑气光刃！
-    giant_blade = make_3d_sword_mesh(460.0, 44.0, 13.0, tip_down=True, with_aura=True)
-    radial_blades = make_radial_ground_blades(count=8, r_in=36.0, r_out=310.0, half_w=26.0, z_base=10.0, z_crest=78.0)
-
-    specs.append(("swordimmortal/models/SwordImmortalGiantSword.mdx", {
-        "name": "SwordImmortalGiantSword",
-        "bounds_radius": 580.0,
-        "preview_ortho": 380.0,
-        "sequences": [("Birth", 0, 260, True), ("Stand", 280, 1140, False), ("Death", 1170, 1500, True)],
-        "textures": SI_VFX_TEXS,
-        "materials": [
-            {"tex_id": 0, "filter_mode": "Blend",    "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (220, 0.84), (1140, 0.72), (1500, 0.0)]},
-            {"tex_id": 1, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (80, 1.00), (1140, 1.00), (1500, 0.0)]},
-            {"tex_id": 3, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (220, 0.0), (300, 0.98), (960, 0.52), (1500, 0.0)]},
-            {"tex_id": 2, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (220, 0.0), (300, 0.96), (920, 0.25), (1500, 0.0)]},
-            {"tex_id": 4, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.94},
-        ],
-        "bones": [
-            {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "GiantBlade", "parent": 0, "pivot": (0, 0, 20.0),
-             "trn": [(0, 0.0, 0.0, 680.0), (240, 0.0, 0.0, -32.0), (310, 0.0, 0.0, -24.0), (1140, 0.0, 0.0, -24.0), (1500, 0.0, 0.0, -56.0)],
-             "scl": [(0, 0.85, 0.85, 1.15), (240, 1.05, 1.05, 1.0), (310, 1.0, 1.0, 1.0), (1140, 1.0, 1.0, 1.0), (1500, 0.25, 0.25, 0.80)]},
-            {"name": "RadialSlashWave", "parent": 0, "pivot": (0, 0, 10.0),
-             "scl": [(0, 0.10), (230, 0.15), (340, 1.05), (960, 1.38), (1500, 1.52)]},
-            {"name": "ShockRingA", "parent": 0, "pivot": (0, 0, 12.0),
-             "scl": [(0, 0.10), (230, 0.22), (620, 1.55), (1140, 1.85), (1500, 2.05)]},
-            {"name": "GiantHelixA", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(20, 420, 92.0, 620.0, 22.0, turns=2.0, phase_deg=0.0)},
-            {"name": "GiantHelixB", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(20, 420, 92.0, 620.0, 22.0, turns=2.0, phase_deg=180.0)},
-        ],
-        "geosets": [
-            {"geo": make_quad_xy(330.0, 6.0), "material_id": 0, "bone_id": 0},
-            {"geo": giant_blade, "material_id": 1, "bone_id": 1},
-            {"geo": radial_blades, "material_id": 1, "bone_id": 2},
-            {"geo": make_quad_xy(245.0, 12.0), "material_id": 3, "bone_id": 3},
-            {"geo": make_quad_xy(230.0, 14.0), "material_id": 2, "bone_id": 2},
-        ],
-        "geoset_anims": [
-            {"geoset_id": 0, "color": (0.14, 0.28, 0.42), "alpha": [(0, 0.0), (220, 0.84), (1140, 0.72), (1500, 0.0)]},
-            {"geoset_id": 1, "color": (0.82, 0.98, 1.00), "alpha": [(0, 0.0), (80, 1.00), (1140, 1.00), (1500, 0.0)]},
-            {"geoset_id": 2, "color": (0.58, 0.96, 1.00), "alpha": [(0, 0.0), (220, 0.0), (300, 0.98), (960, 0.52), (1500, 0.0)]},
-            {"geoset_id": 3, "color": (0.64, 0.96, 1.00), "alpha": [(0, 0.0), (220, 0.0), (300, 0.96), (920, 0.25), (1500, 0.0)]},
-            {"geoset_id": 4, "color": (1.00, 0.90, 0.56), "alpha": [(0, 0.0), (220, 0.0), (300, 0.94), (960, 0.45), (1500, 0.0)]},
-        ],
-        "ribbons": [
-            {"name": "GiantSpiralA", "parent": 4, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.94, "life": 0.28, "rate": 46, "material_id": 4, "color": (0.48, 0.96, 1.0), "visibility": [(0, 0), (20, 1), (400, 1), (430, 0)]},
-            {"name": "GiantSpiralB", "parent": 5, "pivot": (0, 0, 0), "height_above": 18, "height_below": 18, "alpha": 0.92, "life": 0.28, "rate": 46, "material_id": 4, "color": (1.00, 0.86, 0.46), "visibility": [(0, 0), (20, 1), (400, 1), (430, 0)]},
-        ],
-        "emitters": [
-            {"name": "GiantSwordSparks", "parent": 0, "pivot": (0, 0, 32), "tex_id": 6, "head_or_tail": "Tail", "tail_length": 1.35, "speed": 520, "lat": 65, "grav": 240, "life": 0.55, "rate": [(0, 0), (230, 72), (620, 32), (820, 0)], "l": 90, "w": 90, "c1": (1.0, 1.0, 1.0), "c2": (0.50, 0.96, 1.0), "c3": (1.0, 0.86, 0.44), "alpha": (255, 225, 0), "scale": (18, 12, 4)},
-            {"name": "GiantImpactXY", "parent": 0, "pivot": (0, 0, 16), "tex_id": 5, "xy_quad": True, "speed": 0, "lat": 0, "grav": 0, "life": 0.55, "squirt": True, "rate": [(0, 0), (240, 2), (270, 0)], "l": 1, "w": 1, "c1": (1.0, 1.0, 1.0), "c2": (0.52, 0.96, 1.0), "c3": (1.0, 0.86, 0.44), "alpha": (240, 150, 0), "scale": (90, 280, 420)},
-        ],
-    }, 480.0))
+    # 3) The planted blade and its radial impact play as one non-looping hit.
+    import sword_wave
+    giant = sword_wave.build(sword_wave.GIANT, make_3d_sword_mesh(460.0, .052))
+    specs.append(("swordimmortal/models/SwordImmortalGiantSword.mdx", giant, 395.0))
 
     # 4..5) SwordImmortalBoomerangFire / Thunder (z=64 悬空高速旋斩飞剑 + 32 段剑气光环 + 双螺旋 RIBB，0 FM3！)
     horiz_sword = transform_mesh(
-        make_3d_sword_mesh(136.0, 15.0, 4.4, tip_down=True, with_aura=True),
+        make_3d_sword_mesh(136.0, .063),
         offset=(76.0, 0.0, 64.0),
         rot_deg=(0.0, -90.0, 0.0),
     )
@@ -678,7 +488,7 @@ def build_sword_immortal_vfx_specs() -> List[Tuple[str, dict, float]]:
 
     # 6) SwordImmortalQiBolt (E 青莲剑心 / 剑气飞刃：3D 青莲聚气灵剑阵 + 柔光剑气环，0 FM3！)
     qi_sword = transform_mesh(
-        make_3d_sword_mesh(112.0, 13.0, 4.0, tip_down=True, with_aura=True),
+        make_3d_sword_mesh(112.0, .066),
         offset=(64.0, 0.0, 60.0),
         rot_deg=(0.0, -90.0, 0.0),
     )

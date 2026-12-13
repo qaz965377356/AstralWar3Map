@@ -551,45 +551,9 @@ def build_common_specs() -> List[Tuple[str, dict, float]]:
         ],
     }, 250.0))
 
-    # 7) VfxSlashHeavyCleave (重劈猩红烈焰宽斩：明显更宽厚、深红炽金焰光)
-    specs.append(("common/models/VfxSlashHeavyCleave.mdx", {
-        "name": "VfxSlashHeavyCleave",
-        "bounds_radius": 360.0,
-        "preview_ortho": 270.0,
-        "sequences": [("Birth", 0, 200, True), ("Stand", 233, 533, False), ("Death", 566, 833, True)],
-        "textures": COMMON_TEXS,
-        "materials": [
-            {"tex_id": 0, "filter_mode": "Blend", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (130, 0.78), (533, 0.50), (833, 0.0)]},
-            {"tex_id": 11, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (110, 0.92), (500, 0.74), (833, 0.0)]},
-            {"tex_id": 5, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": [(0, 0.0), (100, 0.90), (480, 0.68), (833, 0.0)]},
-            {"tex_id": 6, "filter_mode": "AddAlpha", "unshaded": True, "two_sided": True, "no_depth_set": True, "alpha": 0.90},
-        ],
-        "bones": [
-            {"name": "Root", "pivot": (0, 0, 0)},
-            {"name": "HeavyArc", "parent": 0, "pivot": (0, 0, 52), "rot": [(0, 12, -8, -68), (200, 12, -8, 18), (533, 12, -8, 45)], "scl": [(0, 0.48), (180, 1.18), (533, 1.32)]},
-            {"name": "TipOuter", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(25, 380, 208.0, 56.0, 48.0, turns=0.58, phase_deg=-105.0)},
-            {"name": "TipInner", "parent": 0, "pivot": (0, 0, 0), "trn": make_orbit_keys(25, 380, 146.0, 48.0, 42.0, turns=0.58, phase_deg=-105.0)},
-        ],
-        "geosets": [
-            {"geo": make_quad_xy(198.0, 6.0), "material_id": 0, "bone_id": 0},
-            {"geo": make_slash_crescent(68.0, 224.0, 218.0, 50.0, 10.0, -6.0, 24.0, 26), "material_id": 1, "bone_id": 1},
-            {"geo": make_slash_crescent(118.0, 210.0, 195.0, 58.0, 4.0, -3.0, 16.0, 24), "material_id": 2, "bone_id": 1},
-        ],
-        "geoset_anims": [
-            {"geoset_id": 0, "alpha": [(0, 0.0), (130, 0.80), (533, 0.50), (833, 0.0)]},
-            {"geoset_id": 1, "color": (1.0, 0.18, 0.06), "alpha": [(0, 0.0), (100, 0.96), (533, 0.78), (833, 0.0)]},
-            {"geoset_id": 2, "color": (1.0, 0.68, 0.18), "alpha": [(0, 0.0), (100, 0.90), (480, 0.66), (833, 0.0)]},
-        ],
-        "ribbons": [
-            {"name": "CleaveRibA", "parent": 2, "pivot": (0, 0, 0), "height_above": 26, "height_below": 22, "alpha": 0.90, "life": 0.28, "rate": 54, "material_id": 3, "color": (1.0, 0.18, 0.06), "visibility": [(0, 0), (25, 1), (360, 1), (390, 0)]},
-            {"name": "CleaveRibB", "parent": 3, "pivot": (0, 0, 0), "height_above": 15, "height_below": 13, "alpha": 0.85, "life": 0.24, "rate": 54, "material_id": 3, "color": (1.0, 0.76, 0.20), "visibility": [(0, 0), (25, 1), (360, 1), (390, 0)]},
-        ],
-        "emitters": [
-            {"name": "CleaveSmoke", "parent": 2, "pivot": (0, 0, 0), "tex_id": 8, "filter_mode": "Blend", "rows": 4, "cols": 4, "speed": 115, "lat": 65, "grav": -35, "life": 0.62, "rate": [(0, 0), (30, 48), (320, 22), (400, 0)], "l": 26, "w": 26, "c1": (0.30, 0.14, 0.14), "c2": (0.18, 0.10, 0.10), "c3": (0.09, 0.07, 0.07), "alpha": (175, 130, 0), "scale": (38, 66, 92)},
-            {"name": "CleaveFlames", "parent": 2, "pivot": (0, 0, 0), "tex_id": 7, "rows": 4, "cols": 4, "speed": 140, "lat": 55, "grav": -65, "life": 0.50, "rate": [(0, 0), (30, 56), (320, 26), (400, 0)], "l": 24, "w": 24, "c1": (1.0, 0.84, 0.36), "c2": (1.0, 0.26, 0.06), "c3": (0.72, 0.06, 0.04), "alpha": (210, 150, 0), "scale": (30, 54, 76)},
-            {"name": "CleaveSparks", "parent": 2, "pivot": (0, 0, 0), "tex_id": 9, "head_or_tail": "Tail", "tail_length": 1.15, "speed": 390, "lat": 60, "grav": 220, "life": 0.52, "rate": [(0, 0), (25, 115), (320, 44), (400, 0)], "l": 20, "w": 20, "c1": (1.0, 0.96, 0.72), "c2": (1.0, 0.44, 0.08), "c3": (0.90, 0.10, 0.04), "alpha": (255, 220, 0), "scale": (18, 11, 4)},
-        ],
-    }, 280.0))
+    # 7) Short raking strike for close attacks.
+    import sword_wave
+    specs.append(("common/models/VfxSlashHeavyCleave.mdx", sword_wave.build(sword_wave.HEAVY), 172.0))
 
     # 8) VfxSpellFireBurst (深熔岩炽焰爆震：多层次赤红->橙焰->金核，收紧环绕火鞭无杂线)
     specs.append(("common/models/VfxSpellFireBurst.mdx", {

@@ -1,0 +1,70 @@
+package.path = "scripts/?.lua;scripts/?/init.lua;" .. package.path
+local makeWorld = dofile("tests/spire_world_fixture.lua")
+local function play(id, slot, opts, x, y)
+    local w = makeWorld({0})
+    local director = w.load("modules.spire_vfx_director")
+    opts.caster = w.B.Unit.create(0, id, 0, 0, 0)
+    director.playHeroSkill(id, slot, x or 0, y or 300, opts)
+    local function find(name)
+        local match
+        for _, fx in ipairs(w.B.Effect._timed) do
+            if fx.path:find(name .. ".mdx", 1, true) then
+                assert(not match, "duplicate wave: " .. name)
+                match = fx
+            end
+        end
+        return match
+    end
+    return w, find, director
+end
+
+local giant = "SwordImmortalGiantSword"
+do
+    local w, find = play("H008", "q", {giantSword=true, actualRadius=372})
+    w.step(1)
+    local fx = assert(find(giant))
+    assert(fx.opts.core and fx.scale.yawDeg == 0 and math.abs(fx.scale.scale * 355 - 372) < .001)
+    assert(not find("SwordImmortalRain") and not find("VfxShockwaveRing") and not find("ThunderClapCaster"))
+    local ordinary, normal = play("H008", "q", {})
+    ordinary.step(1)
+    assert(not normal(giant) and normal("SwordImmortalQiBolt"))
+end
+
+do
+    local opts = {actualRadius=430}
+    local w, find = play("H008", "r", opts)
+    opts.caster.x = 400
+    w.step(1.01)
+    assert(not find(giant))
+    w.step(.02)
+    local fx = assert(find(giant))
+    assert(fx.scale.yawDeg == 0 and math.abs(fx.scale.scale * 355 - 430) < .001)
+    assert(not find("VfxSlashCross") and not find("LotusCoda") and not find("LotusSeal"))
+    local queue, canceled, director = play("H008", "r", {})
+    director.clearAll()
+    queue.step(2)
+    assert(not canceled(giant))
+end
+
+do
+    local w, find = play("H001", "q", {castYaw=-125, actualRadius=340})
+    w.step(.17)
+    local fx = assert(find("WarlordCleaveArc"))
+    assert(fx.scale.yawDeg == -125 and math.abs(fx.scale.scale * 218 - 340) < .001)
+    assert(not find("RiftSeal"))
+end
+do
+    local w, find = play("H001", "r", {castYaw=45})
+    w.step(.55)
+    local angles = {}
+    for _, fx in ipairs(w.B.Effect._timed) do
+        if fx.path:find("VfxSlashHeavyCleave.mdx", 1, true) then
+            angles[#angles+1] = fx.scale.yawDeg
+        end
+    end
+    assert(#angles == 2 and angles[1] == 15 and angles[2] == 255)
+    assert(find("WarlordQuakeRing") and not find("WarlordCleaveArc") and not find("RiftCoda"))
+    local _, combo = play("H001", "r", {combo={x=0,y=300,name="combo",count=2}})
+    assert(combo("RiftCoda"))
+end
+print("PASS  centred impact, directional cut, crossed slashes and combo isolation")

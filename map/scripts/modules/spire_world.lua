@@ -688,6 +688,7 @@ function SpireWorld.init(opts)
             castYaw = evt.castYaw,
             combo = evt.combo,
             highlights = evt.highlights,
+            level = evt.level,
             jinhsiBeam = evt.jinhsiBeam,
             jinhsiIncarnation = evt.jinhsiIncarnation,
         })

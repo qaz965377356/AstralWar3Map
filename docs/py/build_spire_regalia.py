@@ -196,7 +196,7 @@ def button(path, im):
 
 def build():
     enamel()
-    rows=kits()
+    rows=[row for row in kits() if row[0] in COLORS]  # H012 has its own builder and icons.
     cache=studio.BlpCache(RES)
     units={row[0]:row[1] for row in rows}
     units["H006"]=r"dragonknight\icons\BTNWyrmAscendantHero.blp"

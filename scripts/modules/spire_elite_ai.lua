@@ -24,7 +24,6 @@ local VFX = {
     shockRing  = [[common\models\VfxShockwaveRing.mdx]],
     slashHoriz = [[common\models\VfxSlashHorizontal.mdx]],
     slashHeavy = [[common\models\VfxSlashHeavyCleave.mdx]],
-    cleaveArc  = [[warlord\models\WarlordCleaveArc.mdx]],
     bloodAura  = [[warlord\models\WarlordBloodAura.mdx]],
     stunTarget = [[Abilities\Spells\Human\Thunderclap\ThunderClapTarget.mdx]],
     webMissile = [[Abilities\Spells\Undead\Web\Webmissile.mdx]],
@@ -431,7 +430,6 @@ function EliteAI.triggerGhoulLeap(rec, targetUnit)
                 if Bridge.Unit.setFlyHeight then pcall(Bridge.Unit.setFlyHeight, u, 0, 0) end
                 if Bridge.Unit.setTimeScale then pcall(Bridge.Unit.setTimeScale, u, 1.0) end
                 if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                    Bridge.Effect.timed(VFX.slashHeavy, tx, ty, 0.55, 1.05, { core = false })
                     Bridge.Effect.timed(VFX.shockRing, tx, ty, 0.50, radius / 220.0, { core = false })
                 end
 
@@ -620,9 +618,7 @@ function EliteAI.triggerAbomCleave(rec, targetUnit)
         end)
 
         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-            Bridge.Effect.timed(VFX.cleaveArc, cx, cy, 0.70, { scale = radius / 220.0, yawDeg = yaw }, { core = true })
-            Bridge.Effect.timed(VFX.slashHeavy, cx, cy, 0.70, radius / 210.0, { core = true })
-            Bridge.Effect.timed(VFX.shockRing, cx, cy, 0.75, radius / 230.0, { core = true })
+            Bridge.Effect.timed(VFX.slashHeavy, cx, cy, 0.70, { scale = radius / 210, yawDeg = yaw }, { core = true })
         end
         playSfx(SFX.slam, cx, cy)
         if Bridge.Player and Bridge.Player.shakeAll then

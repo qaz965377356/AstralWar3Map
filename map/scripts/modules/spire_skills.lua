@@ -1,4 +1,4 @@
----[L3] 《碎渊高塔》英雄成长、渐进技能解锁/等级突破与 8 英雄爬塔施法引擎（AS4）
+---[L3] 《碎渊高塔》英雄成长、渐进技能解锁/等级突破与 9 英雄爬塔施法引擎（AS4）
 ---特性：
 ---  * 严禁开局学会全技能：Lv.1 仅 Q(1)+被动，Lv.2 解锁 W(1)，Lv.4 解锁 E(1)[+龙骑 D(1)]，Lv.6 解锁 R(1)
 ---  * Q/W/E 上限 Lv.5（Lv.3 / Lv.5 触发机制质变），R 上限 Lv.3（Lv.2 / Lv.3 触发机制质变）
@@ -358,6 +358,34 @@ local function addJinhsiIncandescence(unit, st, amount)
     return nxt - prev
 end
 
+local function setSwordForce(unit, st, n)
+    local nextValue = math.min(6, math.max(0, n))
+    if (st.swordForce == 6) ~= (nextValue == 6) and Bridge.Unit.setAlternate then
+        Bridge.Unit.setAlternate(unit, nextValue == 6)
+    end
+    st.swordForce = nextValue
+end
+
+local function stopSwordField(unit, st, slot, finished)
+    local ch = st.swordFields and st.swordFields[slot]
+    if not ch then return end
+    st.swordFields[slot] = nil
+    if ch.timer and ch.timer.cancel then ch.timer.cancel() end
+    if slot == "r" then
+        if Bridge.Unit.setFlyHeight then Bridge.Unit.setFlyHeight(unit, 0, 0) end
+        if not finished and Bridge.Unit.isAlive(unit) and st.castSequence == ch.seq and Bridge.Unit.setAnimation then
+            Bridge.Unit.setAnimation(unit, "stand")
+        end
+    end
+end
+
+local function clearSwordFields(unit, st)
+    if not st or st.heroId ~= "H012" then return end
+    stopSwordField(unit, st, "e")
+    stopSwordField(unit, st, "r")
+    setSwordForce(unit, st, 0)
+end
+
 ---切房、重置或局终时安全回收全部升空扫射光波与巨鲸/岁主引导句柄并强制落地（按创建序号确定性回收）
 function SpireSkills.clearActiveChannels()
     local list = {}
@@ -397,18 +425,22 @@ function SpireSkills.clearActiveChannels()
     for u, st in pairs(_states) do
         st.combo = nil
         st.castSequence = (st.castSequence or 0) + 1
-        if st.heroId == "H011" and (st.incarnationRemain or 0) > 0 then
+        if st.heroId == "H012" or (st.heroId == "H011" and (st.incarnationRemain or 0) > 0) then
             remUnits[#remUnits + 1] = { u = u, id = Bridge.Unit.handleId(u) or 0 }
         end
     end
     table.sort(remUnits, function(a, b) return a.id < b.id end)
     for i = 1, #remUnits do
-        endJinhsiIncarnation(remUnits[i].u, true)
+        local u = remUnits[i].u
+        if _states[u].heroId == "H012" then clearSwordFields(u, _states[u])
+        else endJinhsiIncarnation(u, true) end
     end
 end
 
 function SpireSkills.isBeaming(unit)
+    local fields = _states[unit] and _states[unit].swordFields
     return _astralBeams[unit] ~= nil or _whaleUlts[unit] ~= nil or _jinhsiUlts[unit] ~= nil
+        or (fields ~= nil and fields.r ~= nil)
 end
 
 local function unitKey(u)
@@ -523,7 +555,11 @@ function SpireSkills.syncHeroSpec(unit)
     local hpPct = curHp / maxHp
     local mpPct = st.maxMana > 0 and math.floor((st.mana / st.maxMana) * 100 + 0.5) or 0
 
-    if st.heroId == "H008" then
+    if st.heroId == "H012" then
+        local spec = Entity.ensureHeroSpec(pid, "shunguang", {})
+        spec.stacks = st.swordForce
+        spec.bonus = st.swordForce * (st.flags.sg_return and 16 or 12)
+    elseif st.heroId == "H008" then
         local threshold = st.flags.si_q_instant_giant and 1 or 2
         local spec = Entity.ensureHeroSpec(pid, "swordimmortal", {})
         spec.rainStacks = st.qiStacks or 0
@@ -804,6 +840,7 @@ function SpireSkills.registerUnit(unit, opts)
         mana = hcfg.base.mp,
         maxMana = hcfg.base.mp,
         dragonForm = false,
+        swordForce = 0,
         qiStacks = 0,
         swordElementIdx = 1,
         astralStacks = 0,
@@ -850,6 +887,7 @@ function SpireSkills.registerUnit(unit, opts)
 end
 
 function SpireSkills.unregisterUnit(unit, opts)
+    clearSwordFields(unit, _states[unit])
     stopAstralBeam(unit, true)
     stopWhaleUlt(unit, true)
     stopJinhsiUlt(unit, true)
@@ -1117,6 +1155,7 @@ function SpireSkills.tick(dt)
     for i = 1, #units do
         local u = units[i]
         local st = _states[u]
+        if st and st.heroId == "H012" and not Bridge.Unit.isAlive(u) then clearSwordFields(u, st) end
         if st and st.combo then
             st.combo.left = st.combo.left - dt
             if st.combo.left <= 0 or not Bridge.Unit.isAlive(u) then st.combo = nil end
@@ -1203,6 +1242,7 @@ function SpireSkills.onRoomCleared(unit)
     if not st then
         return
     end
+    clearSwordFields(unit, st)
     st.combo = nil
     local prevCd = { q = st.cooldowns.q, w = st.cooldowns.w, e = st.cooldowns.e, d = st.cooldowns.d }
     cancelCdrTimer(st, nil)
@@ -1309,7 +1349,58 @@ local function matchCombo(st, slot, targets, rule)
     end
 end
 
----施放技能（核心入口：校验解锁、冷却、法力，并分发 8 英雄差异化效果）
+local function swordField(unit, st, slot, tx, ty, radius, pool, raw, lv)
+    -- 每个剑阵独立推进。新施法只打断升空动作，不取消已放出的剑雨。
+    stopSwordField(unit, st, slot)
+    local ult = slot == "r"
+    local owner = Bridge.Player.owner(unit)
+    local ch = { seq = st.castSequence }
+    st.swordFields = st.swordFields or {}
+    st.swordFields[slot] = ch
+    if ult then
+        if Bridge.Unit.enableFly then Bridge.Unit.enableFly(unit) end
+        if Bridge.Unit.setFlyHeight then Bridge.Unit.setFlyHeight(unit, 145, 490) end
+        if Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(unit, "spell channel") end
+    end
+    local step = 0
+    ch.timer = Bridge.Timer.every(0.05, function()
+        if st.swordFields[slot] ~= ch then return false end
+        if _states[unit] ~= st or Match.isOver() or not Bridge.Unit.isAlive(unit) then
+            clearSwordFields(unit, st)
+            return false
+        end
+        step = step + 1
+        if ult and (step == 4 or step == 15) and st.castSequence == ch.seq and Bridge.Unit.setAnimation then
+            -- 0.20 秒保活，0.75 秒转入下劈。命中后让非循环动作自然收剑。
+            Bridge.Unit.setAnimation(unit, step == 4 and "spell channel" or "spell slam")
+        end
+        local weight
+        if not ult and step == 9 then weight = 0.75
+        elseif ult and step == 11 then weight = 0.35
+        elseif ult and step == 23 then weight = 0.45 + 0.15 * (lv - 1) end
+        if weight then
+            local hits = sortedEnemies(owner, tx, ty, radius, pool)
+            for i = 1, #hits do
+                if st.swordFields[slot] ~= ch then return false end
+                local tgt = hits[i]
+                local amount = math.max(1, math.floor(raw * weight))
+                local vuln = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln")
+                    or BuffManager.get(tgt, "jinhsi_vuln") or BuffManager.get(tgt, "astral_vuln")
+                local sunder = BuffManager.get(tgt, "warlord_sunder")
+                if vuln and vuln.data then amount = math.floor(amount * (1 + (vuln.data.vulnPct or 0))) end
+                if sunder and sunder.data then amount = math.floor(amount * (1 + (sunder.data.vulnPct or 0))) end
+                Damage.fire({source = unit, target = tgt, amount = amount, type = "magic",
+                    element = "light", isSkill = true, skipPipelineSpellAmp = true})
+            end
+        end
+        if step >= (ult and 23 or 9) then
+            stopSwordField(unit, st, slot, true)
+            return false
+        end
+    end)
+end
+
+---施放技能（核心入口：校验解锁、冷却、法力，并分发 9 英雄差异化效果）
 ---@param unit any
 ---@param slot string "q"|"w"|"e"|"r"|"d"
 ---@param opts table|nil { tx?, ty?, enemies?, allies? }
@@ -1383,7 +1474,7 @@ function SpireSkills.cast(unit, slot, opts)
 
     -- 原生施法在施法点之前已按 aani 起手，不能在 SPELL_EFFECT 再从第 0 帧重播。
     -- Lua 直接施法（伙伴）没有原生前摇。持续引导走各自的保活逻辑。
-    local sustained = (slot == "r" and (st.heroId == "H009" or st.heroId == "H010" or st.heroId == "H011")) or (slot == "w" and st.heroId == "H011")
+    local sustained = (slot == "r" and (st.heroId == "H009" or st.heroId == "H010" or st.heroId == "H011" or st.heroId == "H012")) or (slot == "w" and st.heroId == "H011")
     if not opts.fromNative and Bridge.Unit.setAnimation and not sustained then
         if st.isAI and Bridge.Unit.setFacing and opts.tx and opts.ty then
             local ox, oy = Bridge.Unit.getXY(unit)
@@ -1409,7 +1500,7 @@ function SpireSkills.cast(unit, slot, opts)
         tx, ty = ux + dx * reachLimit / dist, uy + dy * reachLimit / dist
     end
     actualRadius = radius
-    if st.heroId == "H001" and slot == "w" and not st.isAI then
+    if (st.heroId == "H001" or st.heroId == "H012") and slot == "w" and not st.isAI then
         tx, ty = safeLeap(unit, st, ux, uy, tx, ty)
     end
     local targets
@@ -1455,7 +1546,29 @@ function SpireSkills.cast(unit, slot, opts)
     local forceCrit = false
     local dmgType = "magic"
 
-    if st.heroId == "H001" then
+    local fieldDamage
+    if st.heroId == "H012" then
+        local force = st.swordForce
+        if slot == "q" or slot == "w" then
+            if slot == "q" and force == 6 then extraMult = st.flags.sg_glint and 1.60 or 1.30 end
+            local awakened = (slot == "q" and st.flags.sg_glint) or (slot == "w" and st.flags.sg_mirror)
+            if #targets > 0 then setSwordForce(unit, st, force + (awakened and 3 or 2)) end
+        else
+            if slot == "e" then
+                extraMult = 1 + force * (st.flags.sg_return and 0.16 or 0.12)
+                setSwordForce(unit, st, force == 6 and st.flags.sg_return and 2 or 0)
+                if force == 6 then
+                    st.mana = math.min(st.maxMana, st.mana + 25)
+                    syncUnitMana(unit, st)
+                end
+            else
+                setSwordForce(unit, st, 6)
+            end
+            local raw = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
+            fieldDamage = math.max(1, math.floor(raw * (slot == "r" and 0.20 or 0.25)))
+            swordField(unit, st, slot, tx, ty, radius, opts.enemies, raw, slv)
+        end
+    elseif st.heroId == "H001" then
         if slot == "q" then
             if slv >= 3 then extraMult = extraMult * 1.18 end
             if slv >= 5 then extraMult = extraMult * 1.15; dmgType = "true" end -- Lv.5 破甲直伤
@@ -2832,13 +2945,16 @@ function SpireSkills.cast(unit, slot, opts)
         elseif st.heroId == "H008" and not giantSword then
             giantSword, st.qiStacks = true, 0
             extraMult = extraMult * (1 + scfg.giantSwordBonus)
+        elseif st.heroId == "H012" then
+            setSwordForce(unit, st, st.swordForce + 2)
+            shieldGranted = applyShield(st, Bridge.Unit.getMaxHp(unit) * (st.flags.sg_mirror and 0.22 or 0.12), 4)
         elseif st.heroId == "H011" then
             shieldGranted = applyShield(st, Bridge.Unit.getMaxHp(unit) * 0.16, 4)
         end
     end
 
     if (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") and not (st.heroId == "H010" and slot == "r") and not (st.heroId == "H011" and slot == "r") then
-        local rawDmg = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
+        local rawDmg = fieldDamage or SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
         local forcedCritMult = nil
         if forceCrit then
             local totals = AttrManager.getTotal(st.attrKey) or {}
