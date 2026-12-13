@@ -20,6 +20,7 @@ local RESCUE_SFX = [[Abilities\Spells\Human\HolyBolt\HolyBolt.wav]]
 local _stats = {}         -- pid -> { damage, crits, taken, healed, kills, rescues }
 local _downed = {}        -- pid -> { pid, unit, x, y, progress, fx, labelTag }
 local _rescuesInRoom = 0
+local _reviving = {}
 local _readyByPid = {}
 local _roomElapsed = 0
 
@@ -83,6 +84,7 @@ function Coop.resetRoom()
         destroyDownedVisuals(_downed[keys[i]])
     end
     _downed = {}
+    _reviving = {}
     _rescuesInRoom = 0
     _roomElapsed = 0
 end
@@ -97,6 +99,7 @@ function Coop.onPlayerLeft(pid)
     if pid == nil then
         return
     end
+    _reviving[pid] = nil
     if _downed[pid] ~= nil then
         destroyDownedVisuals(_downed[pid])
         _downed[pid] = nil
@@ -112,19 +115,41 @@ end
 -- 1. 倒地灵魂墓碑、复活徽记与队友互救
 -- ============================================================================
 
----处理人类英雄阵亡：优先消耗复活徽记原地复活，其次进入可救援墓碑态
----@return string "token_revived"|"downed"|"dead"
-function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids)
+function Coop.isReviving(pid, hero)
+    return hero ~= nil and _reviving[pid] == hero
+end
+
+---处理人类英雄阵亡。原生死亡回调中未能复活时仅重试一次，确认存活后才扣币。
+---@return string "token_revived"|"reviving"|"downed"|"dead"|"alive"
+function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids, retry)
     if pid == nil or hero == nil then
         return "dead"
     end
+    if Coop.isReviving(pid, hero) then return "reviving" end
+    if not retry and Bridge.Unit.isAlive(hero) then return "alive" end
     local hx, hy = Bridge.Unit.getXY(hero)
     hx, hy = hx or 0, hy or 0
 
     -- A) 复活徽记自动原地复活
-    if type(reviveTokens) == "table" and (reviveTokens[pid] or 0) > 0
-        and Bridge.Unit.reviveHero and Bridge.Unit.reviveHero(hero, hx, hy, true) ~= false
-        and Bridge.Unit.isAlive(hero) then
+    local hasToken = type(reviveTokens) == "table" and (reviveTokens[pid] or 0) > 0
+        and Bridge.Unit.reviveHero ~= nil
+    if hasToken and not Bridge.Unit.isAlive(hero) then
+        Bridge.Unit.reviveHero(hero, hx, hy, true)
+        if not Bridge.Unit.isAlive(hero) and not retry then
+            local current = _reviving
+            current[pid] = hero
+            Bridge.Timer.after(0.10, function()
+                if current ~= _reviving or current[pid] ~= hero then return end
+                current[pid] = nil
+                if Entity.getHero(pid) == hero then
+                    local result = Coop.onHeroDowned(pid, hero, reviveTokens, humanPids, true)
+                    Bridge.Log.info("[徽记复查]", pid, result, "tokens", reviveTokens[pid])
+                end
+            end)
+            return "reviving"
+        end
+    end
+    if hasToken and Bridge.Unit.isAlive(hero) then
         reviveTokens[pid] = reviveTokens[pid] - 1
         destroyDownedVisuals(_downed[pid])
         _downed[pid] = nil

@@ -20,6 +20,13 @@ Bridge.DEBUG_RESOURCE_AUDIT = false
 local jass = XG.jass
 local japi = XG.japi
 
+local function japiFn(name)
+    if japi ~= nil and type(japi[name]) == "function" then
+        return japi[name]
+    end
+    return nil
+end
+
 ------------------------------------------------------------------
 -- 门面直通（稳定能力）
 ------------------------------------------------------------------
@@ -674,8 +681,8 @@ function unitExt.setEventDamage(amount)
     if fn == nil or type(amount) ~= "number" then
         return false
     end
-    local ok = pcall(fn, math.max(0, amount))
-    return ok == true
+    local ok, changed = pcall(fn, math.max(0, amount))
+    return ok and changed == true
 end
 
 ---单位是否被某玩家选中（标准原生 IsUnitSelected；只读，可在本机 UI 刷新中使用）
@@ -1177,13 +1184,6 @@ end
 ------------------------------------------------------------------
 -- 技能实例数据写入（KKWE japi 扩展；不可用时静默降级）
 ------------------------------------------------------------------
-local function japiFn(name)
-    if japi ~= nil and type(japi[name]) == "function" then
-        return japi[name]
-    end
-    return nil
-end
-
 ---改写技能实例冷却（传 nil maxCool 时默认补齐 cool 防止清零原生 CD；仅在外部显式需要时调用）
 function Bridge.setAbilityCooldown(u, abilId, cool, maxCool)
     if u == nil or u == 0 or abilId == nil or cool == nil then

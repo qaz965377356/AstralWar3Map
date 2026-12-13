@@ -276,10 +276,14 @@ function Draft.pick(pid, index, ctx)
 
     _pending[pid] = nil
     local acq = ensureAcquired(pid)
-    acq[item.id] = (acq[item.id] or 0) + 1
+    local previous = acq[item.id]
+    acq[item.id] = (previous or 0) + 1
 
-    if type(item.apply) == "function" then
-        item.apply(pid, ctx or {}, item)
+    -- 显式拒绝（如创建英雄失败）不消耗卡片。兼容没有返回值的既有奖励。
+    if type(item.apply) == "function" and item.apply(pid, ctx or {}, item) == false then
+        acq[item.id] = previous
+        if not _pending[pid] then _pending[pid] = pending end
+        return false, nil
     end
     Events.emit("ON_DRAFT_PICKED", {
         pid = pid,

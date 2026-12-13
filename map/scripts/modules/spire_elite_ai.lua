@@ -748,6 +748,8 @@ function EliteAI.triggerNecroRitual(rec, targetUnit)
                 local px, py = clampToRoom(curX + math.cos(ang) * 90, curY + math.sin(ang) * 90, rec.room)
                 local sk = Bridge.Unit.create(enemyOwner, skType, px, py, yaw)
                 if sk ~= nil and sk ~= 0 then
+                    if Bridge.Unit.prepareCreep then Bridge.Unit.prepareCreep(sk) end
+                    if Bridge.Unit.removeGuardPosition then Bridge.Unit.removeGuardPosition(sk) end
                     if Bridge.Unit.setMaxHp then Bridge.Unit.setMaxHp(sk, baseHp) end
                     if Bridge.Unit.setHp then Bridge.Unit.setHp(sk, baseHp) end
                     if Bridge.Unit.setScale then pcall(Bridge.Unit.setScale, sk, 0.95, 0.95, 0.95) end

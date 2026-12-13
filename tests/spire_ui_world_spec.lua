@@ -98,6 +98,7 @@ local function makeWorld()
             removeAbility = function(u, a) u.abilities[a] = nil end,
             issueMove = function(u, x, y) u.x = x; u.y = y end,
             issueAttackTarget = noop,
+            isPaused = function(u) return u.paused == true end,
             damage = function(src, tgt, amt)
                 if tgt and tgt.hp > 0 then
                     tgt.hp = math.max(0, tgt.hp - amt)

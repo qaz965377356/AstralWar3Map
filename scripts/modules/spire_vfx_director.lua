@@ -1031,6 +1031,13 @@ local function playJinhsi(caster, slot, tx, ty, opts)
     end
 end
 
+-- 由剑阵的实际结算步进驱动，空挥和取消都不补播命中音。
+function Director.playSwordFieldStep(evt)
+    if evt.hits == 0 then return end
+    local path = evt.slot == "e" and SFX.cleave or (evt.final and SFX.slam or SFX.slice)
+    sfx(path, evt.tx, evt.ty, 0.05)
+end
+
 local function playShunguang(slot, x, y, opts)
     local ox, oy = opts.fromX or x, opts.fromY or y
     local yaw = resolveVisualYaw(opts.caster, ox, oy, x, y, opts)
@@ -1050,15 +1057,25 @@ local function playShunguang(slot, x, y, opts)
             at([[shunguang\models\PetalCut.mdx]], 0.72, 240)
         end
         sfx(SFX.slice, x, y, 0.05)
+        local hit = opts.combo
+        if slot == "w" and hit then
+            local z = Bridge.Effect.getTerrainZ(hit.x, hit.y)
+            timed([[shunguang\models\EchoFlash.mdx]], hit.x, hit.y, 0.58, { z = z, yawDeg = yaw })
+            sfx([[resource\shunguang\audio\EchoChime.wav]], hit.x, hit.y, 0)
+            if opts.pid ~= nil and Bridge.Effect.floatText then
+                Bridge.Effect.floatText("|cffffdf91" .. hit.name .. " ×" .. hit.count .. "|r", hit.x, hit.y,
+                    { visibleTo = Bridge.Player.get(opts.pid), priority = true, z = 112, lifespan = 1.1, fadepoint = 0.6 })
+            end
+        end
     elseif slot == "e" then
         at([[shunguang\models\SpiralRain.mdx]], 1.13, 330)
+        if opts.fullSwordForce then
+            at([[shunguang\models\SixfoldSeal.mdx]], 0.62, 330)
+        end
         sfx(SFX.holy, x, y, 0.05)
-        after(0.45, function() sfx(SFX.cleave, x, y, 0.05) end)
     elseif slot == "r" then
         at([[shunguang\models\MirrorVerdict.mdx]], 1.93, 465)
         sfx(SFX.transform, x, y, 0.05)
-        after(0.55, function() sfx(SFX.slice, x, y, 0.05) end)
-        after(1.15, function() sfx(SFX.slam, x, y, 0.05) end)
     end
 end
 

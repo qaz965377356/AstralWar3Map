@@ -633,7 +633,8 @@ function SpireWorld.init(opts)
                 return
             end
             local st = SpireSkills.getState(caster)
-            if not st or st.isAI then
+            -- 转职前的技能事件不能按新英雄的同名槽位重放。
+            if not st or st.isAI or st.heroId ~= info.heroId then
                 return
             end
             local cx, cy = Bridge.Unit.getXY(caster)
@@ -675,10 +676,12 @@ function SpireWorld.init(opts)
         ex, ey = ex or 0, ey or 0
         SpireWorld.playSkillVfx(evt.heroId, evt.slot, ex, ey, {
             caster = evt.unit,
+            pid = evt.pid,
             fromX = evt.fromX,
             fromY = evt.fromY,
             element = evt.element,
             giantSword = evt.giantSword,
+            fullSwordForce = evt.fullSwordForce,
             dragonForm = evt.dragonForm,
             parallelQ = evt.parallelQ,
             links = evt.links,
@@ -705,6 +708,8 @@ function SpireWorld.init(opts)
             floatText("|cff66ff88+" .. tostring(evt.healed) .. " 治疗|r", (cx or ex) + 30, (cy or ey) + 40, "66ff88")
         end
     end, 15)
+
+    EventBus.on("ON_SWORD_FIELD_STEP", VfxDirector.playSwordFieldStep, 15)
 
     EventBus.on("ON_SYNERGY_PROC", function(evt)
         if not evt or evt.pid == nil then

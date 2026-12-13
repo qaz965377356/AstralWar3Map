@@ -408,6 +408,19 @@ function Unit.setVertexColor(u, r, g, b, a)
     end
 end
 
+---只在战斗怪出生时清理原生野怪行为，战斗中不持续驱散睡眠或暂停。
+function Unit.prepareCreep(u)
+    if not isValidHandle(u) then return end
+    jass.SetUnitCreepGuard(u, false)
+    jass.UnitAddSleep(u, false)
+    jass.UnitAddSleepPerm(u, false)
+    if jass.UnitIsSleeping(u) then jass.UnitWakeUp(u) end
+end
+
+function Unit.isIdle(u)
+    return isValidHandle(u) and jass.GetUnitCurrentOrder(u) == 0
+end
+
 ---移除单位原生警戒点（防止 Player(12) 中立敌对野怪被风筝后脱战回跑）
 ---@param u unit|nil
 function Unit.removeGuardPosition(u)

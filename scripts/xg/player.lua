@@ -149,6 +149,20 @@ function Player.setCameraDistance(p, distance, duration)
     end
 end
 
+---退出本地命令卡选点。不能用 stop 指令代替，否则会打断已开始的施法。
+function Player.cancelTargeting(p)
+    if p ~= nil and jass.GetLocalPlayer() == p and type(jass.ForceUICancel) == "function" then
+        jass.ForceUICancel()
+    end
+end
+
+---中立敌对玩家的夜间自然睡眠开关，与昼夜光照、单位控制效果分开处理。
+function Player.setCreepSleepEnabled(p, enabled)
+    if p ~= nil and jass.PLAYER_STATE_NO_CREEP_SLEEP ~= nil then
+        jass.SetPlayerState(p, jass.PLAYER_STATE_NO_CREEP_SLEEP, enabled and 0 or 1)
+    end
+end
+
 ---让指定玩家单独选中目标单位（仅在本地玩家分支执行，保持异步安全）
 ---@param p player 目标玩家
 ---@param u unit|nil 目标单位

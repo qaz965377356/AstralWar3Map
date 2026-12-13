@@ -20,6 +20,7 @@ REPO_ROOT = STUDIO_DIR.parents[1]
 RESOURCE_DIR = REPO_ROOT / "map" / "resource"
 if str(STUDIO_DIR) not in sys.path:
     sys.path.insert(0, str(STUDIO_DIR))
+sys.path.append(str(REPO_ROOT / "docs/py"))
 
 from blp_cache import BlpCache  # noqa: E402
 from mdx_parser import parse_mdx_bytes, parse_mdx_file, serialize_for_web  # noqa: E402
@@ -163,6 +164,21 @@ class TestMdxParserAndColors(unittest.TestCase):
                 self.assertGreater(path[2,2],path[1,2]*.65)
                 np.testing.assert_allclose(points(0),points(100),atol=.01)
 
+    def test_shunguang_field_contrast(self) -> None:
+        from render_preview import render_model_frame
+        cache = BlpCache(RESOURCE_DIR)
+        # Check the composited field, including overlapping meshes. A material
+        # inspection alone cannot catch a solid fan sampling a dark atlas texel.
+        for asset, frames in (("MirrorVerdict", (288, 768, 1248)), ("SpiralRain", (450, 535))):
+            model = parse_mdx_file(RESOURCE_DIR / f"shunguang/models/{asset}.mdx", RESOURCE_DIR)
+            for ms in frames:
+                with self.subTest(asset=asset, ms=ms):
+                    frame = render_model_frame(model, cache, ms, width=170, height=170,
+                        seq_range=(0, model["seqs"][0]["end"]), ground="grass")
+                    rgb = np.asarray(frame)
+                    self.assertLess(np.mean(rgb.max(axis=2) < 32), .003)
+                    self.assertGreater(np.count_nonzero(rgb[:,:,2] > 160), 25)
+
     def test_shunguang_relief_and_flow(self) -> None:
         from software_eval import skin_geoset
         for asset, bone, time, height in (("PetalCut","Draw",122,105),
@@ -176,20 +192,303 @@ class TestMdxParserAndColors(unittest.TestCase):
             if asset == "MirrorVerdict":
                 self.assertGreaterEqual(sum(n["name"].startswith("Shard") for n in m["bones"]), 20)
 
+    def test_character_uv_islands(self) -> None:
+        # Validate the exported, triangulated UVs, including both seams.
+        def check(mesh, axes):
+            uv = np.frombuffer(mesh["_uvsBytes"], dtype="<f4").reshape(-1,2)
+            triangles = np.frombuffer(mesh["_indicesBytes"], dtype="<u2").reshape(-1,3)
+            self.assertTrue(np.all((uv >= .006) & (uv <= .994)))
+            for axis in axes:
+                values = uv[triangles,axis]
+                self.assertTrue(((values.max(axis=1)<.495) | (values.min(axis=1)>.505)).all())
+            return uv
+
+        astra = parse_mdx_file(RESOURCE_DIR/"astra/models/AstraDragon.mdx", RESOURCE_DIR)
+        parts = {g["materialId"]:g for g in astra["geosets"]}
+        def bones(g):
+            return {i for k in set(g["_vgroupsBytes"]) for i in g["matrixGroups"][k]}
+        self.assertEqual(bones(parts[1]), {18,19,20,21,22})  # Back.blp only on tail
+        self.assertEqual(bones(parts[6]), {4,5,17})
+        self.assertGreater(parts[6]["triangleCount"], 1800)
+        hair = astra["materials"][6]["layers"][0]["textureId"]
+        self.assertTrue(astra["textures"][hair]["path"].endswith("SilverLocks.blp"))
+        check(parts[6], ())
+        check(parts[7], (0,))
+
+        # A valid UV layout cannot catch a contaminated source image. Check
+        # decoded BLP pixels, using the old panel as a positive skin control.
+        cache = BlpCache(RESOURCE_DIR)
+        def rgb(path):
+            image = cache.resolve(path, replaceable_id=0)[0]
+            return np.asarray(image.convert("RGB"),dtype=np.int16).transpose(2,0,1)
+        def flesh(path):
+            r,g,b = rgb(path)
+            return np.count_nonzero((r>220) & (r-g>18) & (r-b>7))
+        self.assertGreater(flesh("astra/textures/Back.blp"), 500)
+        self.assertLess(flesh(astra["textures"][hair]["path"]), 32)
+
+    def test_shunguang_d7rs_contract(self) -> None:
+        from software_eval import skin_geoset
+        folder = RESOURCE_DIR / "shunguang/models"
+        imports = (REPO_ROOT/"map/table/imp.ini").read_text("utf-8").replace("\\\\", "/")
+        used = set()
+        for stem, max_kib in (("YeShunguang", 376), ("YeShunguang_Portrait", 448), ("SwordEcho", 240)):
+            path = folder / (stem+".mdx")
+            m = parse_mdx_file(path, RESOURCE_DIR)
+            self.assertEqual((m["version"], m["boundsErrors"]), (800, []))
+            self.assertNotIn(b"war3mapimported", path.read_bytes().lower())
+            self.assertLessEqual(len(m["nodesById"]), 64)
+            self.assertLess(m["fileSize"], max_kib*1024)
+            self.assertIn(path.relative_to(RESOURCE_DIR).as_posix(), imports)
+            for tex in m["textures"]:
+                rel = tex["path"].replace("\\","/")
+                self.assertRegex(rel, r"^shunguang/textures/D7_\w+\.blp$")
+                self.assertIn(rel, imports)
+                self.assertEqual((RESOURCE_DIR/rel).read_bytes()[:4], b"BLP1")
+                used.add(rel)
+            for g in m["geosets"]:
+                self.assertLessEqual(len(g["matrixGroups"]), 255)
+                self.assertTrue(all(1 <= len(w) <= 4 for w in g["matrixGroups"]))
+                uv = np.frombuffer(g["_uvsBytes"], "<f4").reshape(-1,2)
+                self.assertTrue(((uv >= 0) & (uv <= 1)).all())
+                tri = np.frombuffer(g["_indicesBytes"], "<u2").reshape(-1,3)
+                p = np.frombuffer(g["_vertsBytes"], "<f4").reshape(-1,3)
+                a,b,c = p[tri].transpose(1,0,2)
+                self.assertTrue((np.linalg.norm(np.cross(b-a,c-a),axis=1) > 1e-6).all())
+                self.assertTrue((p >= g["minExtent"]).all() and (p <= g["maxExtent"]).all())
+            # The parser's boundsErrors checks indices. Also exercise animated
+            # geometry against the actual MODL / SEQS / GEOS extents and radii.
+            for s in m["seqs"]:
+                lo, hi = s["start"], s["end"]
+                for t in (lo, (lo+hi)//2, hi):
+                    matrices = eval_node_matrices(m,t,(lo,hi))
+                    for g in m["geosets"]:
+                        p = skin_geoset(g, matrices)[0]
+                        mn, mx, r = p.min(0), p.max(0), np.linalg.norm(p,axis=1).max()
+                        for bound in (m["model"], s, g):
+                            self.assertTrue((mn >= bound["minExtent"]).all() and
+                                            (mx <= bound["maxExtent"]).all() and
+                                            r <= bound["boundsRadius"], (stem,s["name"],g["id"],t))
+        self.assertEqual(used, {p.relative_to(RESOURCE_DIR).as_posix()
+                                for p in (folder.parent/"textures").glob("D7_*.blp")})
+        hero = parse_mdx_file(folder/"YeShunguang.mdx", RESOURCE_DIR)
+        self.assertTrue(4500 <= hero["stats"]["triangles"] <= 6500)
+        attachments = {a["name"]:hero["nodesById"][a["parentId"]]["name"] for a in hero["attachments"]}
+        self.assertEqual(attachments, {"Origin Ref":"Root","Chest Ref":"Chest","Head Ref":"Head",
+                                       "Overhead Ref":"Head","Weapon Ref":"WristR",
+                                       "Hand Left Ref":"LowerArmL","Hand Right Ref":"LowerArmR"})
+        sphere, = hero["collisions"]
+        self.assertEqual(sphere["shapeName"], "Sphere")
+        self.assertTrue(40 <= sphere["radius"] <= 55 and 55 <= sphere["verts"][0][2] <= 70)
+
+    def test_shunguang_leg_profiles(self) -> None:
+        from software_eval import skin_geoset
+        hero = parse_mdx_file(RESOURCE_DIR/"shunguang/models/YeShunguang.mdx", RESOURCE_DIR)
+        legs, = [g for g in hero["geosets"] if self.sg_texture(hero,g)=="Leg_D"]
+        p = np.frombuffer(legs["_vertsBytes"],dtype="<f4").reshape(-1,3)
+        for sign in (-1,1):
+            def section(z):
+                band = p[(p[:,1]*sign>0) & (p[:,0]>-10) & (abs(p[:,2]-z)<2.5)]
+                self.assertGreaterEqual(len(band),12)
+                return np.ptp(band[:,:2],axis=0)
+            depth,width = section(57)
+            knee = section(40)[1]
+            self.assertTrue(9 < width < 10.4 and 9.7 < depth < 11.8)
+            self.assertTrue(6 < knee < 7 and 1.35 < width/knee < 1.6)
+        for seq in (s for s in hero["seqs"] if s["name"] in ("Stand","Stand Alternate")):
+            for t in np.linspace(seq["start"],seq["end"],13):
+                mats = eval_node_matrices(hero,t,(seq["start"],seq["end"]))
+                feet = skin_geoset(legs,mats)[0]
+                self.assertAlmostEqual(float(feet[:,2].min()),0,delta=.45)
+                for a in hero["attachments"]:
+                    if a["name"].startswith("Hand "):
+                        hand = mats[a["objectId"]] @ [*a["pivot"],1]
+                        self.assertGreater(abs(hand[1]),14, "hand intersects thigh")
+
+    @staticmethod
+    def sg_texture(m,g):
+        tid = m["materials"][g["materialId"]]["layers"][0]["textureId"]
+        return m["textures"][tid]["path"].split("D7_")[-1].removesuffix(".blp")
+
     def test_shunguang_alternate_textures(self) -> None:
+        from software_eval import sample_scalar, skin_geoset
         hero = parse_mdx_file(RESOURCE_DIR / "shunguang/models/YeShunguang.mdx", RESOURCE_DIR)
-        for start in (16800,34800):
-            for age in (0,230,450,990):
-                root = eval_node_matrices(hero, start+age, (start,start+1000))[0]
-                np.testing.assert_allclose(root, np.eye(4), atol=1e-5)
-        for mat, normal, alternate in ((3,3,5), (5,4,6)):
-            track = hero["materials"][mat]["layers"][0]["kmtf"]
-            self.assertEqual(track["lineType"], 0)
-            keys = {k["t"]: k["v"] for k in track["keys"]}
-            for seq in hero["seqs"]:
-                expected = alternate if "Alternate" in seq["name"] else normal
-                self.assertEqual(keys[seq["start"]], expected)
-                self.assertEqual(keys[seq["end"]], expected)
+        clips = {s["name"]:s for s in hero["seqs"]}
+        base = ("Stand","Stand Ready","Walk","Attack - 1","Attack - 2","Attack Slam","Spell",
+                "Spell Throw","Spell Channel","Spell Slam","Death","Dissipate","Decay")
+        self.assertEqual(set(clips),set(base) | {name.replace(" - "," Alternate - ") if " - " in name
+                                                 else name+" Alternate" for name in base})
+        spans = sorted((s["start"],s["end"]) for s in clips.values())
+        self.assertTrue(all(a < b < c for (a,b),(c,_) in zip(spans,spans[1:])))
+        swaps = {"Body_D":"Body_Pro_D","Face_D":"Face_DPro","Leg_D":"Leg_Pro_D","Hair_D":"Hair_Pro_D"}
+        observed = set()
+        for g in hero["geosets"]:
+            layer, = hero["materials"][g["materialId"]]["layers"]
+            self.assertEqual(layer["shadingFlags"] & 0x31, 0x31)
+            if not layer["kmtf"]:
+                continue
+            key = self.sg_texture(hero,g)
+            observed.add(key)
+            self.assertEqual(layer["kmtf"]["lineType"],0)
+            keys = {k["t"]:k["v"] for k in layer["kmtf"]["keys"]}
+            for name,s in clips.items():
+                for t in (s["start"],s["end"]):
+                    expected = swaps[key] if "Alternate" in name else key
+                    self.assertTrue(hero["textures"][keys[t]]["path"].endswith("D7_"+expected+".blp"))
+        self.assertEqual(observed,set(swaps))
+        for name,s in clips.items():
+            lo,hi = s["start"],s["end"]
+            alt = "Alternate" in name
+            for t in (lo,(lo+hi)//2,hi):
+                mats = eval_node_matrices(hero,t,(lo,hi))
+                if not name.startswith(("Death","Dissipate","Decay")):
+                    np.testing.assert_allclose(mats[0], np.eye(4), atol=1e-5)
+                visible = []
+                for ga in hero["geosetAnims"]:
+                    alpha = sample_scalar(ga["kgao"],t,1,[],(lo,hi))
+                    if alpha > 0:
+                        visible.append(hero["geosets"][ga["geosetId"]])
+                if t==hi and name.startswith(("Dissipate","Decay")):
+                    self.assertEqual(visible,[])
+                    continue
+                exclusive = {self.sg_texture(hero,g) for g in visible
+                             if not hero["materials"][g["materialId"]]["layers"][0]["kmtf"]}
+                self.assertEqual({"Hair_Pro_D","Hair_TX","Body_Pro_D"} & exclusive,
+                                 {"Hair_Pro_D","Hair_TX","Body_Pro_D"} if alt else set())
+                # The long brown locks and the white fan must never overlap.
+                self.assertEqual(any(self.sg_texture(hero,g)=="Hair_D" and
+                                     g["triangleCount"] > 700 for g in visible), not alt)
+                if name in ("Stand","Stand Alternate"):
+                    points = np.vstack([skin_geoset(g,mats)[0] for g in visible])
+                    self.assertTrue(120 <= points[:,2].max() <= 135)
+                    self.assertAlmostEqual(float(points[:,2].min()),0,delta=.45)
+
+    def test_shunguang_face_and_portrait_pixels(self) -> None:
+        from render_preview import render_model_frame
+        cache = BlpCache(RESOURCE_DIR)
+        folder = RESOURCE_DIR / "shunguang/models"
+        hero = parse_mdx_file(folder/"YeShunguang.mdx", RESOURCE_DIR)
+        portrait = parse_mdx_file(folder/"YeShunguang_Portrait.mdx", RESOURCE_DIR)
+        cam, = portrait["cameras"]
+        self.assertTrue(0 < cam["nearClip"] < 10 < 200 < cam["farClip"])
+        self.assertTrue(25 < cam["fovDeg"] < 38 and cam["position"][0] > 65)
+        self.assertTrue(106 < cam["target"][2] < 112 and abs(cam["target"][1]) < 2)
+        self.assertGreater(sum(g["triangleCount"] for g in portrait["geosets"]
+                               if self.sg_texture(portrait,g)=="Face_D"), 3600)
+        hero["cameras"] = [dict(position=(78,-2,114),target=(0,0,109),fovDeg=32,nearClip=4,farClip=500)]
+        hair = {}
+        for m,name in [(hero,"Stand"),(hero,"Stand Alternate"),(portrait,"Portrait"),(portrait,"Portrait Talk")]:
+            s = next(s for s in m["seqs"] if s["name"]==name)
+            lo,hi = s["start"],s["end"]
+            t = (lo+hi)//2 if name.endswith("Talk") else lo
+            im = render_model_frame(m,cache,t,seq_range=(lo,hi),width=256,height=256,
+                                    ground="black",camera_preset="cams")
+            rgb = np.asarray(im.convert("RGB"),dtype=np.int16)
+            hair[name] = rgb[46:84,109:147].mean()
+            r,g,b = rgb.transpose(2,0,1)
+            iris = (r>120) & (r-g>60) & (r-b>50)
+            for x in (94,133):
+                self.assertGreater(iris[94:122,x:x+29].sum(),30,name)
+            self.assertGreater(rgb[118:135,115:141].mean(),190)
+            self.assertLess((rgb[93:141,108:148].max(2)<32).sum(),35)
+            self.assertTrue(24000 < (rgb.max(2)>40).sum() < 41000)
+            self.assertLess(rgb[:4].max(),30)
+        self.assertGreater(hair["Stand Alternate"] - hair["Stand"],70)
+        self.assertLess(abs(hair["Stand"] - hair["Portrait"]),18)
+
+        # Test the visible leg marking, including its actual side. Sampling
+        # atlas halves alone cannot distinguish the thigh from the trim.
+        hero["cameras"] = [dict(position=(410,0,66),target=(0,0,63),fovDeg=22,nearClip=4,farClip=1000)]
+        for name in ("Stand", "Stand Alternate"):
+            s = next(s for s in hero["seqs"] if s["name"]==name)
+            im = render_model_frame(hero,cache,s["start"],seq_range=(s["start"],s["end"]),
+                                    width=384,height=384,ground="black",camera_preset="cams")
+            r,g,b = np.asarray(im.convert("RGB"),dtype=np.int16).transpose(2,0,1)
+            red = (r>130) & (r-g>60) & (r-b>50)
+            self.assertGreater(red[187:215,207:228].sum(),140)
+            self.assertLess(red[187:215,156:177].sum(),60)
+            stocking = red[218:296,207:228].sum()
+            if name=="Stand":
+                self.assertLess(stocking,25)
+            else:
+                self.assertGreater(stocking,700)
+
+    def test_shunguang_pose_landmarks(self) -> None:
+        hero = parse_mdx_file(RESOURCE_DIR/"shunguang/models/YeShunguang.mdx", RESOURCE_DIR)
+        bones = {b["name"]: b["objectId"] for b in hero["bones"]}
+        seq = {s["name"]:s for s in hero["seqs"]}
+        def matrices(name,t):
+            lo,hi = seq[name]["start"],seq[name]["end"]
+            self.assertLessEqual(lo+t,hi)
+            return eval_node_matrices(hero,lo+t,(lo,hi))
+        blade, = [g for g in hero["geosets"] if self.sg_texture(hero,g)=="Weapon_Map2_D"]
+        self.assertEqual(blade["matrixGroups"],[[bones["WristR"]]])
+        mesh = np.frombuffer(blade["_vertsBytes"],"<f4").reshape(-1,3)
+        tip = mesh[mesh[:,0].argmax()]
+        def point(name,t,part="WristR",p=tip):
+            return (matrices(name,t)[bones[part]] @ [*p,1])[:3]
+        for suffix in (""," Alternate"):
+            for idx in ("1","2"):
+                clip = "Attack"+suffix+" - "+idx
+                self.assertGreater(np.linalg.norm(point(clip,285)-point(clip,156)),65)
+            q,w,e = (name+suffix for name in ("Attack Slam","Spell","Spell Throw"))
+            self.assertLess(point(q,146)[1], -55)
+            self.assertGreater(point(q,220)[0], 90)
+            self.assertGreater(point(q,320)[1], 50)
+            self.assertLess(point(q,463)[1], -55)
+            self.assertLess(point(w,321)[1], -65)
+            hand = next(a["pivot"] for a in hero["attachments"] if a["name"]=="Hand Left Ref")
+            def palm(t):
+                return point(e,t,"LowerArmL",hand)[2]
+            self.assertGreater(palm(550)-palm(670),40)
+            r = "Spell Slam"+suffix
+            self.assertGreater(point(r,684)[2]-point(r,950)[2],135)
+            for clip in (e,r):
+                for t in (0,230,450,990,seq[clip]["duration"]):
+                    np.testing.assert_allclose(matrices(clip,t)[0],np.eye(4),atol=1e-5)
+            a,b = matrices("Spell Channel"+suffix,420),matrices(r,0)
+            for i in bones.values():
+                np.testing.assert_allclose(a[i],b[i],atol=1e-4)
+            # Sample real contact vertices in world space, including native move speed.
+            from software_eval import skin_geoset
+            leg, = [g for g in hero["geosets"] if self.sg_texture(hero,g)=="Leg_D"]
+            p = np.frombuffer(leg["_vertsBytes"],"<f4").reshape(-1,3)
+            for side,offset in (("L",0),("R",280)):
+                mask = np.array([bones["Ankle"+side] in leg["matrixGroups"][i]
+                                 for i in leg["vgroups"]]) & (p[:,2]<.5)
+                self.assertGreater(mask.sum(),12)
+                sole = np.array([skin_geoset(leg,matrices("Walk"+suffix,t+offset))[0][mask]
+                                 + [t*.320/1.15,0,0] for t in range(0,176,35)])
+                self.assertLess(np.ptp(sole,axis=0).max(),1.6)
+                self.assertLess(np.abs(sole[:,:,2]).max(),1.0)
+
+    def test_shunguang_secondary_motion_and_echo(self) -> None:
+        folder = RESOURCE_DIR / "shunguang/models"
+        hero = parse_mdx_file(folder/"YeShunguang.mdx", RESOURCE_DIR)
+        echo = parse_mdx_file(folder/"SwordEcho.mdx", RESOURCE_DIR)
+        # Only the normal form participates in W's two crossing echoes.
+        base = [g for g in hero["geosets"] if self.sg_texture(hero,g)
+                not in ("Hair_Pro_D","Hair_TX","Body_Pro_D")]
+        self.assertEqual(len(base),len(echo["geosets"]))
+        for g,h in zip(base,echo["geosets"]):
+            self.assertEqual(self.sg_texture(hero,g),self.sg_texture(echo,h))
+            for field in ("_vertsBytes","_indicesBytes","_uvsBytes","_vgroupsBytes","matrixGroups"):
+                self.assertTrue(g[field]==h[field],field)
+        self.assertEqual([s["name"] for s in echo["seqs"]],["Birth","Death"])
+        self.assertTrue(all(m["layers"][0]["filterMode"]==2 for m in echo["materials"]))
+        for a in echo["geosetAnims"]:
+            curve = {k["t"]:k["v"] for k in a["kgao"]["keys"]}
+            self.assertGreater(curve[55],.9)
+            self.assertEqual(curve[420],0)
+        bones = {b["name"]:b["objectId"] for b in hero["bones"]}
+        for seq in (s for s in hero["seqs"] if s["name"].startswith("Walk")):
+            lo, hi = seq["start"], seq["end"]
+            frames = [eval_node_matrices(hero, t, (lo,hi)) for t in [lo,lo+250,hi]]
+            for name in ("PlumeTip","RibbonR","RibbonL","Locks","Hem"):
+                i = bones[name]
+                self.assertTrue(any(i in row for g in base for row in g["matrixGroups"]))
+                np.testing.assert_allclose(frames[0][i],frames[2][i],atol=1e-4)
+                self.assertFalse(np.allclose(frames[0][i],frames[1][i]))
 
     def test_dafeiyu_fluke_clearance_and_jet_length(self) -> None:
         from software_eval import skin_geoset
@@ -445,6 +744,45 @@ class TestDx9BlendingAndAudit(unittest.TestCase):
 
 
 class TestOffscreenRendererAndHttpServer(unittest.TestCase):
+    def test_astra_portrait_horns_fit_during_turns(self) -> None:
+        from render_preview import _auto_camera_for_model, _project_points
+        from software_eval import skin_geoset
+        model = parse_mdx_file(RESOURCE_DIR / "astra/models/AstraDragon_Portrait.mdx", RESOURCE_DIR)
+        # VFX Studio overlays a 4:5 guide occupying 78% of the viewport height.
+        camera = _auto_camera_for_model(model, "cams", 400, 500)
+        geo = next(g for g in model["geosets"] if g["materialId"] == 0)
+        rest = np.frombuffer(geo["_vertsBytes"], dtype="<f4").reshape(-1, 3)
+        horns = (rest[:, 2] > 107) & (np.abs(rest[:, 1]) > 7.8)
+        self.assertGreater(horns.sum(), 100)
+        for seq in model["seqs"]:
+            bounds = seq["start"], seq["end"]
+            for time in np.linspace(*bounds, 25):
+                mats = eval_node_matrices(model, time, bounds)
+                points = skin_geoset(geo, mats)[0][horns]
+                x, y, _ = _project_points(points, camera)
+                self.assertTrue(x.min() >= 44 and x.max() <= 355 and y.min() >= 55,
+                                f"{seq['name']} at {time}ms clips a horn")
+
+    def test_astra_bangs_frame_both_eyes(self) -> None:
+        """Check the unit itself. Moving the portrait camera cannot hide a regression."""
+        from render_preview import render_model_frame
+        model = parse_mdx_file(RESOURCE_DIR / "astra/models/AstraDragon.mdx", RESOURCE_DIR)
+        model["cameras"] = [dict(position=(232, 0, 106), target=(0, 0, 106), fovDeg=7.15,
+                                 nearClip=.29, farClip=580)]
+        stand = next(s for s in model["seqs"] if s["name"] == "Stand")
+        frame = render_model_frame(model, BlpCache(RESOURCE_DIR), stand["start"],
+                                   seq_range=(stand["start"], stand["end"]), width=720, height=720,
+                                   ground="slate", camera_preset="cams")
+        rgb = frame.convert("RGB").resize((360, 360), Image.Resampling.LANCZOS)
+        r, g, b = np.asarray(rgb, dtype=np.int16).transpose(2, 0, 1)
+        # Broad tolerances for BLP decoding. Count violet iris pixels independently
+        # and bound exposed skin between temples and chin (old square jaw ~7800).
+        iris = (b-r > 35) & (b-g > 50) & (b > 155) & (g < 185)
+        for x in (110, 185):
+            self.assertGreater(iris[185:215, x:x+50].sum(), 40)
+        skin = (r > 220) & (r-g > 18) & (r-b > 7)
+        self.assertTrue(4700 < skin[175:250, 100:240].sum() < 7000)
+
     def test_offscreen_renders_vfx_hero_portrait_and_ab(self) -> None:
         cache = BlpCache(RESOURCE_DIR)
         with tempfile.TemporaryDirectory() as td:
@@ -535,8 +873,111 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
+    def test_d7rsc_category_endpoints_and_isolation(self) -> None:
+        import csv
+        import shutil
+        import tempfile
+        from urllib.error import HTTPError
+        from urllib.request import urlopen
+
+        with tempfile.TemporaryDirectory() as tmp:
+            d7_root = Path(tmp) / "Extracted"
+            d7_assets = d7_root / "assets" / "DawnTest"
+            d7_tex = d7_root / "assets" / "astral" / "textures"
+            d7_idx = d7_root / "indexes"
+            d7_assets.mkdir(parents=True)
+            d7_tex.mkdir(parents=True)
+            d7_idx.mkdir(parents=True)
+
+            shutil.copy2(RESOURCE_DIR / "astral" / "models" / "AstralMaiden.mdx", d7_assets / "SampleHero.mdx")
+            shutil.copy2(RESOURCE_DIR / "astral" / "textures" / "AstralBeamTex.blp", d7_tex / "AstralBeamTex.blp")
+            with (d7_idx / "curated_index.csv").open("w", encoding="utf-8-sig", newline="") as f:
+                w = csv.DictWriter(
+                    f,
+                    fieldnames=[
+                        "path", "category", "display_name", "folder", "family",
+                        "bytes", "triangles", "bones", "pre2", "prem", "ribb", "filter_modes",
+                    ],
+                )
+                w.writeheader()
+                w.writerow(
+                    {
+                        "path": "DawnTest/SampleHero.mdx",
+                        "category": "hero",
+                        "display_name": "测试英雄 (SampleHero)",
+                        "folder": "D7RSC · 英雄角色",
+                        "family": "hero",
+                        "bytes": str((d7_assets / "SampleHero.mdx").stat().st_size),
+                        "triangles": "100",
+                        "bones": "40",
+                        "pre2": "0",
+                        "prem": "0",
+                        "ribb": "0",
+                        "filter_modes": "Blend",
+                    }
+                )
+
+            httpd_base, _b0 = create_server("127.0.0.1", 0, RESOURCE_DIR, d7rsc_dir=Path(tmp) / "missing")
+            base_all_count = _b0.list_models()["counts"]["all"]
+            _b0.close()
+            httpd_base.server_close()
+
+            httpd, _backend = create_server("127.0.0.1", 0, RESOURCE_DIR, d7rsc_dir=d7_root)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                base = f"http://127.0.0.1:{port}"
+                with urlopen(base + "/") as r:
+                    html = r.read().decode("utf-8")
+                    self.assertIn('data-filter="d7rsc"', html)
+                    self.assertIn('id="d7SubTabs"', html)
+                    self.assertIn('data-d7="boss_unit"', html)
+
+                with urlopen(base + "/api/models") as r:
+                    cat = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(cat["counts"]["all"], base_all_count)
+                    self.assertEqual(cat["counts"]["d7rsc"], 1)
+                    self.assertEqual(cat["counts"]["d7rsc_hero"], 1)
+                    d7_entries = [m for m in cat["models"] if m.get("source") == "d7rsc"]
+                    self.assertEqual(len(d7_entries), 1)
+                    self.assertEqual(d7_entries[0]["path"], "d7rsc/DawnTest/SampleHero.mdx")
+                    self.assertEqual(d7_entries[0]["name"], "测试英雄 (SampleHero)")
+                    self.assertEqual(d7_entries[0]["d7Category"], "hero")
+
+                with urlopen(base + "/api/model?path=d7rsc/DawnTest/SampleHero.mdx") as r:
+                    payload = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(payload["source"], "d7rsc")
+                    self.assertEqual(payload["model"]["assetSource"], "d7rsc")
+                    self.assertTrue(all(tx.get("source") == "d7rsc" for tx in payload["model"]["textures"]))
+
+                with urlopen(base + "/api/texture?path=astral/textures/AstralBeamTex.blp&source=d7rsc") as r:
+                    self.assertTrue(r.read().startswith(b"\x89PNG"))
+
+                with self.assertRaises(HTTPError) as ctx:
+                    urlopen(base + "/api/model?path=d7rsc/../../AGENTS.md")
+                self.assertIn(ctx.exception.code, (400, 404))
+            finally:
+                _backend.close()
+                httpd.shutdown()
+                httpd.server_close()
+
 
 class TestPhase2SkillChoreographyReplay(unittest.TestCase):
+    def test_echo_chain_requires_real_hits(self) -> None:
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            for dummy in ("none", "single", "pack"):
+                rec = client.record_skill("H012", "qwe", dummy_mode=dummy, terrain_mode="slope")
+                self.assertTrue(rec["castOk"], rec["errors"])
+                self.assertEqual(rec["errors"], [])
+                self.assertEqual(rec["audit"]["errors"], 0, rec["audit"]["issues"])
+                self.assertEqual(rec["telemetry"]["leakedEffects"], [])
+                for name in ("EchoFlash", "SixfoldSeal"):
+                    self.assertEqual("shunguang/models/" + name + ".mdx" in rec["modelsUsed"], dummy != "none")
+        finally:
+            client.close()
+
     def test_live_lua_skill_replay_and_3d_beam_accuracy(self) -> None:
         client = SkillReplayClient(RESOURCE_DIR)
         try:
@@ -584,10 +1025,23 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
             rec = client.record_skill("H012","r",target_x=480,target_y=0,dummy_mode="none",dt=.025)
             def caster(at):
                 return next(u for u in rec["frames"][at]["units"] if u["role"] == "caster")
-            self.assertEqual(caster(29)["anim"],"spell channel alternate")
+            self.assertEqual(caster(7)["anim"],"spell channel alternate")
+            self.assertEqual(caster(8)["anim"],"spell slam alternate")
             self.assertEqual(caster(30)["anim"],"spell slam alternate")
-            self.assertAlmostEqual(caster(46)["animAgeSec"],.4)
+            self.assertAlmostEqual(caster(0)["animAgeSec"],.22)
+            self.assertAlmostEqual(caster(22)["animAgeSec"],.35)
+            self.assertAlmostEqual(caster(46)["animAgeSec"],.95)
+            self.assertTrue(caster(0)["flyHeight"] < caster(6)["flyHeight"] < caster(12)["flyHeight"])
+            self.assertTrue(caster(32)["flyHeight"] > caster(38)["flyHeight"] > caster(45)["flyHeight"] > 0)
             self.assertEqual(caster(46)["flyHeight"],0)
+            for slot,key in [("q","attack slam"),("w","spell"),("e","spell throw")]:
+                rec = client.record_skill("H012",slot,target_x=285,target_y=0,dummy_mode="none",dt=.025)
+                self.assertEqual(caster(0)["anim"],key)
+                self.assertAlmostEqual(caster(0)["animAgeSec"],.22)
+                self.assertEqual(caster(0)["x"],285 if slot=="w" else 0)
+                if slot=="e":
+                    self.assertAlmostEqual(caster(18)["animAgeSec"],.67)
+                self.assertEqual(rec["audit"]["errors"],0)
         finally:
             client.close()
 
@@ -658,6 +1112,232 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         self.assertIn("SKILL_DEDUP_COLLISION", codes)
         self.assertGreaterEqual(au["errors"], 3)
         self.assertGreaterEqual(au["warnings"], 2)
+
+
+class TestHeroAssetPipeline(unittest.TestCase):
+    """Synthetic masters exercise the exporter without proprietary inputs or native wheels."""
+
+    @staticmethod
+    def master():
+        from hero_rig_retarget import Rig, calibrate
+
+        # Two triangles, weighted to a moving chest. Root 0 is a valid parent.
+        geo = {
+            "id": 0,
+            "_vertsBytes": np.array([(0, -2, 0), (0, 2, 0), (0, 2, 10), (0, -2, 10)], "<f4").tobytes(),
+            "_uvsBytes": np.array([(0, 0), (1, 0), (1, 1), (0, 1)], "<f4").tobytes(),
+            "_indicesBytes": np.array([0, 1, 2, 0, 2, 3], "<u2").tobytes(),
+            "_vgroupsBytes": bytes(4),
+            "matrixGroups": [[12]],
+        }
+        model = {"pivots": [(0, 0, 0), (0, 0, 6), (0, 0, 10)], "geosets": [geo],
+                 "nodesById": {12: {"name": "helper", "parentId": 8}}}
+        joints = [("Root", None, 0), ("Chest", 0, 1), ("Head", 1, 2),
+                  ("HandL", 1, (0, 3, 5)), ("HandR", 1, (0, -3, 5))]
+        space = calibrate([(0, 0, 0)], model["pivots"][2], (1, 0), target_height=10)
+        rig = Rig(model, joints, space, {8: 1})
+        rig.bones[1]["trn"] = [(0, 0, 0, 0), (50, 32, 0, 0), (100, 0, 0, 0)]
+        return model, rig
+
+    def test_mesh_targets_seams_and_missing_reducer(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from hero_mesh_optimizer import (
+            allocate_budget,
+            optimize_part_mesh,
+            summarize_budget,
+        )
+
+        self.assertEqual(allocate_budget(9, {"face": 2, "hair": 1, "trim": 1}),
+                         {"face": 4, "hair": 3, "trim": 2})
+        for total, weights in [(1, {"a": 1, "b": 2}), (3, {"a": -1}), (0, {})]:
+            with self.assertRaises(ValueError):
+                allocate_budget(total, weights)
+        xyz = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 0), (0, 0, 0), (3, 3, 0)]
+        uv = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 0), (1, 0)]
+        groups = [0, 0, 0, 0, 1, 0]
+        faces = [(0, 1, 2), (3, 2, 1), (4, 1, 2), (1, 1, 2)]
+        with patch.dict(sys.modules, {"meshoptimizer": None}):
+            p, tex, skin, tri, stats = optimize_part_mesh(xyz, uv, groups, faces, 4)
+            self.assertEqual((len(p), len(tri), stats.vertices_before, stats.triangles_before), (5, 3, 6, 4))
+            seam = np.all(p == 0, axis=1)
+            self.assertEqual(set(zip(map(tuple, tex[seam]), skin[seam])),
+                             {((0, 0), 0), ((1, 1), 0), ((0, 0), 1)})
+            self.assertEqual(summarize_budget([stats, stats]).triangles_after, 6)
+            with self.assertRaisesRegex(RuntimeError, "pip install meshoptimizer"):
+                optimize_part_mesh(xyz, uv, groups, faces, 1)
+
+        def reduce_one(dest, indices, pos, attributes, weights, *, target_index_count, target_error):
+            self.assertEqual((len(pos), len(attributes), target_index_count), (6, 6, 3))
+            np.testing.assert_allclose(weights, [.32, .32])
+            self.assertAlmostEqual(target_error.value, .25)
+            dest[:3] = indices[:3]
+            return 3
+
+        reducer = SimpleNamespace(simplify_with_attributes=reduce_one)
+        with patch.dict(sys.modules, {"meshoptimizer": reducer}):
+            *_, stats = optimize_part_mesh(xyz, uv, groups, faces, 1, error=.25)
+            self.assertEqual((stats.vertices_after, stats.triangles_after), (3, 1))
+        for target, bad in [(0, faces), (4, [(0, 0, 0)]), (5, [(0, 1, -1)])]:
+            with self.assertRaises(ValueError):
+                optimize_part_mesh(xyz, uv, groups, bad, target)
+
+    def test_rig_bind_space_ancestor_chains_and_group_limit(self):
+        from itertools import combinations
+
+        from hero_rig_retarget import BoneMap, build_skeleton, calibrate, matrix_groups
+
+        space = calibrate([(0, 0, -2), (0, 0, 1)], (0, 0, 8), (0, 1), target_height=20)
+        np.testing.assert_allclose(space.world((0, 1, -2)), (2, 0, 0))
+        np.testing.assert_allclose(space.world((0, 0, 8)), (0, 0, 20))
+        with self.assertRaises(ValueError):
+            calibrate([(0, 0, -2)], (0, 0, 8), (0, 0), scale=1)
+        with self.assertRaises(ValueError):
+            build_skeleton([("Root", None, 0), ("Head", 1, 0)], [(0, 0, 0)], space)
+        nodes = {i: {"name": "Twist", "parentId": i-1} for i in range(1, 401)}
+        nodes[220]["name"] = "Ribbon"
+        mapping = BoneMap(nodes, {0: 0, 10: 3}, 24, [(lambda n: n == "Ribbon", 5)])
+        self.assertEqual(mapping.fold([400, 350, 50, 1]), (0, 3, 5))
+        self.assertEqual(matrix_groups([(3, 0), (0, 3), (2,)], 24), ([0, 0, 1], [(0, 3), (2,)]))
+        for group in [(), (24,), (0, 1, 2, 3, 4)]:
+            with self.assertRaises(ValueError):
+                matrix_groups([group], 24)
+        pairs = list(combinations(range(24), 2))
+        self.assertEqual(len(matrix_groups(pairs[:255], 24)[1]), 255)
+        with self.assertRaises(ValueError):
+            matrix_groups(pairs[:256], 24)
+        for parent in (99, 1):
+            with self.assertRaises(ValueError):
+                BoneMap({1: {"name": "Cycle", "parentId": parent}}, {}, 24).joint(1)
+
+    def test_motion_sign_loop_root_and_contacts(self):
+        from hero_motion_bake import (
+            bake_motion,
+            compress_keys,
+            continuous_quaternions,
+            extract_clip,
+            sequence_name,
+            strip_root_motion,
+            validate_loop,
+        )
+
+        q = continuous_quaternions([(0, 0, 0, 1), (0, 0, 0, -2), (0, 0, .1, 1)])
+        np.testing.assert_allclose(np.linalg.norm(q, axis=1), 1)
+        self.assertTrue(np.all(np.sum(q[:-1] * q[1:], axis=1) > 0))
+        with self.assertRaises(ValueError):
+            continuous_quaternions([(0, 0, 0, 0)])
+        validate_loop([(0, 0, 0, 0), (20, 0, 0, 360)])
+        with self.assertRaises(ValueError):
+            validate_loop([(0, 0, 0, 0), (20, 0, 10, 0)])
+        self.assertEqual(strip_root_motion([(1, 2, 3, 4)], keep_z=False), [(1, 0, 0, 0)])
+        self.assertEqual(sequence_name("run"), "Walk")
+        keys = [(0, 0, 0, 0), (100, 0, 0, 0), (285, 0, 0, 0), (500, 0, 0, 0)]
+        self.assertEqual(compress_keys(keys, 1), [keys[0], keys[-1]])
+        turn = [(0, 0, 0, 0), (25, 0, 0, 45), (100, 0, 0, 180)]
+        self.assertEqual(compress_keys(turn, .1), [turn[0], turn[-1]])
+        self.assertEqual(compress_keys(turn, .1, interpolation="nlerp"), turn)
+        peak = [keys[0], (200, 9, 0, 0), keys[-1]]
+        self.assertEqual(compress_keys(peak, .1, rotation=False), peak)
+        with self.assertRaises(ValueError):
+            compress_keys(keys, .1, protected=[220])
+        bones = [{"trn": [(0, 99, -5, 4)]},
+                 {"rot": keys + [(600, 0, 0, 0), (820, 0, 0, 0), (1000, 0, 0, 0)]}]
+        clips = [("Attack - 1", 0, 500, True), ("cast", 600, 1000, True)]
+        out = bake_motion(bones, clips, alternate_offset=1200, rotation_tolerance=lambda *_: 1,
+                          udp1=.285, ucpt=.22)
+        self.assertEqual([c[0] for c in out], ["Attack - 1", "Spell", "Attack Alternate - 1", "Spell Alternate"])
+        self.assertEqual(bones[0]["trn"], [(0, 0, 0, 4), (1200, 0, 0, 4)])
+        self.assertEqual([k[0] for k in bones[1]["rot"][:6]], [0, 285, 500, 600, 820, 1000])
+        self.assertEqual(extract_clip(bones, out, "Spell", 220, 180)[1]["rot"][0][0], 0)
+        with self.assertRaises(ValueError):
+            bake_motion([], clips, alternate_offset=990)
+        with self.assertRaises(ValueError):
+            extract_clip(bones, out, "Spell", 220, 181)
+
+    def test_standard_parts_and_invalid_anchors(self):
+        from hero_mdx_finalize import inject_standard_parts, portrait_camera
+
+        _, rig = self.master()
+        spec = {"bones": rig.bones}
+        inject_standard_parts(spec)
+        self.assertEqual([a["parent"] for a in spec["attachments"]], [0, 1, 2, 2, 4, 3, 4])
+        self.assertEqual(spec["collisions"][0]["radius"], 5)
+        self.assertEqual(spec["collisions"][0]["pivot"], (0, 0, 5))
+        for args in [{"sockets": {"Head": (33, (0, 0, 1))}}, {"collision": ((0, 0, 0), -1)}]:
+            with self.assertRaises(ValueError):
+                inject_standard_parts(spec, **args)
+        with self.assertRaises(ValueError):
+            portrait_camera((0, 0, 0), (0, 0, 0))
+
+    def test_pipeline_dry_run_animated_extents_and_dual_forms(self):
+        from dataclasses import replace
+
+        from hero_asset_pipeline import HeroPipeline, HeroPlan, Part, plan_layers
+        from hero_mdx_finalize import portrait_camera
+        from war3_art_lib import encode_blp1_jpeg
+
+        master, rig = self.master()
+        sequences = [("idle", 0, 100, False)]
+        body = Part("body", "Base", None, None, {0: 2})
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            tex = folder / "sample.blp"
+            tex.write_bytes(encode_blp1_jpeg(Image.new("RGB", (64, 64), "red"), quality=94, has_alpha=False))
+            plan = HeroPlan("Demo", "demo", [body], {"Base": tex, "Alt": tex})
+            pipeline = HeroPipeline(plan, [master], rig, sequences).build()
+            self.assertEqual(list(folder.iterdir()), [tex])
+            path = Path("demo/models/Demo.mdx")
+            data = pipeline.files[path]
+            model = parse_mdx_bytes(data)
+            self.assertEqual((model["version"], model["boundsErrors"]), (800, []))
+            self.assertFalse(model["materials"][0]["layers"][0]["kmtf"])
+            self.assertEqual((len(model["attachments"]), len(model["collisions"])), (7, 1))
+            for extent in (model["model"], model["seqs"][0], model["geosets"][0]):
+                self.assertGreaterEqual(extent["maxExtent"][0], 32)
+                self.assertGreaterEqual(extent["boundsRadius"], np.hypot(32, 10))
+            # The last 28 bytes before UVAS are the per-Geoset animation extent.
+            self.assertGreaterEqual(struct.unpack_from("<7f", data, data.index(b"UVAS") - 28)[4], 32)
+            parts = [replace(body, alternate="Alt"), Part("tail", "Base", None, False, {0: 2}),
+                     Part("wing", "Alt", None, True, {0: 2})]
+            dual = replace(plan, parts=parts, camera=portrait_camera((30, 0, 8), (0, 0, 6)))
+            output = HeroPipeline(dual, [master], rig, sequences, alternate_offset=200).build()
+            self.assertEqual(list(folder.iterdir()), [tex])
+            model = parse_mdx_bytes(output.files[path])
+            self.assertEqual([k["v"] for k in model["materials"][0]["layers"][0]["kmtf"]["keys"]], [0, 0, 1, 1])
+            self.assertEqual([[k["v"] for k in a["kgao"]["keys"]] for a in model["geosetAnims"][1:]],
+                             [[1, 1, 0, 0], [0, 0, 1, 1]])
+            portrait = parse_mdx_bytes(output.files[Path("demo/models/Demo_Portrait.mdx")])
+            self.assertEqual((len(portrait["cameras"]), portrait["boundsErrors"]), (1, []))
+            self.assertEqual(output.export(folder / "map"), 6)
+            imports = (folder / "map/table/imp.ini").read_text("utf-8")
+            for filename in ("Demo_Portrait.mdx", "BTNDemo.blp", "DISBTNDemo.blp", "Alt.blp"):
+                self.assertIn(filename, imports)
+            for key, blob in output.files.items():
+                if key.name.endswith("BTNDemo.blp"):
+                    self.assertEqual((blob[:4], struct.unpack_from("<II", blob, 12)), (b"BLP1", (64, 64)))
+            for bad in [replace(plan, max_triangles=1), replace(plan, textures={}), replace(plan, parts=parts)]:
+                with self.assertRaises(ValueError):
+                    HeroPipeline(bad, [master], rig, sequences).build()
+            for key in ("../outside", "war3mapImported", "aa\\bb"):
+                with self.assertRaises(ValueError):
+                    plan_layers([replace(body, base=key)], sequences, "demo")
+            tex.write_bytes(b"not a BLP")
+            with self.assertRaisesRegex(ValueError, "BLP1"):
+                HeroPipeline(plan, [master], rig, sequences).build()
+
+    def test_d7rs_source_precedence(self):
+        from import_d7rs_shunguang import MASTERS, resolve_source
+
+        with tempfile.TemporaryDirectory() as temp:
+            primary, secondary = Path(temp) / "local", Path(temp) / "fallback"
+            with self.assertRaises(FileNotFoundError):
+                resolve_source(primary, secondary)
+            for root in (secondary, primary):
+                root.mkdir()
+                for filename, *_ in MASTERS:
+                    (root / filename).touch()
+                self.assertEqual(resolve_source(primary, secondary), root)
 
 
 if __name__ == "__main__":

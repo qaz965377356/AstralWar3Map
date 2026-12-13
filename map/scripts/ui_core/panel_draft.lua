@@ -151,7 +151,8 @@ function PanelDraft.init(opts)
     Bridge.UI.setRelPos(_skipBtn.root, Bridge.UI.Anchor.BOTTOM, panel.root, Bridge.UI.Anchor.BOTTOM, 0, 0.014)
     _skipBtn.setVisible(false)
 
-    UiPool.register(PANEL_NAME, panel.root, { layer = 3 })
+    -- ESC 可能来自退出原生选点。保留卡片，仍可用右上角关闭并从 HUD 重开。
+    UiPool.register(PANEL_NAME, panel.root, { layer = 3, closable = false })
     Bridge.UI.setVisible(panel.root, false)
 end
 
@@ -163,8 +164,8 @@ function PanelDraft.show(targetPid, payload)
         PanelDraft.init()
     end
     payload = payload or {}
+    local lp = type(Bridge.Player.localPlayer) == "function" and Bridge.Player.localPlayer() or nil
     if targetPid ~= nil then
-        local lp = type(Bridge.Player.localPlayer) == "function" and Bridge.Player.localPlayer() or nil
         if lp == nil or Bridge.Player.idOf(lp) ~= targetPid then
             return false
         end
@@ -177,6 +178,9 @@ function PanelDraft.show(targetPid, payload)
     end
 
     if _panel ~= nil then
+        if lp ~= nil and Bridge.Player.cancelTargeting and not UiPool.isVisible(PANEL_NAME) then
+            Bridge.Player.cancelTargeting(lp)
+        end
         if payload.title ~= nil then
             _panel.setTitle(UiKit.Color("textMain", payload.title))
         end

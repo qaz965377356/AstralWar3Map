@@ -1360,7 +1360,6 @@ local function swordField(unit, st, slot, tx, ty, radius, pool, raw, lv)
     if ult then
         if Bridge.Unit.enableFly then Bridge.Unit.enableFly(unit) end
         if Bridge.Unit.setFlyHeight then Bridge.Unit.setFlyHeight(unit, 145, 490) end
-        if Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(unit, "spell channel") end
     end
     local step = 0
     ch.timer = Bridge.Timer.every(0.05, function()
@@ -1370,9 +1369,14 @@ local function swordField(unit, st, slot, tx, ty, radius, pool, raw, lv)
             return false
         end
         step = step + 1
-        if ult and (step == 4 or step == 15) and st.castSequence == ch.seq and Bridge.Unit.setAnimation then
-            -- 0.20 秒保活，0.75 秒转入下劈。命中后让非循环动作自然收剑。
-            Bridge.Unit.setAnimation(unit, step == 4 and "spell channel" or "spell slam")
+        if ult and st.castSequence == ch.seq then
+            -- 0.20 秒接过 ANcl，后续雨落、悬停和收势在同一段非循环动作中。
+            if step == 4 and Bridge.Unit.setAnimation then
+                Bridge.Unit.setAnimation(unit, "spell slam")
+            elseif step == 16 and Bridge.Unit.setFlyHeight then
+                -- 0.80 秒开始下降，在 1.15 秒终击处落地。
+                Bridge.Unit.setFlyHeight(unit, 0, 145 / 0.35)
+            end
         end
         local weight
         if not ult and step == 9 then weight = 0.75
@@ -1380,6 +1384,7 @@ local function swordField(unit, st, slot, tx, ty, radius, pool, raw, lv)
         elseif ult and step == 23 then weight = 0.45 + 0.15 * (lv - 1) end
         if weight then
             local hits = sortedEnemies(owner, tx, ty, radius, pool)
+            local settled = 0
             for i = 1, #hits do
                 if st.swordFields[slot] ~= ch then return false end
                 local tgt = hits[i]
@@ -1389,8 +1394,17 @@ local function swordField(unit, st, slot, tx, ty, radius, pool, raw, lv)
                 local sunder = BuffManager.get(tgt, "warlord_sunder")
                 if vuln and vuln.data then amount = math.floor(amount * (1 + (vuln.data.vulnPct or 0))) end
                 if sunder and sunder.data then amount = math.floor(amount * (1 + (sunder.data.vulnPct or 0))) end
-                Damage.fire({source = unit, target = tgt, amount = amount, type = "magic",
+                local dealt = Damage.fire({source = unit, target = tgt, amount = amount, type = "magic",
                     element = "light", isSkill = true, skipPipelineSpellAmp = true})
+                if dealt > 0 then settled = settled + 1 end
+            end
+            -- 同段群命中只通知一次。伤害回调也可能结束对局或替换当前剑阵。
+            if st.swordFields[slot] ~= ch then return false end
+            if not Match.isOver() and Bridge.Unit.isAlive(unit) then
+                EventBus.emit("ON_SWORD_FIELD_STEP", {
+                    unit = unit, pid = st.pid, slot = slot, tx = tx, ty = ty,
+                    final = not ult or step == 23, hits = settled,
+                })
             end
         end
         if step >= (ult and 23 or 9) then
@@ -1463,6 +1477,10 @@ function SpireSkills.cast(unit, slot, opts)
     end
     local baseCd = scfg.cd or 6.0
     st.castSequence = (st.castSequence or 0) + 1
+    if st.heroId == "H012" and st.swordFields and st.swordFields.r and Bridge.Unit.setFlyHeight then
+        -- 新动作接管角色，已生成的剑阵保留自己的伤害时钟。
+        Bridge.Unit.setFlyHeight(unit, 0, 0)
+    end
     local effCd = effectiveCooldown(st, baseCd)
     st.cooldowns[slot] = effCd
     -- 绝不在 SPELL_EFFECT 期间调用 DzSetUnitAbilityCool（KKWE 传 nil maxCool 会把原生 CD 清零！）
@@ -1474,7 +1492,7 @@ function SpireSkills.cast(unit, slot, opts)
 
     -- 原生施法在施法点之前已按 aani 起手，不能在 SPELL_EFFECT 再从第 0 帧重播。
     -- Lua 直接施法（伙伴）没有原生前摇。持续引导走各自的保活逻辑。
-    local sustained = (slot == "r" and (st.heroId == "H009" or st.heroId == "H010" or st.heroId == "H011" or st.heroId == "H012")) or (slot == "w" and st.heroId == "H011")
+    local sustained = (slot == "r" and (st.heroId == "H009" or st.heroId == "H010" or st.heroId == "H011")) or (slot == "w" and st.heroId == "H011")
     if not opts.fromNative and Bridge.Unit.setAnimation and not sustained then
         if st.isAI and Bridge.Unit.setFacing and opts.tx and opts.ty then
             local ox, oy = Bridge.Unit.getXY(unit)
@@ -1546,7 +1564,7 @@ function SpireSkills.cast(unit, slot, opts)
     local forceCrit = false
     local dmgType = "magic"
 
-    local fieldDamage
+    local fieldDamage, fullSwordForce
     if st.heroId == "H012" then
         local force = st.swordForce
         if slot == "q" or slot == "w" then
@@ -1555,6 +1573,7 @@ function SpireSkills.cast(unit, slot, opts)
             if #targets > 0 then setSwordForce(unit, st, force + (awakened and 3 or 2)) end
         else
             if slot == "e" then
+                fullSwordForce = force == 6
                 extraMult = 1 + force * (st.flags.sg_return and 0.16 or 0.12)
                 setSwordForce(unit, st, force == 6 and st.flags.sg_return and 2 or 0)
                 if force == 6 then
@@ -3050,6 +3069,7 @@ function SpireSkills.cast(unit, slot, opts)
         fromY = castFromY,
         element = elem,
         giantSword = giantSword,
+        fullSwordForce = fullSwordForce,
         dragonForm = st.dragonForm,
         parallelQ = (st.heroId == "H010" and slot == "q" and st.flags.dafeiyu_q_parallel == true) or nil,
         jinhsiBeam = jinhsiBeam,

@@ -1180,6 +1180,8 @@ def render_skill_storyboard(
     active_idxs = [i for i, f in enumerate(frames) if f.get("effects")]
     if frame_indices:
         pick_idxs = frame_indices
+    elif recording.get("heroId") == "H012" and recording.get("slot") == "qwe":
+        pick_idxs = [min(len(frames)-1, round(t / recording["dt"])) for t in (.15, 1.00, 1.40, 1.65, 1.95)]
     elif len(active_idxs) >= 5:
         lo, hi = active_idxs[0], active_idxs[-1]
         pick_idxs = [int(round(lo + (hi - lo) * p)) for p in (0.04, 0.22, 0.45, 0.70, 0.90)]
@@ -1206,6 +1208,9 @@ def render_skill_storyboard(
     cy = float(tgt["y"]) * 0.48
     cz = float(tgt.get("z", 0.0)) * 0.5 + 48.0
     span = max(460.0, math.hypot(float(tgt["x"]), float(tgt["y"])) * 1.35)
+    if recording.get("heroId") == "H012" and recording.get("slot") == "qwe":
+        cx, cy = float(tgt["x"]) * .75, float(tgt["y"]) * .75
+        span = max(990.0, span * 1.45)
     if framing is not None:
         cx, cy, span = framing
     pitch = math.radians(46.0)

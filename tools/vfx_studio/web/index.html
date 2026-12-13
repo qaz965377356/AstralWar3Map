@@ -64,7 +64,7 @@
     <aside class="sidebar-left">
       <div id="assetSidebarPane" class="sidebar-pane">
         <div class="search-box">
-          <input id="searchInput" type="search" placeholder="搜索 78 个 MDX (如 Astral / Whale / Dragon)..." />
+          <input id="searchInput" type="search" placeholder="搜索本图或 D7RSC001 MDX (如 Astral / hero_base / Mordred)..." />
         </div>
         <div class="filter-tabs" id="filterTabs">
           <button class="ftab active" data-filter="all">全部 <span id="cntAll">0</span></button>
@@ -73,6 +73,14 @@
           <button class="ftab" data-filter="portrait">头像 <span id="cntPortrait">0</span></button>
           <button class="ftab" data-filter="prop">道具 <span id="cntProp">0</span></button>
           <button class="ftab warn" data-filter="fm3">FM3待升 <span id="cntFm3">0</span></button>
+          <button class="ftab d7rsc" data-filter="d7rsc">D7RSC001 <span id="cntD7rsc">0</span></button>
+        </div>
+        <div class="d7-subtabs hidden" id="d7SubTabs">
+          <button class="d7-subtab active" data-d7="all">全部 <span id="cntD7All">0</span></button>
+          <button class="d7-subtab" data-d7="hero">英雄角色 <span id="cntD7Hero">0</span></button>
+          <button class="d7-subtab" data-d7="boss_unit">Boss/单位 <span id="cntD7Boss">0</span></button>
+          <button class="d7-subtab" data-d7="effect">精选特效 <span id="cntD7Effect">0</span></button>
+          <button class="d7-subtab" data-d7="prop">装饰物 <span id="cntD7Prop">0</span></button>
         </div>
         <div id="assetList" class="asset-list"></div>
       </div>

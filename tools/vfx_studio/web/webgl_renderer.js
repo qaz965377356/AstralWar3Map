@@ -266,7 +266,8 @@ export class WebGLVfxRenderer {
   }
 
   ensureTexture(texSpec, bustToken = "") {
-    const key = `${texSpec.replaceableId || 0}:${texSpec.path || ""}:${bustToken}`;
+    const src = texSpec.source || "";
+    const key = `${src}:${texSpec.replaceableId || 0}:${texSpec.path || ""}:${bustToken}`;
     if (this.textures.has(key)) return this.textures.get(key);
     const gl = this.gl;
     const tex = this._createSolidTex([180, 180, 180, 255]);
@@ -284,7 +285,8 @@ export class WebGLVfxRenderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, texSpec.wrapWidth === false ? gl.CLAMP_TO_EDGE : gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, texSpec.wrapHeight === false ? gl.CLAMP_TO_EDGE : gl.REPEAT);
     };
-    const url = `/api/texture?path=${encodeURIComponent(texSpec.path || "")}&repl=${texSpec.replaceableId || 0}&v=${encodeURIComponent(bustToken)}`;
+    const srcParam = src ? `&source=${encodeURIComponent(src)}` : "";
+    const url = `/api/texture?path=${encodeURIComponent(texSpec.path || "")}&repl=${texSpec.replaceableId || 0}&v=${encodeURIComponent(bustToken)}${srcParam}`;
     img.src = url;
     return tex;
   }

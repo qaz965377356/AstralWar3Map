@@ -32,17 +32,19 @@ def find_w2l_root() -> Path:
     raise FileNotFoundError("未找到 w3x2lni 工具目录（可设置 W2L_DIR 环境变量）")
 
 
-def sync_imp_ini() -> int:
+def sync_imp_ini(*, resource_dir=None, imp_path=None) -> int:
+    resource_dir = RES_DIR if resource_dir is None else resource_dir
+    imp_path = IMP_PATH if imp_path is None else imp_path
     entries = []
-    for p in sorted(RES_DIR.rglob("*")):
+    for p in sorted(resource_dir.rglob("*")):
         if p.is_file():
-            rel = str(p.relative_to(RES_DIR)).replace("/", "\\")
+            rel = str(p.relative_to(resource_dir)).replace("/", "\\")
             if rel.lower() == "war3mapmap.blp":
                 continue
             entries.append(rel.replace("\\", "\\\\"))
     lines = ["import = {"] + [f'    "{e}",' for e in entries] + ["}", ""]
-    IMP_PATH.parent.mkdir(parents=True, exist_ok=True)
-    IMP_PATH.write_text("\n".join(lines), encoding="utf-8")
+    imp_path.parent.mkdir(parents=True, exist_ok=True)
+    imp_path.write_text("\n".join(lines), encoding="utf-8")
     return len(entries)
 
 

@@ -40,7 +40,7 @@ def build(api):
     rng = random.Random(12012)
     tx = surfaces(api.texture)
     white,rose,gold,ice = (1,1,1),(1,.27,.15),(1,.73,.41),(.55,.81,1)
-    ink = (.012,.009,.039)
+    ink = (.055,.14,.29)
     shadow, wash, foil, pulse, flow, star, line, dark, steel = range(9)
     mats=[material(0,"Blend"),material(1,"Blend",tex_anim_id=0),
           material(3,"Blend"),material(3,"AddAlpha"),material(2,"AddAlpha",tex_anim_id=0),
@@ -137,7 +137,7 @@ def build(api):
                         cracks.face([rows[-1][0],point(ang+.24,d*(k+.21),9),rows[-1][1]])
                 cracks.strip(rows)
         if not peach:
-            add(cracks,dark,b,ink,[(t-15,0),(t+37,1),(t+346,.83),(t+540,0)])
+            add(cracks,dark,b,ink,[(t-15,0),(t+37,1),(t+346,.83),(t+540,0)],.46)
             add(cracks,line,b,ice,[(t-12,0),(t+91,1),(t+322,.56),(t+480,0)])
         flash=[(t-38,0),(t+15,1),(t+138,0)]
         add(plane(r*.83,42),star,0,tint,flash)
@@ -235,7 +235,7 @@ def build(api):
         # Convex chunks of obsidian rise independently from the fracture. No
         # rotating ground image. Leave the open center clear for the strike.
         ground = node("Ink",scl=[(0,.06),(135,.94),(t-69,1),(t+33,1.035),(t+391,.82)])
-        add(plane(r*1.24,3),shadow,ground,ink,[(58,.69),(t-51,.89),(t+152,.93),(t+410,0)])
+        add(plane(r*1.24,3),shadow,ground,ink,[(58,.24),(t-51,.36),(t+152,.31),(t+410,0)])
         # Lift disconnected, asymmetric pieces only at the actual blow.
         rocks=Mesh()
         for i in range(53):
@@ -249,25 +249,23 @@ def build(api):
             q = point(a+angle-w,d,4)
             u = point(a+angle+w,d+length*.26,7)
             v = point(a+angle,d+length*.18,h)
-            for face,c in (([p,q,v],0),([p,v,u],5),([u,v,q],6)):
+            for face,c in (([p,q,v],5),([p,v,u],2),([u,v,q],6)):
                 rocks.face(face,[(x,(c+y)/8) for x,y in ((.17,.14),(.51,.31),(.82,.8))])
         lift=node("Uplift",scl=[(t,.79,.79,.01),(t+48,1,1,1),(t+147,1.038,1.038,.76),
                                   (t+376,1.06,1.06,.025)])
-        add(rocks,foil,lift,(.42,.46,.62),[(t,0),(t+17,1),(t+157,.89),(t+364,0)])
+        add(rocks,foil,lift,(.46,.69,.94),[(t,0),(t+17,.74),(t+157,.56),(t+364,0)])
         if not ult:
             return
-        # Ink spreads in broken lobes rather than a regular radial fan.
+        # A hollow, feathered lip. The old solid fan sampled one near-black
+        # atlas texel over the entire target, including the player's feet.
         pool=Mesh()
-        for i in range(68):
-            def lip(k,w):
-                a = k*tau/68
-                q = .789+.103*sin(5*a)+.071*sin(14*a)+.127*sin(25*a)
-                d = w*q
-                z = 5+(.14+.067*cos(a*3)+.052*sin(a*9))*d**6*r
-                return point(a+.41*w,d*r,z)
-            for lo,hi in ((.002,.47),(.47,.78),(.78,1)):
-                pool.face([lip(i,lo),lip(i,hi),lip(i+1,hi),lip(i+1,lo)],[(.079,.038)]*4)
-        add(pool,foil,ground,(.32,.41,.51),[(95,.98),(t,1),(t+190,.85),(t+369,0)])
+        def lip(u,k):
+            a = u*tau
+            d = .84+.056*sin(5*a)+.035*sin(14*a)+k*.105
+            z = 6+(.12+.07*cos(a*3)+.055*sin(a*9))*(.55+.45*k)*r
+            return point(a+.08*k,d*r,z)
+        band(pool,lip,112)
+        add(pool,line,ground,(.10,.49,.94),[(95,.57),(t,.83),(t+190,.42),(t+369,0)])
         # Brushes roll up in depth like broken waves and fold outward on impact.
         for i in range(4):
             a = i*1.59 + .15*sin(i*17)
@@ -289,8 +287,10 @@ def build(api):
                     band(ridge,lambda u,k:wave(u,.53+.87*k),21)
                 band(silk,lambda u,k:wave(u,1+.071*k),13)
             keys=[(68,0),(300,1),(t-87,1),(t+45,.83),(t+204,0)]
-            add(body,wash,b,ink,keys)
-            add(ridge,flow,b,(.63,.77,1),keys,.75)
+            # Seven overlapping strips per crest. Keep moving water luminous
+            # even when War3 draws it after the highlights or another spell.
+            add(body,flow,b,(.036,.29,.67),keys,.38)
+            add(ridge,flow,b,(.28,.77,1),keys,.83)
             add(silk,line,b,(.88,.92,1),keys,.76)
         # As the giant blade sets, jets of ink and silver spall rise off
         # the lip. Their silhouettes taper in both width and depth.
@@ -311,7 +311,7 @@ def build(api):
         b=node("Riptide",rot=[(415,0,0,0),(880,0,0,-104),(t,0,0,-142)],
                scl=[(404,.77,.77,.01),(779,1,1,1.15),(t-55,.86,.86,.74),(t+120,1.28,1.28,.02)])
         keys=[(423,0),(667,.84),(t-14,.98),(t+87,0)]
-        add(fins,foil,b,(.19,.26,.34),keys)
+        add(fins,pulse,b,(.39,.72,1),keys,.74)
         add(inlay,line,b,ice,keys)
 
     def swarm(ult):

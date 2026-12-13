@@ -273,7 +273,7 @@ end
 ---@param text string 文本内容
 ---@param x number X坐标
 ---@param y number Y坐标
----@param opts { r:integer|nil, g:integer|nil, b:integer|nil, a:integer|nil, z:number|nil, size:number|nil, lifespan:number|nil, fadepoint:number|nil, speedY:number|nil, vx:number|nil, vy:number|nil }|nil
+---@param opts { r:integer|nil, g:integer|nil, b:integer|nil, a:integer|nil, z:number|nil, size:number|nil, lifespan:number|nil, fadepoint:number|nil, speedY:number|nil, vx:number|nil, vy:number|nil, visibleTo:any }|nil
 function Effect.floatText(text, x, y, opts)
     local tt = jass.CreateTextTag()
     if tt == nil then
@@ -293,6 +293,10 @@ function Effect.floatText(text, x, y, opts)
     jass.SetTextTagPermanent(tt, false)
     jass.SetTextTagLifespan(tt, cfg.lifespan or 1.6)
     jass.SetTextTagFadepoint(tt, cfg.fadepoint or 0.9)
+    -- 所有客户端创建相同的句柄，只有可见性由本地玩家决定。
+    if cfg.visibleTo ~= nil then
+        jass.SetTextTagVisibility(tt, jass.GetLocalPlayer() == cfg.visibleTo)
+    end
 end
 
 ---创建常驻静态铭牌（不自动消失，不漂移；调用方须通过 Effect.destroyLabel 回收）

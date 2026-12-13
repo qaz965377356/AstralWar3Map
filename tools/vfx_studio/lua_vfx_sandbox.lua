@@ -84,6 +84,8 @@ local function terrainHeightAt(mode, x, y)
     return 0.0
 end
 
+local echoChain = { slot = "qwe", name = "照影 → 满势剑阵", defaultDuration = 2.5 }
+
 local function listSkills()
     local Balance = require "config.spire_balance_cfg"
     local heroes = {}
@@ -111,6 +113,7 @@ local function listSkills()
                     }
                 end
             end
+            if hid == "H012" then slots[#slots + 1] = echoChain end
             heroes[#heroes + 1] = {
                 heroId = hid,
                 name = hcfg.name or hid,
@@ -139,7 +142,8 @@ local function recordSkill(req)
         or ((heroId == "H011" and slot == "r") and 3.8)
         or (heroId == "H012" and ({q=1,w=1,e=1.3,r=2.1})[slot])
         or DEFAULT_SLOT_DURATION[slot] or 3.0
-    local duration = tonumber(req.duration) or defaultDur
+    local chain = heroId == "H012" and slot == echoChain.slot
+    local duration = tonumber(req.duration) or (chain and echoChain.defaultDuration or defaultDur)
     if duration < 0.5 then duration = 0.5 end
     if duration > 10.0 then duration = 10.0 end
 
@@ -314,6 +318,8 @@ local function recordSkill(req)
         SetTextTagPermanent = function(tt, p) if tt then tt.permanent = p == true end end,
         SetTextTagLifespan = function(tt, l) if tt then tt.lifespan = l or 1.6 end end,
         SetTextTagFadepoint = noop,
+        GetLocalPlayer = function() return 0 end,
+        SetTextTagVisibility = function(tt, visible) tt.visible = visible end,
         DestroyTextTag = function(tt) if tt then tt.alive = false end end,
     }
 
@@ -601,7 +607,14 @@ local function recordSkill(req)
             setFacing = function(u, deg) if u then u.facing = deg or 0 end end,
             enableFly = noop,
             setAlternate = function(u, enabled) if u then u.alternate = enabled end end,
-            setFlyHeight = function(u, h, _rate) if u then u.flyHeight = h or 0 end end,
+            setFlyHeight = function(u, h, rate)
+                if not u then return end
+                if u.heroId == "H012" and (rate or 0) > 0 then
+                    u.flight = { start = simTime, z = u.flyHeight or 0, target = h, speed = rate }
+                else
+                    u.flight, u.flyHeight = nil, h or 0
+                end
+            end,
             getFlyHeight = function(u) return u and u.flyHeight or 0 end,
             setAnimation = function(u, anim)
                 if u then
@@ -711,10 +724,12 @@ local function recordSkill(req)
         if (ex == nil or ey == nil) and evt.unit then ex, ey = BridgeMock.Unit.getXY(evt.unit) end
         Director.playHeroSkill(evt.heroId, evt.slot, ex or 0, ey or 0, {
             caster = evt.unit,
+            pid = evt.pid,
             fromX = evt.fromX,
             fromY = evt.fromY,
             element = evt.element,
             giantSword = evt.giantSword,
+            fullSwordForce = evt.fullSwordForce,
             dragonForm = evt.dragonForm,
             parallelQ = evt.parallelQ,
             links = evt.links,
@@ -729,6 +744,8 @@ local function recordSkill(req)
             jinhsiIncarnation = evt.jinhsiIncarnation,
         })
     end, 20)
+
+    EventBus.on("ON_SWORD_FIELD_STEP", Director.playSwordFieldStep, 20)
 
     -- Configure arena & spawn caster + target dummies
     SpireSkills.setRoomBounds({ minX = -1600, maxX = 1600, minY = -1600, maxY = 1600 })
@@ -838,7 +855,7 @@ local function recordSkill(req)
         for i = 1, #textTags do
             local tt = textTags[i]
             local age = simTime - tt.createdAt
-            if tt.alive and (tt.permanent or age <= (tt.lifespan or 1.6)) then
+            if tt.alive and tt.visible ~= false and (tt.permanent or age <= (tt.lifespan or 1.6)) then
                 ttSnap[#ttSnap + 1] = {
                     id = tt.id,
                     text = tt.text,
@@ -887,28 +904,49 @@ local function recordSkill(req)
         end
     end
 
-    -- Fire real SpireSkills.cast!
-    inCastSync = true
-    local castOk, castRes = xpcall(function()
-        local skill = Balance.heroes[heroId].skills[slot]
-        if skill and skill.animation then BridgeMock.Unit.setAnimation(casterUnit, skill.animation) end
-        return SpireSkills.cast(casterUnit, slot, { tx = targetX, ty = targetY, fromNative = true })
-    end, debug.traceback)
-    inCastSync = false
-    if not castOk then
-        errors[#errors + 1] = "Cast error: " .. tostring(castRes)
+    -- 回放连招也走真实判定。无靶时不会伪造照影或满势。
+    local castOk = true
+    local function castSlot(key)
+        inCastSync = true
+        local ok, result, reason = xpcall(function()
+            local skill = Balance.heroes[heroId].skills[key]
+            if skill and skill.animation then
+                BridgeMock.Unit.setAnimation(casterUnit, skill.animation)
+                if heroId == "H012" then casterUnit.animStart = simTime - .22 end
+            end
+            return SpireSkills.cast(casterUnit, key, { tx = targetX, ty = targetY, fromNative = true })
+        end, debug.traceback)
+        inCastSync = false
+        if not ok or result == false then
+            castOk = false
+            errors[#errors + 1] = "Cast error " .. key .. ": " .. tostring(reason or result)
+        end
     end
+    castSlot(chain and "q" or slot)
 
     local frames = {}
     frames[#frames + 1] = captureFrame()
 
-    local totalSteps = math.floor(duration / dt + 0.5)
-    for _ = 1, totalSteps do
+    local function advanceFrame()
         simTime = simTime + dt
+        local f = casterUnit.flight
+        if f then
+            local dist = math.min(math.abs(f.target - f.z), (simTime - f.start) * f.speed)
+            casterUnit.flyHeight = f.z + (f.target > f.z and dist or -dist)
+        end
         runDueTimers()
+    end
+    local totalSteps = math.floor(duration / dt + 0.5)
+    local nextCast = 2
+    for _ = 1, totalSteps do
+        advanceFrame()
         local okTick, errTick = pcall(SpireSkills.tick, dt)
         if not okTick then errors[#errors + 1] = "SpireSkills.tick: " .. tostring(errTick) end
         if BuffManager.tick then pcall(BuffManager.tick, dt) end
+        if chain and nextCast <= #slot and simTime + 1e-6 >= (nextCast-1)*.60 then
+            castSlot(slot:sub(nextCast, nextCast))
+            nextCast = nextCast + 1
+        end
         frames[#frames + 1] = captureFrame()
     end
 
@@ -917,8 +955,7 @@ local function recordSkill(req)
     local drainUntil = math.max(duration + 2.0, 10.5)
     local graceSteps = math.floor(math.max(1.5, drainUntil - simTime) / dt + 0.5)
     for _ = 1, graceSteps do
-        simTime = simTime + dt
-        runDueTimers()
+        advanceFrame()
         pcall(SpireSkills.tick, dt)
         if BuffManager.tick then pcall(BuffManager.tick, dt) end
     end
@@ -959,13 +996,13 @@ local function recordSkill(req)
         heroId = heroId,
         heroName = hcfg.name or heroId,
         slot = slot,
-        skillName = scfg.name or slot:upper(),
+        skillName = chain and echoChain.name or scfg.name or slot:upper(),
         target = { x = targetX, y = targetY, z = roundN(terrainHeightAt(terrainMode, targetX, targetY), 2) },
         terrainMode = terrainMode,
         dummyMode = dummyMode,
         dt = dt,
         duration = duration,
-        castOk = castOk and (castRes ~= false),
+        castOk = castOk,
         errors = errors,
         modelsUsed = modelList,
         frames = frames,

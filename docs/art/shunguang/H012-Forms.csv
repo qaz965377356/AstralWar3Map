@@ -1,0 +1,14 @@
+﻿常态,明心境,常态长度ms,明心境长度ms,常态骨骼关键帧,明心境骨骼关键帧,对齐时间轴后不同的关键帧
+Stand,Stand Alternate,2000,2000,71,71,0
+Stand Ready,Stand Ready Alternate,1667,1667,66,66,0
+Walk,Walk Alternate,560,560,207,207,0
+Attack - 1,Attack Alternate - 1,1000,1000,176,176,0
+Attack - 2,Attack Alternate - 2,1000,1000,160,160,0
+Spell,Spell Alternate,1167,1167,192,192,0
+Spell Channel,Spell Channel Alternate,900,900,168,168,0
+Attack Slam,Attack Slam Alternate,1000,1000,193,193,0
+Death,Death Alternate,1500,1500,74,74,0
+Dissipate,Dissipate Alternate,1800,1800,4,4,0
+Decay,Decay Alternate,600,600,4,4,0
+Spell Slam,Spell Slam Alternate,1550,1550,260,260,0
+Spell Throw,Spell Throw Alternate,1200,1200,215,215,0

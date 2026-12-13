@@ -124,9 +124,45 @@ html, body {
 }
 .ftab.active { background: #2c2415; color: var(--gold); border-color: var(--gold-dim); }
 .ftab.warn.active { background: #37230d; color: #fbbf24; border-color: var(--warn); }
+.ftab.d7rsc { border-color: rgba(56, 189, 248, 0.35); color: #93c5fd; }
+.ftab.d7rsc.active { background: #132a42; color: #7dd3fc; border-color: #38bdf8; }
+.ftab.hidden { display: none; }
 .ftab span { opacity: 0.78; margin-left: 2px; }
 
+.d7-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 8px;
+  background: #101622;
+  border-bottom: 1px solid var(--border);
+}
+.d7-subtabs.hidden { display: none; }
+.d7-subtab {
+  background: #161e2e;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10px;
+  cursor: pointer;
+}
+.d7-subtab.active { background: #163049; color: #7dd3fc; border-color: #38bdf8; }
+.d7-subtab span { opacity: 0.8; margin-left: 2px; }
+
 .asset-list { flex: 1; overflow-y: auto; padding: 6px; }
+.load-more-btn {
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 7px 10px;
+  background: #162235;
+  color: #7dd3fc;
+  border: 1px solid #2b4a6f;
+  border-radius: 5px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.load-more-btn:hover { background: #1d2e47; }
 .folder-hdr {
   font-size: 10px;
   text-transform: uppercase;
@@ -159,6 +195,10 @@ html, body {
 .tag.hero { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
 .tag.portrait { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
 .tag.prop { background: rgba(56, 211, 159, 0.14); color: #6ee7b7; }
+.tag.d7char { background: rgba(56, 189, 248, 0.22); color: #bae6fd; }
+.tag.d7boss { background: rgba(248, 113, 113, 0.20); color: #fca5a5; }
+.tag.d7prop { background: rgba(56, 211, 159, 0.18); color: #6ee7b7; }
+.tag.d7fx { background: rgba(167, 139, 250, 0.22); color: #ddd6fe; }
 .tag.fm3 { background: rgba(245, 158, 11, 0.22); color: #fbbf24; }
 .tag.err { background: rgba(248, 113, 113, 0.22); color: #fca5a5; }
 .tag.ok { background: rgba(56, 211, 159, 0.14); color: #34d399; }

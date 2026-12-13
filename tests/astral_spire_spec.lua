@@ -976,6 +976,8 @@ do
     Mode.configureLobby({ heroId = "H008", aiEnabled = false, difficulty = 1 })
     assert(Mode.beginClimb())
     local hero = Entity.getHero(0)
+    -- 独立测精英控制与伤害，排除第 8 秒落地的外部治疗/护盾。
+    w.load("modules.spire_astra").destroy()
     AttrManager.setSource(0, "test_elite_tank", { hp = 6000 })
     SpireSkills.syncHeroBaseStats(hero)
     hero.hp = hero.maxHp

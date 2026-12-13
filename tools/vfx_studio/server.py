@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -16,6 +17,16 @@ import webbrowser
 STUDIO_DIR = Path(__file__).resolve().parent
 WEB_DIR = STUDIO_DIR / "web"
 REPO_ROOT = STUDIO_DIR.parents[1]
+D7RSC_PREFIX = "d7rsc/"
+DEFAULT_D7RSC_DIR = (
+    Path.home()
+    / "Documents"
+    / "Codex"
+    / "MapReports"
+    / "破晓の物语-506B2875"
+    / "D7RSC001-Study"
+    / "Extracted"
+)
 if str(STUDIO_DIR) not in sys.path:
     sys.path.insert(0, str(STUDIO_DIR))
 
@@ -32,12 +43,45 @@ class VfxStudioBackend:
         self,
         resource_dir: Optional[Path] = None,
         mpq_dir: Optional[Path] = None,
+        d7rsc_dir: Optional[Path] = None,
     ) -> None:
         self.resource_dir = Path(resource_dir).resolve() if resource_dir else (REPO_ROOT / "map" / "resource")
-        self.blp_cache = BlpCache(self.resource_dir, mpq_dir=mpq_dir)
+        self.mpq_dir = Path(mpq_dir).resolve() if mpq_dir else None
+        self.blp_cache = BlpCache(self.resource_dir, mpq_dir=self.mpq_dir)
+        self.d7rsc_dir, self.d7rsc_assets_dir, self.d7rsc_indexes_dir = self._resolve_d7rsc_dirs(d7rsc_dir)
+        self._d7rsc_blp_cache: Optional[BlpCache] = None
         self._lock = threading.Lock()
         self._model_cache: Dict[str, Tuple[float, Dict[str, Any], Dict[str, Any], Dict[str, Any]]] = {}
+        self._d7rsc_catalog_cache: Optional[Tuple[float, List[Dict[str, Any]], Dict[str, int]]] = None
         self._replay_client: Optional[SkillReplayClient] = None
+
+    @staticmethod
+    def _resolve_d7rsc_dirs(
+        d7rsc_dir: Optional[Path],
+    ) -> Tuple[Optional[Path], Optional[Path], Optional[Path]]:
+        cand = Path(d7rsc_dir).resolve() if d7rsc_dir else DEFAULT_D7RSC_DIR
+        if not cand.is_dir():
+            return None, None, None
+        assets_dir = cand / "assets"
+        if assets_dir.is_dir():
+            idx_dir = cand / "indexes"
+            return cand, assets_dir.resolve(), (idx_dir.resolve() if idx_dir.is_dir() else None)
+        return cand, cand.resolve(), None
+
+    def _get_d7rsc_blp_cache(self) -> Optional[BlpCache]:
+        if self.d7rsc_assets_dir is None:
+            return None
+        with self._lock:
+            if self._d7rsc_blp_cache is None:
+                self._d7rsc_blp_cache = BlpCache(self.d7rsc_assets_dir, mpq_dir=self.mpq_dir)
+            return self._d7rsc_blp_cache
+
+    @staticmethod
+    def _split_source_path(rel_path: str) -> Tuple[str, str]:
+        norm = normalize_rel_path(rel_path)
+        if norm.lower().startswith(D7RSC_PREFIX):
+            return "d7rsc", norm[len(D7RSC_PREFIX) :]
+        return "project", norm
 
     def _get_replay_client(self) -> SkillReplayClient:
         with self._lock:
@@ -75,30 +119,196 @@ class VfxStudioBackend:
                 self._replay_client.close()
                 self._replay_client = None
 
-    def _safe_resolve_mdx(self, rel_path: str) -> Path:
-        norm = normalize_rel_path(rel_path)
-        target = (self.resource_dir / norm).resolve()
-        if not str(target).startswith(str(self.resource_dir)):
-            raise ValueError("Path escapes resource root")
+    def _safe_resolve_mdx(self, rel_path: str) -> Tuple[str, Path, Path]:
+        source, inner = self._split_source_path(rel_path)
+        if source == "d7rsc":
+            if self.d7rsc_assets_dir is None:
+                raise FileNotFoundError("D7RSC001 asset directory is not configured")
+            root = self.d7rsc_assets_dir
+        else:
+            root = self.resource_dir
+        target = (root / inner).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("Path escapes resource root") from exc
         if not target.is_file() or target.suffix.lower() != ".mdx":
-            raise FileNotFoundError(f"MDX not found: {norm}")
-        return target
+            raise FileNotFoundError(f"MDX not found: {rel_path}")
+        return source, root, target
 
     def _load_model_entry(self, rel_path: str) -> Tuple[float, Dict[str, Any], Dict[str, Any], Dict[str, Any]]:
-        target = self._safe_resolve_mdx(rel_path)
+        source, root, target = self._safe_resolve_mdx(rel_path)
         mtime = target.stat().st_mtime
-        norm = target.relative_to(self.resource_dir).as_posix()
+        inner = target.relative_to(root).as_posix()
+        cache_key = f"{D7RSC_PREFIX}{inner}" if source == "d7rsc" else inner
         with self._lock:
-            cached = self._model_cache.get(norm)
+            cached = self._model_cache.get(cache_key)
             if cached and cached[0] == mtime:
                 return cached
-        parsed = parse_mdx_file(target, self.resource_dir)
+        parsed = parse_mdx_file(target, root)
         web_payload = serialize_for_web(parsed)
-        audit_rep = audit_parsed_model(parsed, self.blp_cache, resource_root=self.resource_dir)
+        if source == "d7rsc":
+            web_payload["sourcePath"] = cache_key
+            web_payload["assetSource"] = "d7rsc"
+            for tex in web_payload.get("textures", []):
+                tex["source"] = "d7rsc"
+            blp_cache = self._get_d7rsc_blp_cache() or self.blp_cache
+        else:
+            web_payload["assetSource"] = "project"
+            blp_cache = self.blp_cache
+        audit_rep = audit_parsed_model(parsed, blp_cache, resource_root=root)
         entry = (mtime, parsed, web_payload, audit_rep)
         with self._lock:
-            self._model_cache[norm] = entry
+            self._model_cache[cache_key] = entry
         return entry
+
+    def _list_d7rsc_models(self) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
+        counts = {
+            "d7rsc": 0,
+            "d7rsc_hero": 0,
+            "d7rsc_boss_unit": 0,
+            "d7rsc_effect": 0,
+            "d7rsc_prop": 0,
+            "d7rsc_fm3": 0,
+        }
+        if self.d7rsc_assets_dir is None or not self.d7rsc_assets_dir.is_dir():
+            return [], counts
+
+        curated_csv = (self.d7rsc_indexes_dir / "curated_index.csv") if self.d7rsc_indexes_dir else None
+        idx_files: List[Path] = []
+        using_curated = bool(curated_csv and curated_csv.is_file())
+        if using_curated and curated_csv is not None:
+            idx_files = [curated_csv]
+        elif self.d7rsc_indexes_dir is not None:
+            for fname in ("models_index.csv", "effects_index.csv"):
+                p = self.d7rsc_indexes_dir / fname
+                if p.is_file():
+                    idx_files.append(p)
+
+        stamp = max((p.stat().st_mtime for p in idx_files), default=self.d7rsc_assets_dir.stat().st_mtime)
+        with self._lock:
+            if self._d7rsc_catalog_cache and self._d7rsc_catalog_cache[0] == stamp:
+                return list(self._d7rsc_catalog_cache[1]), dict(self._d7rsc_catalog_cache[2])
+
+        items: List[Dict[str, Any]] = []
+        if using_curated and idx_files:
+            with idx_files[0].open("r", encoding="utf-8-sig", newline="") as f:
+                for row in csv.DictReader(f):
+                    rel = normalize_rel_path(row.get("path", ""))
+                    if not rel or not rel.lower().endswith(".mdx"):
+                        continue
+                    disk_file = self.d7rsc_assets_dir / rel
+                    if not disk_file.is_file():
+                        continue
+                    cat = (row.get("category") or "effect").strip()
+                    if cat in ("hero", "boss_unit"):
+                        atype = "hero"
+                    elif cat == "prop":
+                        atype = "prop"
+                    else:
+                        atype = "vfx"
+                    fmodes = row.get("filter_modes") or ""
+                    has_fm3 = "Additive" in fmodes
+                    items.append(
+                        {
+                            "path": f"{D7RSC_PREFIX}{rel}",
+                            "name": (row.get("display_name") or Path(rel).stem).strip(),
+                            "folder": (row.get("folder") or "D7RSC001").strip(),
+                            "source": "d7rsc",
+                            "d7Category": cat,
+                            "assetType": atype,
+                            "triangles": int(row.get("triangles") or 0),
+                            "emitters": int(row.get("pre2") or 0) + int(row.get("prem") or 0),
+                            "ribbons": int(row.get("ribb") or 0),
+                            "fileSize": int(row.get("bytes") or 0),
+                            "errors": 0,
+                            "warnings": 0,
+                            "hasFilterMode3": has_fm3,
+                            "mtime": 0.0,
+                        }
+                    )
+                    counts["d7rsc"] += 1
+                    ckey = f"d7rsc_{cat}"
+                    if ckey in counts:
+                        counts[ckey] += 1
+                    if has_fm3:
+                        counts["d7rsc_fm3"] += 1
+        elif idx_files:
+            seen: set[str] = set()
+            for csv_path in idx_files:
+                with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+                    for row in csv.DictReader(f):
+                        rel = normalize_rel_path(row.get("path", ""))
+                        if not rel or not rel.lower().endswith(".mdx") or rel.lower() in seen:
+                            continue
+                        disk_file = self.d7rsc_assets_dir / rel
+                        if not disk_file.is_file():
+                            continue
+                        seen.add(rel.lower())
+                        subcat = (row.get("subcategory") or "mdx_vfx").strip()
+                        if subcat == "character_unit":
+                            cat, atype = "hero", "hero"
+                        elif subcat == "prop_scene":
+                            cat, atype = "prop", "prop"
+                        else:
+                            cat, atype = "effect", "vfx"
+                        fmodes = row.get("filter_modes") or ""
+                        has_fm3 = "Additive" in fmodes
+                        parts = Path(rel).parts
+                        top_dir = parts[0] if len(parts) > 1 else "root"
+                        items.append(
+                            {
+                                "path": f"{D7RSC_PREFIX}{rel}",
+                                "name": Path(rel).stem,
+                                "folder": f"D7RSC001 / {top_dir}",
+                                "source": "d7rsc",
+                                "d7Category": cat,
+                                "assetType": atype,
+                                "triangles": int(row.get("triangles") or 0),
+                                "emitters": int(row.get("pre2") or 0) + int(row.get("prem") or 0),
+                                "ribbons": int(row.get("ribb") or 0),
+                                "fileSize": int(row.get("bytes") or 0),
+                                "errors": 0,
+                                "warnings": 0,
+                                "hasFilterMode3": has_fm3,
+                                "mtime": 0.0,
+                            }
+                        )
+                        counts["d7rsc"] += 1
+                        counts[f"d7rsc_{cat}"] += 1
+                        if has_fm3:
+                            counts["d7rsc_fm3"] += 1
+            order = {"hero": 0, "boss_unit": 1, "prop": 2, "effect": 3}
+            items.sort(key=lambda it: (order.get(it["d7Category"], 9), it["path"].lower()))
+        else:
+            for p in sorted(self.d7rsc_assets_dir.rglob("*.mdx")):
+                rel = p.relative_to(self.d7rsc_assets_dir).as_posix()
+                parts = Path(rel).parts
+                top_dir = parts[0] if len(parts) > 1 else "root"
+                items.append(
+                    {
+                        "path": f"{D7RSC_PREFIX}{rel}",
+                        "name": p.stem,
+                        "folder": f"D7RSC001 / {top_dir}",
+                        "source": "d7rsc",
+                        "d7Category": "effect",
+                        "assetType": "vfx",
+                        "triangles": 0,
+                        "emitters": 0,
+                        "ribbons": 0,
+                        "fileSize": p.stat().st_size,
+                        "errors": 0,
+                        "warnings": 0,
+                        "hasFilterMode3": False,
+                        "mtime": p.stat().st_mtime,
+                    }
+                )
+                counts["d7rsc"] += 1
+                counts["d7rsc_effect"] += 1
+
+        with self._lock:
+            self._d7rsc_catalog_cache = (stamp, items, counts)
+        return list(items), dict(counts)
 
     def list_models(self) -> Dict[str, Any]:
         mdxs = sorted(self.resource_dir.rglob("*.mdx")) if self.resource_dir.is_dir() else []
@@ -116,6 +326,7 @@ class VfxStudioBackend:
                         "path": rel,
                         "name": p.stem,
                         "folder": p.relative_to(self.resource_dir).parts[0] if len(p.relative_to(self.resource_dir).parts) > 1 else "root",
+                        "source": "project",
                         "assetType": atype,
                         "triangles": st["triangles"],
                         "emitters": st["emitters"],
@@ -137,6 +348,7 @@ class VfxStudioBackend:
                         "path": rel,
                         "name": p.stem,
                         "folder": "error",
+                        "source": "project",
                         "assetType": "vfx",
                         "triangles": 0,
                         "emitters": 0,
@@ -150,24 +362,35 @@ class VfxStudioBackend:
                     }
                 )
                 counts["all"] += 1
-        return {"resourceDir": str(self.resource_dir), "counts": counts, "models": items}
+
+        d7_items, d7_counts = self._list_d7rsc_models()
+        items.extend(d7_items)
+        counts.update(d7_counts)
+        return {
+            "resourceDir": str(self.resource_dir),
+            "d7rscDir": str(self.d7rsc_dir) if self.d7rsc_dir else "",
+            "counts": counts,
+            "models": items,
+        }
 
     def get_model_payload(self, rel_path: str) -> Dict[str, Any]:
+        source, root, target = self._safe_resolve_mdx(rel_path)
         mtime, parsed, web_payload, audit_rep = self._load_model_entry(rel_path)
-        src = self.resource_dir / parsed["sourcePath"]
+        prefix = D7RSC_PREFIX if source == "d7rsc" else ""
         paired_portrait = None
         paired_hero = None
         if parsed["assetType"] == "hero":
-            cand = src.with_name(src.stem + "_Portrait.mdx")
+            cand = target.with_name(target.stem + "_Portrait.mdx")
             if cand.is_file():
-                paired_portrait = cand.relative_to(self.resource_dir).as_posix()
-        elif parsed["assetType"] == "portrait" and src.stem.endswith("_Portrait"):
-            cand = src.with_name(src.stem[: -len("_Portrait")] + ".mdx")
+                paired_portrait = prefix + cand.relative_to(root).as_posix()
+        elif parsed["assetType"] == "portrait" and target.stem.endswith("_Portrait"):
+            cand = target.with_name(target.stem[: -len("_Portrait")] + ".mdx")
             if cand.is_file():
-                paired_hero = cand.relative_to(self.resource_dir).as_posix()
+                paired_hero = prefix + cand.relative_to(root).as_posix()
 
         return {
             "mtime": mtime,
+            "source": source,
             "model": web_payload,
             "audit": audit_rep,
             "pairedPortrait": paired_portrait,
@@ -175,20 +398,27 @@ class VfxStudioBackend:
         }
 
     def get_model_mtime_stamp(self, rel_path: str) -> Dict[str, Any]:
-        target = self._safe_resolve_mdx(rel_path)
+        source, _root, target = self._safe_resolve_mdx(rel_path)
         max_mtime = target.stat().st_mtime
-        _, parsed, _, _ = self._load_model_entry(rel_path)
+        _, parsed, web_payload, _ = self._load_model_entry(rel_path)
+        blp_cache = (self._get_d7rsc_blp_cache() or self.blp_cache) if source == "d7rsc" else self.blp_cache
         for tex in parsed.get("textures", []):
             tp = tex.get("path", "")
             if tp:
-                hit = self.blp_cache.lookup(tp)
+                hit = blp_cache.lookup(tp)
                 if hit and hit.is_file():
                     tm = hit.stat().st_mtime
                     if tm > max_mtime:
                         max_mtime = tm
-        return {"path": parsed["sourcePath"], "stamp": max_mtime}
+        return {"path": web_payload["sourcePath"], "stamp": max_mtime}
 
-    def get_texture_png(self, tex_path: str, repl_id: int = 0) -> bytes:
+    def get_texture_png(self, tex_path: str, repl_id: int = 0, source: str = "project") -> bytes:
+        if source == "d7rsc":
+            d7_cache = self._get_d7rsc_blp_cache()
+            if d7_cache is not None:
+                _im, png_bytes, _arr, is_real, _valid = d7_cache.resolve(tex_path, replaceable_id=repl_id)
+                if is_real or repl_id != 0:
+                    return png_bytes
         _im, png_bytes, _arr, _is_real, _valid = self.blp_cache.resolve(tex_path, replaceable_id=repl_id)
         return png_bytes
 
@@ -253,7 +483,8 @@ def _make_handler(backend: VfxStudioBackend):
                 if path == "/api/texture":
                     tex_path = (qs.get("path") or [""])[0]
                     repl = int((qs.get("repl") or ["0"])[0])
-                    png_bytes = backend.get_texture_png(tex_path, repl_id=repl)
+                    src_kind = (qs.get("source") or ["project"])[0]
+                    png_bytes = backend.get_texture_png(tex_path, repl_id=repl, source=src_kind)
                     self._send_bytes(png_bytes, "image/png")
                     return
 
@@ -309,8 +540,9 @@ def create_server(
     port: int = 8776,
     resource_dir: Optional[Path] = None,
     mpq_dir: Optional[Path] = None,
+    d7rsc_dir: Optional[Path] = None,
 ) -> Tuple[ThreadingHTTPServer, VfxStudioBackend]:
-    backend = VfxStudioBackend(resource_dir=resource_dir, mpq_dir=mpq_dir)
+    backend = VfxStudioBackend(resource_dir=resource_dir, mpq_dir=mpq_dir, d7rsc_dir=d7rsc_dir)
     httpd = ThreadingHTTPServer((host, port), _make_handler(backend))
     return httpd, backend
 
@@ -321,11 +553,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=8776)
     parser.add_argument("--resource-dir", default=str(REPO_ROOT / "map" / "resource"))
     parser.add_argument("--mpq-dir", default="", help="Optional unpacked War3 MPQ texture folder")
+    parser.add_argument(
+        "--d7rsc-dir",
+        default="",
+        help="Optional extracted D7RSC001 folder (defaults to local D7RSC001-Study/Extracted if present)",
+    )
     parser.add_argument("--open", action="store_true", help="Open browser automatically")
     args = parser.parse_args(argv)
 
     mpq = Path(args.mpq_dir).resolve() if args.mpq_dir else None
-    httpd, _backend = create_server(args.host, args.port, Path(args.resource_dir), mpq_dir=mpq)
+    d7 = Path(args.d7rsc_dir).resolve() if args.d7rsc_dir else None
+    httpd, _backend = create_server(args.host, args.port, Path(args.resource_dir), mpq_dir=mpq, d7rsc_dir=d7)
     actual_port = httpd.server_address[1]
     url = f"http://{args.host}:{actual_port}/"
     print(f"[vfx_studio] WebGL2 Studio running at {url}  (Ctrl+C to stop)")

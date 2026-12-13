@@ -170,6 +170,8 @@ do
     local boss = assert(mode.spawnScheduledBoss(4))
     local north = w.load("config.spire_rooms_cfg").byId.arena_main.fountains[1]
     hero.x, hero.y, hero.hp = north.x, north.y, 100
+    -- 网关桩不模拟原生追击，保持封泉与回响测试处于交战距离内。
+    boss.x, boss.y = hero.x + 500, hero.y
     mode.stepSimulation(0.5)
     assert(state.finalPhase == 1 and bossAI.isFountainSealed(1) and hero.hp == 100)
     local hit = {source=hero, target=boss, type="true", amount=boss.maxHp*0.45, spellCritMult=3, isSkill=true}
@@ -192,6 +194,7 @@ do
     bossAI.onHeroCast(cast)
     assert(#w.afterTimers == n+1, "echo has shared cooldown")
     hero.x, hero.y = 1100, 600
+    boss.x, boss.y = hero.x - 500, hero.y
     local hp = hero.hp
     w.step(2)
     assert(hero.hp == hp, "dodge at old position")

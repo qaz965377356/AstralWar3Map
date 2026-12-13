@@ -32,6 +32,7 @@ local Tactics = require "modules.spire_tactics"
 local FieldEvents = require "modules.spire_events"
 local Journal = require "modules.spire_journal"
 local AIPartner = require "modules.spire_ai_partner"
+local Astra = require "modules.spire_astra"
 local SpireWorld = require "modules.spire_world"
 local Coop = require "modules.spire_coop"
 local BossAI = require "modules.spire_boss_ai"
@@ -43,6 +44,8 @@ local Mode = {}
 local _state = nil
 local _tickTimer = nil
 local ARENA_SCOPE = "arena_main"
+-- w3i 中的敌方电脑位。首领不走中立敌对野怪的回营逻辑。
+local BOSS_PID = 11
 local MUSIC_PATH = [[resource\music\Starfall.mp3]]
 
 local function chooseHero(pool, previous)
@@ -86,6 +89,7 @@ local function resetState(humanPids)
         bossCores = {},
         bossStaggerRemain = 0,
         spawnTimer = 0,
+        pursuitTimer = 0,
         eliteTimer = 0,
         eventIndex = 1,
         eventsWon = 0,
@@ -136,6 +140,21 @@ local function formatPidNames(pids)
     return table.concat(out, "、")
 end
 
+local function evolutionEffect(passive)
+    local card = passive.card
+    if card then
+        return card.benefit .. "\n|cffc0d0df" .. card.trigger .. "|r"
+    end
+    -- 旧卡仍从描述拆行，结构化卡片可以独立调整文案。
+    local benefits, trigger = passive.desc:match("^(.-)。(.*)$")
+    if not benefits then benefits, trigger = passive.desc:match("^(.-)；(.*)$") end
+    if not benefits then return passive.desc end
+    local stats, lines = {}, {}
+    for stat in (benefits .. "、"):gmatch("(.-)、") do stats[#stats + 1] = stat end
+    for j = 1, #stats, 2 do lines[#lines + 1] = table.concat(stats, "    ", j, math.min(j+1, #stats)) end
+    return table.concat(lines, "\n") .. "\n|cffc0d0df" .. trigger .. "|r"
+end
+
 ---根据当前英雄与历史已选英雄构建 3 选 1 进化候选（确保至少 1 名近战 + 1 名远程，排除当前英雄）
 local function buildEvolutionChoices(pid, previousChoices)
     local curHeroId = (_state and _state.heroChoices[pid]) or Balance.defaultHeroId
@@ -182,21 +201,16 @@ local function buildEvolutionChoices(pid, previousChoices)
         local hc = Balance.heroes[hid]
         local isFusion = hid == fusion
         local action = isFusion and "|cff8cd5bc融合   /   保留当前技能|r"
-            or ("|cff9bd1e7转职   /   " .. hc.styleLabel .. "  " .. hc.roleLabel .. "|r")
+            or "|cff9bd1e7转职   /   替换当前技能|r"
         local passive = hc.evoPassive
-        -- 将数值与触发条件分行，避免百分号或标点落在下一行开头。
-        local benefits, trigger = passive.desc:match("^(.-)。(.*)$")
-        if not benefits then benefits, trigger = passive.desc:match("^(.-)；(.*)$") end
-        local effect = passive.desc
-        if benefits then
-            local stats = {}
-            for stat in (benefits .. "、"):gmatch("(.-)、") do stats[#stats + 1] = stat end
-            local lines = {}
-            for j = 1, #stats, 2 do lines[#lines + 1] = table.concat(stats, "    ", j, math.min(j+1, #stats)) end
-            effect = table.concat(lines, "\n") .. "\n|cffc0d0df" .. trigger .. "|r"
+        local detail
+        if isFusion then
+            detail = "获得" .. hc.name .. "的被动\n\n" .. evolutionEffect(passive)
+        else
+            local benefit = owned[hid] and ("|cffe8ca90已继承 " .. passive.shortName .. "|r\n" .. hc.tag)
+                or ("|cffe8ca90获得 " .. passive.shortName .. "|r\n" .. evolutionEffect(passive))
+            detail = hc.styleLabel .. " · " .. hc.roleLabel .. " · 保留原被动\n" .. benefit
         end
-        local detail = owned[hid] and ("|cffe8ca90已继承 " .. passive.shortName .. "|r\n" .. hc.tag)
-            or ("|cffe8ca90" .. passive.shortName .. "|r\n" .. effect)
         items[#items + 1] = {
             id = (isFusion and "fusion_" or "evo_to_") .. hid,
             fusion = isFusion,
@@ -206,9 +220,10 @@ local function buildEvolutionChoices(pid, previousChoices)
             name = hc.name,
             rarity = 4,
             icon = hc.icon,
-            desc = action .. "\n\n" .. detail,
+            desc = action .. "\n" .. detail,
             apply = function(p)
-                if isFusion then Mode.fusePassive(p, hid) else Mode.evolveHero(p, hid) end
+                if isFusion then return Mode.fusePassive(p, hid) end
+                return Mode.evolveHero(p, hid)
             end,
         }
     end
@@ -293,7 +308,8 @@ local function watchPartyDefense(unit, pid)
             Coop.recordTaken(pid, net)
             if net > 0 then Tactics.hurt(target) end
         end
-        if absorbed > 0 then
+        -- 密集受击时直接结算净伤害，避免同帧下一击先于延时补血落地。
+        if absorbed > 0 and not (Bridge.Unit.setEventDamage and Bridge.Unit.setEventDamage(net)) then
             CombatNative.applyDamageAbsorption(target, amount, absorbed, false)
         end
     end)
@@ -384,17 +400,13 @@ function Mode.evolveHero(pid, targetHeroId)
         return false, "invalid_hero"
     end
     local oldHero = Entity.getHero(pid)
-    if not oldHero then
+    if not oldHero or not Bridge.Unit.isAlive(oldHero) then
         return false, "no_hero"
     end
     local oldSt = SpireSkills.getState(oldHero)
     local oldHeroId = (oldSt and oldSt.heroId) or _state.heroChoices[pid] or Balance.defaultHeroId
 
-    -- 1. 继承原英雄专属进化被动，同时也激活目标新英雄本身的进化被动光环
-    grantInheritedPassive(pid, oldHeroId)
-    grantInheritedPassive(pid, targetHeroId)
-
-    -- 2. 快照旧英雄坐标、面向、等级、技能与血蓝比例
+    -- 在替换玩家绑定前保存坐标、面向、等级、技能与血蓝比例。
     local ox, oy = Bridge.Unit.getXY(oldHero)
     local facing = (Bridge.Unit.getFacing and Bridge.Unit.getFacing(oldHero)) or 270
     local oldMaxHp = math.max(1, Bridge.Unit.getMaxHp(oldHero) or (oldSt and oldSt.maxHpCache) or 600)
@@ -414,20 +426,11 @@ function Mode.evolveHero(pid, targetHeroId)
             r = oldSt.skills.r or 0,
         } or { q = 1 },
         flags = oldSt and oldSt.flags or {},
-        inheritedPassives = _state.inheritedPassives[pid],
         hpRatio = hpRatio,
         mpRatio = mpRatio,
     }
 
-    -- 3. 清理旧单位并原地生成新进化英雄（保持 equip / meta / evo 属性不丢失）
-    BuffManager.removeAll(oldHero)
-    SpireSkills.unregisterUnit(oldHero, { keepAttrs = true })
-    StatApplier.unregisterUnit(oldHero)
-    Entity.unregister(oldHero)
-    if Bridge.Unit.remove then
-        pcall(Bridge.Unit.remove, oldHero)
-    end
-
+    -- 先创建并绑定新英雄。失败时旧英雄、被动和待选卡均原样保留。
     local player = Bridge.Player.get(pid)
     local newHero = HeroRegistry.spawnHero(player, {
         id = targetHeroId,
@@ -437,8 +440,23 @@ function Mode.evolveHero(pid, targetHeroId)
         useDefaultApplier = false,
     })
     if not newHero then
+        Bridge.Player.msg(player, "转职未成功，已保留原英雄，请重新选牌。", 3)
         return false, "spawn_failed"
     end
+    BuffManager.removeAll(oldHero)
+    SpireSkills.unregisterUnit(oldHero, { keepAttrs = true })
+    StatApplier.unregisterUnit(oldHero)
+    Entity.unregister(oldHero)
+    if Bridge.Unit.remove then
+        pcall(Bridge.Unit.remove, oldHero)
+    end
+    -- 新建时旧英雄还占着原坐标，原生寻路可能将新单位挤到怪群中。
+    if ox and oy and Bridge.Unit.setXYKeepOrder then
+        Bridge.Unit.setXYKeepOrder(newHero, ox, oy)
+    end
+    grantInheritedPassive(pid, oldHeroId)
+    grantInheritedPassive(pid, targetHeroId)
+    snap.inheritedPassives = _state.inheritedPassives[pid]
     _state.heroChoices[pid] = targetHeroId
     advanceEvolution(pid)
 
@@ -447,6 +465,11 @@ function Mode.evolveHero(pid, targetHeroId)
     syncEvolutionAttrSources(pid, newHero)
     SpireSkills.transferState(snap, newHero, targetHeroId, { minHpRatio = 0.65, minMpRatio = 0.75 })
     watchPartyDefense(newHero, pid)
+    -- 选牌期间旧单位的盾可能耗尽。按新英雄的最终生命上限重新给一次转职保护。
+    SpireSkills.addShield(newHero, Bridge.Unit.getMaxHp(newHero) * Balance.survival.draftShieldPct,
+        Balance.survival.draftShieldDuration)
+    Bridge.Log.info("[转职]", pid, oldHeroId, targetHeroId, _state.elapsedSec,
+        "hp", Bridge.Unit.getHp(newHero), "tokens", _state.reviveTokens[pid])
 
     if Bridge.Player and type(Bridge.Player.selectUnit) == "function" then
         pcall(Bridge.Player.selectUnit, player, newHero)
@@ -615,6 +638,9 @@ function Mode.beginClimb()
     _state.currentRoomKind = "survival_arena"
 
     SpireSkills.setRoomBounds(arena.combatBounds)
+    if Bridge.Player.setCreepSleepEnabled then
+        Bridge.Player.setCreepSleepEnabled(Bridge.Player.get(12), false)
+    end
 
     for i = 1, #_state.humanPids do
         local pid = _state.humanPids[i]
@@ -656,6 +682,7 @@ function Mode.beginClimb()
 
     SpireWorld.clearRoomVisuals()
     SpireWorld.spawnArenaFountains(arena)
+    Astra.spawn(arena, _state.humanPids)
     SpireWorld.focusCameraOnRoom(_state.humanPids, "arena_main")
 
     Arena.startRoom({
@@ -861,6 +888,8 @@ local function setupSpawnedEnemy(u, room, sstats, opts)
         return
     end
     opts = opts or {}
+    if Bridge.Unit.prepareCreep then Bridge.Unit.prepareCreep(u) end
+    local eliteAction
     Entity.addTag(u, "enemy")
     if _state then
         local ePhys = opts.physRes
@@ -895,7 +924,7 @@ local function setupSpawnedEnemy(u, room, sstats, opts)
         labelElite(rec, opts.bounty)
         if Bridge.Unit.setScale then Bridge.Unit.setScale(u, 1.24, 1.24, 1.24) end
         if opts.archetype and _state then
-            EliteAI.register(u, {
+            eliteAction = EliteAI.register(u, {
                 archetypeId = opts.archetype.id,
                 room = room,
                 scope = ARENA_SCOPE,
@@ -905,7 +934,7 @@ local function setupSpawnedEnemy(u, room, sstats, opts)
         end
     end
     local unwatch = watchEnemyNativeHit(u, opts.isBoss)
-    if type(Bridge.Unit.issueAttackMove) == "function" then
+    if not opts.isBoss and type(Bridge.Unit.issueAttackMove) == "function" then
         local ax, ay = pickAttackTargetXY(room)
         Bridge.Unit.issueAttackMove(u, ax, ay)
     end
@@ -916,6 +945,7 @@ local function setupSpawnedEnemy(u, room, sstats, opts)
         _state.enemyMeta = _state.enemyMeta or {}
         _state.enemyMeta[u] = {
             unwatch = unwatch,
+            elite = eliteAction,
             kind = opts.isBoss and "boss" or (opts.affix and "elite" or "normal"),
             gold = opts.goldReward or (sstats and sstats.killGold or 12),
             exp = opts.expReward or (sstats and sstats.killExp or 20),
@@ -923,8 +953,40 @@ local function setupSpawnedEnemy(u, room, sstats, opts)
     end
 end
 
--- 8?8 ???????????????? 64 ?????????? 9 ????
-local function planHordePositions(room)
+-- 进攻旧坐标后可能停在空地。仅空闲怪重新追击，首领与精英蓄力由专属 AI 控制。
+local function resumeIdlePursuit(dt)
+    local U = Bridge.Unit
+    if not U.isIdle or not U.issueAttackMove then return end
+    _state.pursuitTimer = _state.pursuitTimer + dt
+    if _state.pursuitTimer < 1.5 then return end
+    _state.pursuitTimer = _state.pursuitTimer % 1.5
+    local targets = {}
+    for _, pid in ipairs(_state.humanPids) do
+        local hero = Entity.getHero(pid)
+        if hero and U.isAlive(hero) then
+            local x, y = U.getXY(hero)
+            targets[#targets+1] = {x=x, y=y}
+        end
+    end
+    if #targets == 0 then return end
+    for _, u in ipairs(Entity.listByTag("enemy")) do
+        local meta = _state.enemyMeta[u]
+        local canPursue = meta and meta.kind ~= "boss" and not (meta.elite and meta.elite.activeAction)
+        if (canPursue or Entity.hasTag(u, "summon")) and U.isAlive(u)
+            and U.isIdle(u) and not BuffManager.isPaused(u) then
+            local x, y = U.getXY(u)
+            local goal, best
+            for _, pos in ipairs(targets) do
+                local d = (pos.x - x)^2 + (pos.y - y)^2
+                if not best or d < best then goal, best = pos, d end
+            end
+            U.issueAttackMove(u, goal.x, goal.y)
+        end
+    end
+end
+
+-- 普通潮与首领共用安全间距，实际选点策略各自独立。
+local function spawnClearance(room)
     local avoid = {}
     local function reserve(x, y, radius)
         avoid[#avoid + 1] = { x = x, y = y, r2 = radius * radius }
@@ -953,6 +1015,11 @@ local function planHordePositions(room)
         end
         return true
     end
+    return free, reserve
+end
+
+local function planHordePositions(room)
+    local free, reserve = spawnClearance(room)
     return function()
         for _ = 1, 64 do
             local n = _state.sectorCursor
@@ -970,6 +1037,48 @@ local function planHordePositions(room)
                     return x, y
                 end
             end
+        end
+    end
+end
+
+-- 首领在队长附近入场；队长倒地时按同步玩家顺序寻找存活队友。
+-- 独立于刷潮游标，先找未占用的格子，拥挤时仍保留全部安全间距。
+local function bossPosition(room)
+    local free = spawnClearance(room)
+    local bounds = room.combatBounds
+    local occupied = {}
+    local function cell(x, y)
+        return math.floor(x / 600) .. "/" .. math.floor(y / 600)
+    end
+    for _, u in ipairs(_state.roomEnemies) do
+        if Bridge.Unit.isAlive(u) then occupied[cell(Bridge.Unit.getXY(u))] = true end
+    end
+    local function near(pid)
+        local hero = Entity.getHero(pid)
+        if not hero or not Bridge.Unit.isAlive(hero) then return end
+        local hx, hy = Bridge.Unit.getXY(hero)
+        local fallbackX, fallbackY
+        for _, radius in ipairs({600, 720, 510, 840}) do
+            for i = 0, 15 do
+                local a = i * math.pi / 8
+                local x = math.floor(hx + radius * math.cos(a) + 0.5)
+                local y = math.floor(hy + radius * math.sin(a) + 0.5)
+                if x >= bounds.minX + 280 and x <= bounds.maxX - 280
+                    and y >= bounds.minY + 280 and y <= bounds.maxY - 280
+                    and free(x, y) and (not Bridge.Unit.canStandAt or Bridge.Unit.canStandAt(x, y)) then
+                    if not occupied[cell(x, y)] then return x, y end
+                    if not fallbackX then fallbackX, fallbackY = x, y end
+                end
+            end
+        end
+        return fallbackX, fallbackY
+    end
+    local x, y = near(_state.leaderPid)
+    if x then return x, y end
+    for _, pid in ipairs(_state.humanPids) do
+        if pid ~= _state.leaderPid then
+            x, y = near(pid)
+            if x then return x, y end
         end
     end
 end
@@ -1087,7 +1196,7 @@ function Mode.spawnScheduledBoss(bossIdx)
     local scaledHp = math.max(500, math.floor(sched.hp * diff.hpMult * bossScale))
     local scaledAtk = math.max(20, math.floor(sched.atk * diff.atkMult * party.atk))
 
-    local bx, by = planHordePositions(room)()
+    local bx, by = bossPosition(room)
     if not bx then return nil end
     local spawned = Arena.spawnWave(ARENA_SCOPE, {
         {
@@ -1101,7 +1210,7 @@ function Mode.spawnScheduledBoss(bossIdx)
             scale = sched.scale,
             tags = { enemy = true, boss = true },
         },
-    }, Bridge.Player.get(12))
+    }, Bridge.Player.get(BOSS_PID))
     local boss = spawned[1]
     if not boss then
         return nil
@@ -1184,7 +1293,7 @@ local function challengeBoss(player, expected)
     end
 end
 
----向任意存活英雄附近驱赶迷失敌军，防无限刷潮外围卡死
+---检查圣泉恢复与终焉核心阶段。
 local function checkFountainsAndCores(dt)
     local room = RoomsCfg.byId.arena_main
     local fRad = (Balance.survival.horde and Balance.survival.horde.fountainRadius) or 260
@@ -1328,6 +1437,7 @@ function Mode.stepSimulation(dt)
 
     -- 4. 驱动精英技能与词缀（再生/元素盾/雷棘）
     EliteAI.tick(stepDt)
+    resumeIdlePursuit(stepDt)
     for i = 1, #(_state.eliteRecords or {}) do
         local rec = _state.eliteRecords[i]
         if rec.unit and Bridge.Unit.isAlive(rec.unit) and rec.affix then
@@ -1420,7 +1530,7 @@ function Mode.stepSimulation(dt)
     end
 end
 
----复活币同步消耗，只有生还者或可执行的伙伴救援能阻止团灭。
+---原生复活仍待确认时，先让死亡事件退出。下一次同步步进再检查团灭。
 function Mode.checkPartyDefeat(deadUnit)
     if not _state or Match.isOver() or _state.floor <= 0 then
         return false
@@ -1428,7 +1538,7 @@ function Mode.checkPartyDefeat(deadUnit)
     for i = 1, #_state.humanPids do
         local pid = _state.humanPids[i]
         local h = Entity.getHero(pid)
-        if h and h ~= deadUnit and Bridge.Unit.isAlive(h) then
+        if h and (Bridge.Unit.isAlive(h) or Coop.isReviving(pid, h)) then
             return false
         end
     end
@@ -1436,6 +1546,8 @@ function Mode.checkPartyDefeat(deadUnit)
     if aiUnit and aiUnit ~= deadUnit and Bridge.Unit.isAlive(aiUnit) and not AIPartner.get().rescueUsedInRoom then
         return false
     end
+    Bridge.Log.info("[团灭]", _state.elapsedSec, "players", #_state.humanPids,
+        "AI", aiUnit ~= nil and Bridge.Unit.isAlive(aiUnit))
     Mode.finishMatch("defeat")
     return true
 end
@@ -1540,6 +1652,7 @@ function Mode.finishMatch(outcome)
     if _state.labelTimer then _state.labelTimer.cancel() end
     for _, rec in ipairs(_state.eliteRecords) do removeEliteLabel(rec) end
     EliteAI.clear()
+    Astra.destroy()
     BossAI.clear()
     for i = 1, #_state.humanPids do
         local h = Entity.getHero(_state.humanPids[i])
@@ -1674,7 +1787,7 @@ function Mode.start()
     if #humanPids == 1 then
         allyPids[#allyPids + 1] = soloAiPid
     end
-    Team.presetPvE(allyPids, { 12 }, {
+    Team.presetPvE(allyPids, { 12, BOSS_PID }, {
         allySpawns = { { x = arena.heroSpawn.x, y = arena.heroSpawn.y } },
     })
     if #humanPids == 1 and Bridge.Player.setAlliance then
@@ -1891,16 +2004,19 @@ function Mode.start()
 
         local pid = Entity.getHeroPid(victim)
         if pid ~= nil then
+            if Bridge.Unit.isAlive(victim) or Coop.isReviving(pid, victim) then return end
             _state.fallen[pid] = true
             _state.resonance[pid].kills = 0
             _state.resonance[pid].attacks = 0
             _state.resonance[pid].pending = {}
-            if Synergy.tryCheatDeath(pid, victim) then return end
-            if Coop.onHeroDowned(pid, victim, _state.reviveTokens, _state.humanPids) == "token_revived" then
-                return
-            end
+            if Synergy.tryCheatDeath(pid, victim) and Bridge.Unit.isAlive(victim) then return end
+            local result = Coop.onHeroDowned(pid, victim, _state.reviveTokens, _state.humanPids)
+            Bridge.Log.info("[阵亡]", pid, _state.heroChoices[pid], _state.elapsedSec,
+                "killer", killer and Bridge.Unit.typeId and Bridge.Unit.typeId(killer) or 0,
+                result, "tokens", _state.reviveTokens[pid])
+            if result == "token_revived" or result == "reviving" then return end
         end
-        Mode.checkPartyDefeat(victim)
+        if pid ~= nil or victim == AIPartner.getUnit() then Mode.checkPartyDefeat(victim) end
     end)
 
     -- 玩家断线/离开监听

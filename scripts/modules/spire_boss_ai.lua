@@ -99,21 +99,57 @@ local function playSfx(path, x, y)
     end
 end
 
-local function collectAliveAllies(humanPids, includeAI)
+-- 只用同步坐标判断交战距离，不读取本地镜头或可见性。
+local CAST_RANGE = 900
+local function inRange(boss, unit)
+    local x, y = Bridge.Unit.getXY(boss)
+    return dist(x, y, Bridge.Unit.getXY(unit)) <= CAST_RANGE
+end
+
+local function collectAliveAllies(humanPids, includeAI, nearBoss)
     local out = {}
     for i = 1, #(humanPids or {}) do
         local h = Entity.getHero(humanPids[i])
-        if h and Bridge.Unit.isAlive(h) then
+        if h and Bridge.Unit.isAlive(h) and (not nearBoss or inRange(nearBoss, h)) then
             out[#out + 1] = h
         end
     end
     if includeAI then
         local ai = AIPartner.getUnit()
-        if ai and Bridge.Unit.isAlive(ai) then
+        if ai and Bridge.Unit.isAlive(ai) and (not nearBoss or inRange(nearBoss, ai)) then
             out[#out + 1] = ai
         end
     end
     return out
+end
+
+-- 攻击单位以跟随移动目标。保留近距离仇恨，避免每帧重发指令打断普攻前摇。
+local function pursue(c, dt)
+    if BuffManager.isPaused(c.boss) then
+        c.focus = nil
+        return
+    end
+    local bx, by = Bridge.Unit.getXY(c.boss)
+    local target, best, current
+    for _, hero in ipairs(collectAliveAllies(c.humanPids, false)) do
+        local d = dist(bx, by, Bridge.Unit.getXY(hero))
+        if hero == c.focus then current = d end
+        if not best or d < best then target, best = hero, d end
+    end
+    if current and current <= CAST_RANGE and current <= best + 160 then target = c.focus end
+    local debuff = BuffManager.get(c.boss, "hawke_vuln")
+    local taunt = debuff and debuff.data and debuff.data.tauntBy
+    if taunt and Bridge.Unit.isAlive(taunt) then target = taunt end
+    c.orderCd = (c.orderCd or 0) - dt
+    if target and (target ~= c.focus or c.orderCd <= 0) then
+        if Bridge.Unit.issueAttackTarget then
+            Bridge.Unit.issueAttackTarget(c.boss, target)
+        elseif Bridge.Unit.issueAttackMove then
+            Bridge.Unit.issueAttackMove(c.boss, Bridge.Unit.getXY(target))
+        end
+        c.orderCd = 2
+    end
+    c.focus = target
 end
 
 -- 按最大生命补足高成长局的威胁，提前挑战时封顶，再走护盾和双抗。
@@ -198,6 +234,7 @@ function BossAI.start(bossUnit, floor, room, humanPids, fstats)
         chain = nil,    -- { u1, u2, anchorX, anchorY, fx1, fx2, remain }
         sanctuary = nil, -- { x, y, rad }
     }
+    pursue(_ctx, 0)
     return _ctx
 end
 
@@ -243,6 +280,7 @@ function BossAI.triggerCharge(targetX, targetY)
     local c = _ctx
     local boss = c.boss
     local cx, cy = clampToRoom(targetX, targetY, c.room)
+    if dist(cx, cy, Bridge.Unit.getXY(boss)) > CAST_RANGE then return false end
     local bcfg = c.fstats.boss
     local chargeDmg = math.floor((bcfg.atk or 215) * 1.35)
 
@@ -296,7 +334,8 @@ function BossAI.triggerFrostShare(targetUnit)
     local tx, ty = Bridge.Unit.getXY(targetUnit)
     tx, ty = clampToRoom(tx or c.room.cx, ty or c.room.cy, c.room)
     local totalDmg = math.floor((bcfg.atk or 470) * (bcfg.shockMult or 2.15))
-    local solo = #collectAliveAllies(c.humanPids, true) < 2
+    if not inRange(boss, targetUnit) then return false end
+    local solo = #collectAliveAllies(c.humanPids, true, boss) < 2
     local ringFx = trackFx(solo and VFX.telegraph or VFX.frostRing, tx, ty, 260 / 200.0)
     c.share = { unit = targetUnit, fx = ringFx, solo = solo }
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
@@ -363,6 +402,7 @@ function BossAI.triggerIcePrison(targetHero)
         return false
     end
     local c = _ctx
+    if not inRange(c.boss, targetHero) then return false end
     local hx, hy = Bridge.Unit.getXY(targetHero)
     hx, hy = clampToRoom((hx or c.room.cx) + 60, hy or c.room.cy, c.room)
     local prisonHp = math.max(300, math.floor((c.fstats.mobHp or 2000) * 0.75))
@@ -452,6 +492,8 @@ function BossAI.triggerAbyssChain(u1, u2)
         return false
     end
     local c = _ctx
+    if not inRange(c.boss, u1) then return false end
+    if u2 and Bridge.Unit.isAlive(u2) and not inRange(c.boss, u2) then u2 = nil end
     local x1, y1 = Bridge.Unit.getXY(u1)
     local ax, ay = x1 or c.room.cx, y1 or c.room.cy
     if u2 == nil or not Bridge.Unit.isAlive(u2) then
@@ -489,7 +531,7 @@ function BossAI.triggerDoomMeteor()
     end
     local c = _ctx
     local boss = c.boss
-    local allies = collectAliveAllies(c.humanPids, false)
+    local allies = collectAliveAllies(c.humanPids, false, boss)
     if #allies == 0 then return false end
     local x, y = Bridge.Unit.getXY(allies[c.targetCursor % #allies + 1])
     local safeX, safeY = clampToRoom(x + (x > c.room.cx and -390 or 390), y, c.room)
@@ -613,7 +655,7 @@ function BossAI.onHeroCast(event)
     local c = _ctx
     if not c or not c.finalPhase or c.finalPhase < 3 or event.isAI or not event.slot
         or event.slot == "d" or not event.unit or c.echoCd > 0 or BuffManager.isPaused(c.boss)
-        or not Bridge.Unit.isAlive(c.boss) then return end
+        or not Bridge.Unit.isAlive(c.boss) or not inRange(c.boss, event.unit) then return end
     c.echoCd = 4
     local x, y = Bridge.Unit.getXY(event.unit)
     local radius = event.slot == "r" and 420 or 280
@@ -633,7 +675,7 @@ local function tickFinal(c, dt, state, humans)
             Bridge.Player.broadcast("【终焉狂暴】每 3 秒落下一轮冲击，散开并持续移动！", 4)
         end
     end
-    if BuffManager.isPaused(c.boss) then return end
+    if #humans == 0 or BuffManager.isPaused(c.boss) then return end
     c.meteorTimer = c.meteorTimer + dt
     if c.meteorTimer >= 19 and c.finalPhase < 4 then
         c.meteorTimer = 0
@@ -723,15 +765,15 @@ function BossAI.tick(dt, modeState)
         end
     end
 
-    local aliveHumans = collectAliveAllies(c.humanPids, false)
-    if #aliveHumans == 0 or _ctx ~= c or not Bridge.Unit.isAlive(boss) then
-        return
-    end
+    if _ctx ~= c or not Bridge.Unit.isAlive(boss) then return end
+    pursue(c, dt)
+    local aliveHumans = collectAliveAllies(c.humanPids, false, boss)
 
     if c.fstats.boss.isFinal then
         tickFinal(c, dt, modeState, aliveHumans)
         return
     end
+    if #aliveHumans == 0 or BuffManager.isPaused(boss) then return end
     c.shockTimer = c.shockTimer + dt
     c.specialTimer = c.specialTimer + dt
     c.meteorTimer = c.meteorTimer + dt
@@ -771,7 +813,7 @@ function BossAI.tick(dt, modeState)
         BossAI.triggerCharge(fx or c.room.cx, fy or c.room.cy)
     elseif c.act == 2 and c.specialTimer >= 15.0 then
         c.specialTimer = 0
-        local allAllies = collectAliveAllies(c.humanPids, true)
+        local allAllies = collectAliveAllies(c.humanPids, true, boss)
         if #allAllies >= 2 then
             c.targetCursor = (c.targetCursor % #aliveHumans) + 1
             BossAI.triggerIcePrison(aliveHumans[c.targetCursor])

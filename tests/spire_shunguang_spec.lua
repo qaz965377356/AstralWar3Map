@@ -32,7 +32,7 @@ do
     assert(st.swordForce == 6 and st.shield == math.floor(hero.maxHp*.22))
     local mana = st.mana
     cast("e")
-    assert(hero.anim == "spell slam")
+    assert(hero.anim == "spell throw")
     assert(st.mana == mana - 36 + 25 and st.swordForce == 2 and not hero.alternate)
     local hp = enemy.hp
     w.step(.44)
@@ -49,11 +49,13 @@ end
 do
     local w, api, hero, st, enemy, cast = arena()
     cast("r")
-    w.step(.74)
+    w.step(.19)
     assert(hero.anim == "spell channel")
     w.step(.01)
     assert(hero.anim == "spell slam")
-    w.step(.40)
+    w.step(.60)
+    assert(hero.flySpeed > 400 and hero.anim == "spell slam")
+    w.step(.35)
     assert(hero.flyHeight == 0 and hero.anim == "spell slam")
     assert(not st.swordFields.r)
 end
@@ -63,8 +65,9 @@ do
     cast("r")
     w.step(.52)
     cast("q")
+    assert(hero.flyHeight == 0 and st.swordFields.r, "new pose lands, field survives")
     w.step(.65)
-    assert(hero.anim == "attack", "late R must not override the new animation")
+    assert(hero.anim == "attack slam", "late R must not override the new animation")
     assert(hero.flyHeight == 0 and not st.swordFields.r)
 end
 
@@ -125,4 +128,93 @@ do
     w.step(2)
     assert(enemy.hp == hp and hero.flyHeight == 0 and st.swordForce == 0)
 end
-print("PASS  H012 force, awakenings, native gates, multi-hit timing, cancellation, AI")
+-- 通过正式的技能事件、世界转发和导演观察音画，不在测试中自行判定连携。
+local function feedback()
+    local w, api, hero, st, enemy, cast = arena()
+    local events, steps, sounds = {}, {}, {}
+    w.B.PlaySoundAt = function(path,x,y) sounds[#sounds+1] = {path=path,x=x,y=y} end
+    local bus = w.load("core.event_bus")
+    bus.on("ON_SPELL_CAST", function(e) events[#events+1] = e end)
+    bus.on("ON_SWORD_FIELD_STEP", function(e) steps[#steps+1] = e end)
+    w.load("modules.spire_world").init()
+    return w, api, hero, st, enemy, cast, events, steps, sounds
+end
+
+local function count(list, suffix)
+    local total = 0
+    for _, item in ipairs(list) do
+        if item.path:sub(-#suffix) == suffix then total = total + 1 end
+    end
+    return total
+end
+
+for _, reason in ipairs({"pack","empty","other","expired","player"}) do
+    local w, api, hero, st, a, cast, events, steps, sounds = feedback()
+    local b = w.B.Unit.create(12,"nfoo",235,0)
+    w.B.Unit.setMaxHp(b,100000,true)
+    a.x = 177
+    cast("q",reason == "pack" and {b,a,a} or {a})
+    assert(st.swordForce == 2)
+    if reason == "expired" then api.tick(4) end
+    if reason == "player" then
+        local other = w.B.Unit.create(1,"H012",0,0,0)
+        local state = api.registerUnit(other,{heroId="H012",pid=1})
+        state.skills.w = 1
+        assert(api.cast(other,"w",{tx=200,ty=0,enemies={a}}))
+        assert(state.swordForce == 2 and st.swordForce == 2)
+    else
+        cast("w", reason == "empty" and {} or reason == "other" and {b} or {b,a,a})
+    end
+    local expected = reason == "pack" and 1 or 0
+    assert(count(sounds,"MetalHeavySliceMetal1.wav") == 2, "Q and W starts")
+    assert(count(sounds,"EchoChime.wav") == expected, reason)
+    assert(count(w.B.Effect._timed,"EchoFlash.mdx") == expected, reason)
+    local labels = 0
+    for _, tag in ipairs(w.B.Effect._floats) do
+        if tag.txt:find("照影") then
+            assert(tag.opt.visibleTo == 0 and tag.x == a.x and tag.txt:find("×2"))
+            labels = labels + 1
+        end
+    end
+    assert(labels == expected)
+    if expected == 1 then
+        assert(sounds[3].x == a.x and sounds[3].y == a.y)
+        assert(st.swordForce == 6 and st.shield == math.floor(hero.maxHp*.12))
+        local mana = st.mana
+        cast("e",{a,b})
+        assert(events[3].fullSwordForce and st.swordForce == 0 and st.mana == mana-36+25)
+        assert(count(w.B.Effect._timed,"SixfoldSeal.mdx") == 1)
+        w.step(.44)
+        assert(#steps == 0)
+        w.step(.01)
+        assert(#steps == 1 and steps[1].hits == 2 and steps[1].final)
+        assert(count(sounds,"MetalHeavyChopFlesh1.wav") == 1)
+    end
+    assert(#w.errors == 0,w.errors[1])
+end
+
+for _, reason in ipairs({"empty","death","swap","end","overwrite","both","blocked"}) do
+    local w, api, hero, st, enemy, cast, events, steps, sounds = feedback()
+    local slot = reason == "empty" and "e" or "r"
+    cast(slot)
+    if slot == "e" then
+        assert(events[1].fullSwordForce == false and count(w.B.Effect._timed,"SixfoldSeal.mdx") == 0)
+        enemy.x = 1500
+    end
+    w.step(.24)
+    if reason == "death" then hero.hp = 0
+    elseif reason == "swap" then api.unregisterUnit(hero)
+    elseif reason == "end" then w.load("core.match_state").finish("defeat")
+    elseif reason == "overwrite" then st.cooldowns.r = 0; cast("r")
+    elseif reason == "both" then cast("e")
+    elseif reason == "blocked" then w.load("core.damage_pipeline").fire = function() return 0 end end
+    w.step(1.5)
+    local expected = (reason == "overwrite" or reason == "both") and 1 or 0
+    assert(count(sounds,"WarStompBirth1.wav") == expected, reason)
+    assert(count(sounds,"MetalHeavySliceMetal1.wav") == expected, reason)
+    assert(count(sounds,"MetalHeavyChopFlesh1.wav") == (reason == "both" and 1 or 0))
+    if reason == "empty" or reason == "blocked" then assert(steps[1].hits == 0)
+    elseif expected == 0 then assert(#steps == 0) end
+    assert(#w.errors == 0,w.errors[1])
+end
+print("PASS  H012 force, combo feedback, native gates, multi-hit timing, cancellation, AI")

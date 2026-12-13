@@ -8,6 +8,8 @@ const state = {
   mode: "asset", // "asset" | "skill"
   catalog: [],
   filter: "all",
+  d7SubFilter: "all",
+  d7Limit: 250,
   search: "",
   selectedPath: null,
   currentPayload: null,
@@ -240,16 +242,29 @@ function syncCamButtons() {
 
 function renderCatalog() {
   const listEl = el("assetList");
+  const subBar = el("d7SubTabs");
+  const isD7Mode = state.filter === "d7rsc";
+  if (subBar) subBar.classList.toggle("hidden", !isD7Mode);
+
   const q = state.search.trim().toLowerCase();
   const filtered = state.catalog.filter((it) => {
-    if (state.filter === "fm3" && !it.hasFilterMode3) return false;
-    if (state.filter !== "all" && state.filter !== "fm3" && it.assetType !== state.filter) return false;
-    if (q && !it.path.toLowerCase().includes(q) && !it.name.toLowerCase().includes(q)) return false;
+    const isD7Item = it.source === "d7rsc";
+    if (isD7Mode) {
+      if (!isD7Item) return false;
+      if (state.d7SubFilter === "fm3" && !it.hasFilterMode3) return false;
+      if (state.d7SubFilter !== "all" && state.d7SubFilter !== "fm3" && it.d7Category !== state.d7SubFilter) return false;
+    } else {
+      if (isD7Item) return false;
+      if (state.filter === "fm3" && !it.hasFilterMode3) return false;
+      if (state.filter !== "all" && state.filter !== "fm3" && it.assetType !== state.filter) return false;
+    }
+    if (q && !it.path.toLowerCase().includes(q) && !it.name.toLowerCase().includes(q) && !it.folder.toLowerCase().includes(q)) return false;
     return true;
   });
 
+  const visible = isD7Mode ? filtered.slice(0, state.d7Limit) : filtered;
   const groups = new Map();
-  for (const it of filtered) {
+  for (const it of visible) {
     if (!groups.has(it.folder)) groups.set(it.folder, []);
     groups.get(it.folder).push(it);
   }
@@ -265,17 +280,36 @@ function renderCatalog() {
       const row = document.createElement("div");
       row.className = "asset-item" + (it.path === state.selectedPath ? " selected" : "");
       const badges = [];
-      if (it.assetType === "hero") badges.push(`<span class="tag hero">HERO</span>`);
-      else if (it.assetType === "portrait") badges.push(`<span class="tag portrait">3D头像</span>`);
-      else if (it.assetType === "prop") badges.push(`<span class="tag prop">PROP</span>`);
-      if (it.hasFilterMode3) badges.push(`<span class="tag fm3">FM3</span>`);
-      if (it.errors > 0) badges.push(`<span class="tag err">${it.errors}E</span>`);
-      else if (it.warnings === 0) badges.push(`<span class="tag ok">OK</span>`);
+      if (it.source === "d7rsc") {
+        if (it.d7Category === "hero") badges.push(`<span class="tag d7char">英雄</span>`);
+        else if (it.d7Category === "boss_unit") badges.push(`<span class="tag d7boss">Boss</span>`);
+        else if (it.d7Category === "prop") badges.push(`<span class="tag d7prop">装饰</span>`);
+        else badges.push(`<span class="tag d7fx">特效</span>`);
+        if (it.hasFilterMode3) badges.push(`<span class="tag fm3">FM3</span>`);
+      } else {
+        if (it.assetType === "hero") badges.push(`<span class="tag hero">HERO</span>`);
+        else if (it.assetType === "portrait") badges.push(`<span class="tag portrait">3D头像</span>`);
+        else if (it.assetType === "prop") badges.push(`<span class="tag prop">PROP</span>`);
+        if (it.hasFilterMode3) badges.push(`<span class="tag fm3">FM3</span>`);
+        if (it.errors > 0) badges.push(`<span class="tag err">${it.errors}E</span>`);
+        else if (it.warnings === 0) badges.push(`<span class="tag ok">OK</span>`);
+      }
 
       row.innerHTML = `<span class="asset-name" title="${it.path}">${it.name}</span><span class="asset-badges">${badges.join("")}</span>`;
       row.addEventListener("click", () => loadModel(it.path));
       listEl.appendChild(row);
     }
+  }
+
+  if (isD7Mode && filtered.length > visible.length) {
+    const moreBtn = document.createElement("button");
+    moreBtn.className = "load-more-btn";
+    moreBtn.textContent = `已显示 ${visible.length} / ${filtered.length} 条 · 点击加载更多 (+300)`;
+    moreBtn.addEventListener("click", () => {
+      state.d7Limit += 300;
+      renderCatalog();
+    });
+    listEl.appendChild(moreBtn);
   }
 }
 
@@ -307,7 +341,10 @@ function renderInspector(payload) {
   const audit = payload.audit;
   const st = m.stats;
 
-  el("hudModelTitle").textContent = `${m.sourcePath}  [${m.assetType.toUpperCase()}]`;
+  const srcPrefix = m.assetSource === "d7rsc" ? "D7RSC001 · " : "";
+  const catItem = state.catalog.find((it) => it.path === m.sourcePath);
+  const titleLabel = (catItem && catItem.source === "d7rsc" && catItem.name) ? `${catItem.name} (${m.sourcePath})` : m.sourcePath;
+  el("hudModelTitle").textContent = `${titleLabel}  [${srcPrefix}${m.assetType.toUpperCase()}]`;
   el("hudHint").textContent = "左键旋转 · 右键/Shift拖动平移 · 滚轮缩放 · Space 播放/暂停 · B 切换 DX9/AddAlpha";
 
   const jumpBar = el("pairedJumpBar");
@@ -374,7 +411,9 @@ function renderInspector(payload) {
     .map((t) => {
       const info = ta[String(t.id)] || {};
       const short = t.path ? t.path.split(/[\\/]/).pop() : `Repl#${t.replaceableId}`;
-      const src = `/api/texture?path=${encodeURIComponent(t.path || "")}&repl=${t.replaceableId || 0}&v=${encodeURIComponent(state.bustToken)}`;
+      const tSrc = t.source || m.assetSource || "";
+      const srcParam = tSrc ? `&source=${encodeURIComponent(tSrc)}` : "";
+      const src = `/api/texture?path=${encodeURIComponent(t.path || "")}&repl=${t.replaceableId || 0}&v=${encodeURIComponent(state.bustToken)}${srcParam}`;
       return `<div class="tex-card" title="${t.path || short}">
         <img class="tex-thumb" src="${src}" alt="${short}" />
         <div class="tex-name">${short}</div>
@@ -927,12 +966,25 @@ function wireControls() {
     const btn = ev.target.closest(".ftab");
     if (!btn) return;
     state.filter = btn.dataset.filter;
+    state.d7Limit = 250;
     document.querySelectorAll(".ftab").forEach((b) => b.classList.toggle("active", b === btn));
     renderCatalog();
   });
 
+  if (el("d7SubTabs")) {
+    el("d7SubTabs").addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".d7-subtab");
+      if (!btn) return;
+      state.d7SubFilter = btn.dataset.d7;
+      state.d7Limit = 250;
+      document.querySelectorAll(".d7-subtab").forEach((b) => b.classList.toggle("active", b === btn));
+      renderCatalog();
+    });
+  }
+
   el("searchInput").addEventListener("input", (ev) => {
     state.search = ev.target.value;
+    state.d7Limit = 250;
     renderCatalog();
   });
 
@@ -1123,9 +1175,22 @@ async function boot() {
   el("cntPortrait").textContent = c.portrait || 0;
   el("cntProp").textContent = c.prop || 0;
   el("cntFm3").textContent = c.fm3 || 0;
+  if (el("cntD7rsc")) {
+    const d7Total = c.d7rsc || 0;
+    el("cntD7rsc").textContent = d7Total;
+    el("cntD7All").textContent = d7Total;
+    el("cntD7Hero").textContent = c.d7rsc_hero || 0;
+    el("cntD7Boss").textContent = c.d7rsc_boss_unit || 0;
+    el("cntD7Effect").textContent = c.d7rsc_effect || 0;
+    el("cntD7Prop").textContent = c.d7rsc_prop || 0;
+    const d7Btn = document.querySelector('#filterTabs .ftab[data-filter="d7rsc"]');
+    if (d7Btn) d7Btn.classList.toggle("hidden", d7Total === 0);
+  }
   renderCatalog();
 
-  const initial = state.catalog.find((m) => m.path.includes("AstralBeamRay.mdx")) || state.catalog[0];
+  const initial = state.catalog.find((m) => m.source !== "d7rsc" && m.path.includes("AstralBeamRay.mdx"))
+    || state.catalog.find((m) => m.source !== "d7rsc")
+    || state.catalog[0];
   if (initial) await loadModel(initial.path);
 
   setInterval(pollHotReload, 1200);

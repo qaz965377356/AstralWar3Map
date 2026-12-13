@@ -4,14 +4,15 @@ tools/*
 !tools/vfx_studio/
 !tools/damage_calc/
 !tools/terrain_studio/
-/build/terrain/
+/build/
 
 # 打包镜像副产物（保留主产出 AstralSpire.w3x，忽略重复镜像）
 map.w3x
 AstralSpire-Court.w3x
 
-# 本地交付压缩包。地图使用的 MDX / BLP 由 map/resource 跟踪。
+# 本地交付压缩包与第三方外部只读解包暂存。地图使用的 MDX / BLP 由 map/resource 跟踪。
 /docs/art/shunguang/*.zip
+/docs/art/shunguang/d7rs_src/
 /docs/art/sword_wave/*.zip
 /docs/art/shunguang/*.blend[0-9]
 

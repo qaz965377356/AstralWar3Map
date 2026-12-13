@@ -36,7 +36,9 @@ local calls, restored = 0,0
 U.canStandAt = function(x,y) return x < 500 end
 U.isHidden = function(u) return u.hidden end
 U.finishBlink = function(u) restored=restored+1; u.hidden=false end
+local move = U.setXYKeepOrder
 U.setXYKeepOrder = function(u,x,y)
+    if u ~= hero then return move(u,x,y) end -- 白龙巡游不计入英雄瞬步
     assert(x == x and y == y and math.abs(x) <= 2450 and math.abs(y) <= 2450)
     calls = calls+1
     u.x,u.y,u.hidden = x,y,true
