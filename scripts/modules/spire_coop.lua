@@ -220,7 +220,7 @@ function Coop.tickRescue(dt, humanPids)
     for i = 1, #list do
         local pid = list[i]
         local rec = _downed[pid]
-        if rec ~= nil then
+        if rec ~= nil and _rescuesInRoom < ((Balance.coop and Balance.coop.maxRescuesPerRoom) or 2) then
             local helpers = 0
             local nearestPid = nil
             local nearestDist = 1e12

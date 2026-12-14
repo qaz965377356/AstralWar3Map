@@ -27,7 +27,7 @@
       <section class="card">
         <h2>英雄与技能</h2>
         <div class="grid2">
-          <label>英雄
+          <label class="wide">英雄
             <select id="heroId"></select>
           </label>
           <label>身份
@@ -36,7 +36,7 @@
               <option value="true">AI 伙伴</option>
             </select>
           </label>
-          <label>英雄等级 (<span id="levelVal">10</span>)
+          <label><span>英雄等级 (<span id="levelVal">10</span>)</span>
             <input id="level" type="range" min="1" max="15" value="10" />
           </label>
           <label>技能槽
@@ -48,10 +48,10 @@
               <option value="auto">普通攻击</option>
             </select>
           </label>
-          <label>技能等级 (<span id="skillLvVal">4</span>)
+          <label><span>技能等级 (<span id="skillLvVal">4</span>)</span>
             <input id="skillLevel" type="range" min="1" max="5" value="4" />
           </label>
-          <label>局外通关 (<span id="clearsVal">0</span>)
+          <label class="wide"><span>局外通关 (<span id="clearsVal">0</span>)</span>
             <input id="clears" type="range" min="0" max="50" value="0" />
           </label>
         </div>
@@ -89,7 +89,7 @@
       <section class="card">
         <h2>目标与战场环境</h2>
         <div class="grid2">
-          <label>楼层 (<span id="floorVal">10</span>F)
+          <label><span>楼层 (<span id="floorVal">10</span>F)</span>
             <input id="floor" type="range" min="1" max="25" value="10" />
           </label>
           <label>难度
@@ -112,10 +112,10 @@
               <option value="light">光 (light)</option>
             </select>
           </label>
-          <label>目标血量 % (<span id="targetHpPctVal">100</span>%)
-            <input id="targetHpPct" type="range" min="10" max="100" value="100" />
+          <label><span>目标血量 (<span id="targetHpPctVal">100</span>%)</span>
+            <input id="targetHpPct" type="range" min="10" max="100" step="0.5" value="100" />
           </label>
-          <label>英雄血量 % (<span id="heroHpPctVal">100</span>%)
+          <label><span>英雄血量 (<span id="heroHpPctVal">100</span>%)</span>
             <input id="heroHpPct" type="range" min="10" max="100" value="100" />
           </label>
         </div>
@@ -126,7 +126,7 @@
           <label><input type="checkbox" id="astralStarMark" /> 星印 (+28% R)</label>
           <label><input type="checkbox" id="teamDmgAmp" /> 不屈号令 (+22%)</label>
           <label><input type="checkbox" id="bossStagger" /> Boss 核心失衡 (+35%)</label>
-          <label><input type="checkbox" id="pylonAlive" /> 护佑水晶减伤 (-18%)</label>
+          <label><input type="checkbox" id="bossPhaseShield" /> 15/20/25F 首领锁血护盾（已破核心）</label>
         </div>
       </section>
     </aside>
@@ -156,12 +156,12 @@
         </div>
         <section class="card">
           <h3>多段命中与时间轴 (Live-Lua vs 公式)</h3>
-          <table class="data-table" id="hitsTable">
+          <div class="table-scroll"><table class="data-table" id="hitsTable">
             <thead>
               <tr><th>#</th><th>时间</th><th>段名</th><th>类型/元素</th><th>反应</th><th>PreHook</th><th>非暴击</th><th>暴击</th><th>期望EV</th><th>甲后EV</th></tr>
             </thead>
             <tbody></tbody>
-          </table>
+          </table></div>
         </section>
         <div class="panel-grid">
           <section class="card">
@@ -180,17 +180,17 @@
           <button id="btnRunCompare" class="btn-primary">刷新当前楼层 全英雄对比</button>
           <span id="compareMeta" class="muted"></span>
         </div>
-        <table class="data-table" id="compareTable">
+        <div class="table-scroll"><table class="data-table" id="compareTable">
           <thead>
             <tr><th>ID</th><th>英雄</th><th>甲后持续DPS</th><th>全套技能爆发</th><th>单刷TTK</th><th>相对中位</th><th>EHP</th><th>Boss重击%</th><th>防秒杀</th><th>Lua验算</th></tr>
           </thead>
           <tbody></tbody>
-        </table>
+        </table></div>
       </div>
 
       <div id="tab-verify" class="tab-panel">
         <div class="toolbar">
-          <button id="btnRunVerify" class="btn-primary">运行全量 75+ 场景 Live-Lua 交叉校验</button>
+          <button id="btnRunVerify" class="btn-primary">运行全部场景交叉校验</button>
           <span id="verifySummary" class="muted"></span>
         </div>
         <section class="card">
@@ -199,12 +199,12 @@
         </section>
         <section class="card">
           <h3>交叉校验场景明细</h3>
-          <table class="data-table" id="verifyTable">
+          <div class="table-scroll"><table class="data-table" id="verifyTable">
             <thead>
               <tr><th>状态</th><th>分类</th><th>场景</th><th>非暴 Formula / Lua</th><th>暴击 Formula / Lua</th><th>段数</th><th>最大误差</th></tr>
             </thead>
             <tbody></tbody>
-          </table>
+          </table></div>
         </section>
       </div>
     </section>

@@ -30,6 +30,239 @@ from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
 from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
 
 
+class TestAssetWorkshop(unittest.TestCase):
+    def test_summary_uses_same_chunk_counts_as_full_parser(self):
+        from mdx_parser import MdxParseError, summarize_mdx
+        for path in ("ranger/models/WindKestrel.mdx", "ranger/models/RangerGaleTrap.mdx",
+                     "astral/models/AstralBeamRay.mdx"):
+            raw = (RESOURCE_DIR / path).read_bytes()
+            parsed = parse_mdx_bytes(raw, path)
+            summary = summarize_mdx(raw)
+            for key in ("triangles", "ribbons", "emitters"):
+                self.assertEqual(summary[key], parsed["stats"][key])
+            self.assertEqual(summary["sequences"], [s["name"] for s in parsed["seqs"]])
+            self.assertEqual(summary["hasFilterMode3"], "3" in parsed["stats"]["filterModes"])
+            with self.assertRaises(MdxParseError):
+                summarize_mdx(raw[:-1])
+
+    def test_palette_alpha_variants_jpeg_and_bad_mip(self):
+        import war3_art_lib as art
+
+        original = Image.new("RGBA", (8, 8), (41, 99, 203, 255))
+        original.putalpha(Image.frombytes("L", original.size, bytes(range(0, 256, 4))))
+        raw = bytearray(art.encode_blp1_paletted(original))
+        for picture_type in (3, 4, 5):
+            struct.pack_into("<I", raw, 20, picture_type)
+            actual = art.decode_blp1_to_rgba(raw)
+            self.assertEqual(actual.getchannel("A").tobytes(), original.getchannel("A").tobytes())
+            self.assertEqual(actual.getpixel((3, 4))[:3], (41, 99, 203))
+        opaque = art.decode_blp1_to_rgba(art.encode_blp1_paletted(original, include_alpha=False))
+        self.assertEqual(opaque.getchannel("A").getextrema(), (255, 255))
+        jpeg = art.decode_blp1_to_rgba(art.encode_blp1_jpeg(original, quality=95, has_alpha=True))
+        self.assertLess(np.abs(np.asarray(jpeg, dtype=float) - np.asarray(original)).max(), 6)
+        # A too-short declared mip must not silently read alpha out of the next one.
+        struct.pack_into("<I", raw, 92, 64)
+        with self.assertRaisesRegex(ValueError, "透明通道"):
+            art.decode_blp1_to_rgba(raw)
+        struct.pack_into("<I", raw, 8, 7)
+        with self.assertRaises(art.UnsupportedBlpError):
+            art.decode_blp1_to_rgba(raw)
+        with self.assertRaises(ValueError):
+            art.decode_blp1_to_rgba(b"BLP1")
+
+    def test_texture_diagnosis_and_dependency_invalidation(self):
+        import os
+        import war3_art_lib as art
+        from server import VfxStudioBackend
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            mpq = root / "mpq"
+            mpq.mkdir()
+            resources = root / "project"
+            resources.mkdir()
+            data = art.encode_blp1_paletted(Image.new("RGBA", (8, 8), (90, 105, 130, 255)))
+            (mpq / "Native.blp").write_bytes(data)
+            (resources / "Damaged.blp").write_bytes(b"BLP1")
+            (resources / "Unknown.blp").write_bytes(b"BLP2")
+            cache = BlpCache(resources, mpq, external_refs={"TExTures\\Unresolved.blp"})
+            for path, expected in [
+                ("native.blp", "native"), ("Textures/Unresolved.blp", "external"),
+                ("absent.blp", "missing"), ("Damaged.blp", "corrupt"), ("Unknown.blp", "unsupported"),
+            ]:
+                self.assertEqual(cache.analyze_texture(path)["status"], expected)
+            self.assertEqual(cache.analyze_texture("", 1)["status"], "replaceable")
+            self.assertIsNone(cache.lookup("../mpq/Native.blp"))
+            (resources / "test.mdx").write_bytes((RESOURCE_DIR / "astral/models/AstralBeamRay.mdx").read_bytes())
+            backend = VfxStudioBackend(resources, mpq, root / "absent", root / "absent")
+            self.addCleanup(backend.close)
+            before = backend.get_model_payload("test.mdx")
+            tex = before["model"]["textures"][0]
+            self.assertEqual(tex["status"], "missing")
+            target = resources / tex["path"].replace("\\", "/")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+            backend.blp_cache.refresh_index()
+            added = backend.get_model_payload("test.mdx")
+            self.assertEqual(added["model"]["textures"][0]["status"], "local")
+            self.assertNotEqual(before["revision"], added["revision"])
+            stamp = target.stat()
+            # Simulate a tool replacing bytes but restoring both the size and mtime.
+            target.write_bytes(b"XXXX" + data[4:])
+            os.utime(target, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            broken = backend.get_model_payload("test.mdx")
+            self.assertNotEqual(added["revision"], broken["revision"])
+            self.assertIn("TEX_CORRUPT", {i["code"] for i in broken["audit"]["issues"]})
+            target.unlink()
+            self.assertEqual(backend.get_model_mtime_stamp("test.mdx")["revision"], before["revision"])
+
+    def test_library_full_mode_isolation_and_cvfx_index(self):
+        from server import VfxStudioBackend
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assets = root / "Extracted/assets"
+            indexes = root / "Extracted/indexes"
+            vault = root / "vault"
+            for path in (assets, indexes, vault):
+                path.mkdir(parents=True)
+            (indexes / "curated_index.csv").write_text(
+                "path,category,display_name\nwind_crease.mdx,effect,Wind\n", encoding="utf-8")
+            (indexes / "cvfx_index.csv").write_text("path,textures\nother.cvfx,a.ctex\n", encoding="utf-8")
+            (assets / "wind_crease.mdx").write_bytes((RESOURCE_DIR / "ranger/models/RangerGaleTrap.mdx").read_bytes())
+            (assets / "wind_lance.mdx").write_bytes((RESOURCE_DIR / "ranger/models/RangerPierceBeam.mdx").read_bytes())
+            (vault / "wind_crease.mdx").write_bytes((RESOURCE_DIR / "ranger/models/WindKestrel.mdx").read_bytes())
+            (vault / "catalog.json").write_text(json.dumps({
+                "assets": [{"path": "wind_crease.mdx", "name": "Wind", "category": "boss"}]
+            }), encoding="utf-8")
+            backend = VfxStudioBackend(root / "project", None, root / "Extracted", vault)
+            self.addCleanup(backend.close)
+            curated = backend.list_models()
+            self.assertEqual(curated["counts"]["d7rsc"], 1)
+            self.assertEqual(curated["counts"]["vault_boss_unit"], 1)
+            self.assertEqual(len({m["sha256"] for m in curated["models"]}), 2)
+            self.assertTrue(all(m["errors"] is None for m in curated["models"]))
+            full = backend.list_models(full=True)
+            self.assertEqual(full["counts"]["d7rsc"], 2)
+            self.assertEqual(full["counts"]["cvfx"], 1)
+            self.assertIn("d7rsc/wind_lance.mdx", [m["path"] for m in full["models"]])
+            self.assertTrue(any(m["format"] == "CVFX" for m in full["models"]))
+            for path in ("d7rsc/other.cvfx", "vault/../Extracted/assets/wind_crease.mdx"):
+                with self.assertRaises((FileNotFoundError, ValueError)):
+                    backend.get_model_payload(path)
+            payload = backend.get_model_payload("vault/wind_crease.mdx")
+            self.assertEqual(payload["model"]["assetType"], "hero")
+            self.assertTrue(all(t["source"] == "vault" for t in payload["model"]["textures"]))
+            inspected = backend.list_models()
+            self.assertEqual(next(m["errors"] for m in inspected["models"] if m["source"] == "vault"),
+                             payload["audit"]["errors"])
+
+    def test_isolated_export_and_reference_only_assets(self):
+        import io
+        import zipfile
+        from fitting_export import build_fit_archive
+        from server import VfxStudioBackend
+
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp)
+            (local / "candidate.mdx").write_bytes((RESOURCE_DIR / "ranger/models/RangerGaleTrap.mdx").read_bytes())
+            backend = VfxStudioBackend(RESOURCE_DIR, None, local / "unavailable", local)
+            self.addCleanup(backend.close)
+            request = {
+                "schema": "vfx-studio.fit/1", "key": "H007:wq", "fit": {"effect": "vault/candidate.mdx"},
+                "assets": [{"path": "ranger/models/RangerPierceBeam.mdx"},
+                           {"path": "vault/candidate.mdx", "source": "project", "included": True}],
+            }
+            raw = build_fit_archive(backend, request)
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                names = archive.namelist()
+                self.assertIn("resource/ranger/models/WindKestrel_Portrait.mdx", names)
+                self.assertIn("table/imp.ini", names)
+                self.assertFalse(any("candidate.mdx" in n for n in names))
+                manifest = json.loads(archive.read("fitting.json"))
+                external = next(a for a in manifest["assets"] if a["path"].startswith("vault/"))
+                self.assertFalse(external["included"])
+                self.assertEqual(external["source"], "vault")
+                self.assertTrue(external["dependencies"])
+                for item in manifest["assets"]:
+                    if item["included"]:
+                        for t in item["dependencies"]:
+                            if t["path"]:
+                                self.assertIn("resource/" + t["path"].replace("\\", "/"), names)
+            request["assets"][0]["sha256"] = "mismatch"
+            with self.assertRaisesRegex(ValueError, "已变化"):
+                build_fit_archive(backend, request)
+            request["assets"][0] = {"path": "../candidate.mdx"}
+            with self.assertRaises(ValueError):
+                build_fit_archive(backend, request)
+
+    def test_fit_replay_preserves_lua_hit_events_and_units(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is optional for web preview unit tests")
+        script = """
+import assert from 'node:assert/strict';
+const unit={role:'caster', anim:'attack', hp:50, x:18, modelPath:'hero.mdx'};
+const fx={id:2,modelPath:'a.mdx',x:10};
+const rec={dt:0.05, telemetry:{hitEvents:[{time:0.05,amount:494}]}, frames:
+  [0,1,2,3].map(i=>({t:i*0.05, units:[unit], effects:i===1?[fx]:[]}))};
+const before=JSON.stringify(rec);
+const fit={track:'a.mdx',effect:'b.mdx',body:'c.mdx',animation:'Spell Two',
+           anchor:'event',scale:0.5,yaw:180,height:20,startMs:100,endMs:200};
+const out=fitReplay(rec,fit);
+assert.equal(JSON.stringify(rec),before);
+assert.equal(out.telemetry,rec.telemetry);
+assert.deepEqual(out.frames.map(f=>f.effects.length),[0,0,1,1]);
+assert.equal(out.frames[2].effects[0].modelPath,'b.mdx');
+assert.equal(out.frames[2].units[0].anim,'Spell Two');
+assert.equal(out.frames[2].units[0].hp,50);
+const m=[1,0,0,0,0,1,0,0,0,0,1,0,10,11,12,1];
+const preview=fitMatrix(m,fit);
+assert.equal(preview[0],-0.5);
+assert.equal(preview[14],32);
+assert.equal(m[14],12);
+const cross={slot:'w',phase:'impact',x:11,y:22,radius:450,halfWidth:65,yaw:0};
+const crossShape=areaOutlines('H014',cross)[0];
+assert.equal(crossShape.length,12);
+assert.deepEqual(crossShape[0],[-439,-43]);
+assert.deepEqual(crossShape[5],[461,-43]);
+assert.deepEqual(areaOutlines('H014',{...cross,phase:'cast'}),[]);
+const sector=areaOutlines('H015',{slot:'q',fromX:10,fromY:5,reach:280,yaw:90,halfAngle:55})[0];
+assert.deepEqual(sector[0],[10,5]);
+assert.ok(Math.abs(sector[25][1]-285)<0.001);
+const [rect,burst]=areaOutlines('H007',{slot:'q',fromX:0,fromY:0,reach:920,halfWidth:92,
+                                       yaw:0,x:210,y:0,radius:260});
+assert.deepEqual(rect[2],[920,92]);
+assert.deepEqual(burst[0],[470,0]);
+assert.ok(Math.abs(terrainHeight('slope',0,0)+10.8)<0.0001);
+assert.equal(terrainHeight('slope',3000,0),64);
+assert.equal(terrainHeight('slope',-3000,0),-48);
+assert.equal(groundStrip().length,24);
+assert.deepEqual(terrainIntersection('flat',[0,0,100],[1,0,-1]),[100,0]);
+assert.deepEqual(terrainIntersection('slope',[120,0,100],[0,0,-1]),[120,0]);
+assert.deepEqual(terrainIntersection('slope',[3000,0,100],[1,0,-1]),[3036,0]);
+assert.equal(terrainIntersection('slope',[120,0,100],[0,0,1]),null);
+const q = {heroId:'H015',slot:'q'};
+const saved = {schema:'vfx-studio.fit/1',key:'H015:q',notes:{reference:'my note',adaptation:''}};
+assert.equal(notesFor(q,saved).reference,'my note');
+assert.equal(notesFor(q,saved).adaptation,'');
+assert.ok(notesFor(q,saved).pending.length);
+assert.ok(notesFor({heroId:'H015',slot:'e'},saved).reference.includes('风之伤'));
+assert.ok(!notesFor({heroId:'H011',slot:'q'},saved).reference.includes('惊龙破空'));
+assert.ok(notesFor({heroId:'H012',slot:'re'},saved).reference.includes('taptap.cn'));
+assert.ok(notesFor({heroId:'H013',slot:'q'},saved).reference.includes('T14-B'));
+assert.ok(notesFor({heroId:'H014',slot:'qre'},saved).reference.includes('T14-C'));
+assert.deepEqual(saved.notes,{reference:'my note',adaptation:''});
+"""
+        source = "\n".join((STUDIO_DIR / "web" / filename).read_text(encoding="utf-8")
+                           for filename in ("fit_replay.js", "skill_notes.js"))
+        proc = subprocess.run([node, "--input-type=module", "-"], input=source + script,
+                              capture_output=True, timeout=15, encoding="utf-8")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+
 class TestMdxParserAndColors(unittest.TestCase):
     def test_sword_field_strike_times(self) -> None:
         from software_eval import skin_geoset
@@ -964,6 +1197,191 @@ class TestOffscreenRendererAndHttpServer(unittest.TestCase):
 
 
 class TestPhase2SkillChoreographyReplay(unittest.TestCase):
+    def test_wave_fitting_samples_reopen_without_vault(self):
+        import io
+        from zipfile import ZipFile
+        from fitting_export import build_fit_archive, WAVE_KITS
+        from server import VfxStudioBackend
+        with tempfile.TemporaryDirectory() as folder:
+            stage = Path(folder)
+            backend = VfxStudioBackend(RESOURCE_DIR, None, stage / "offline", stage / "offline")
+            self.addCleanup(backend.close)
+            for hid, (actor, effects) in WAVE_KITS.items():
+                model = f"wave/models/{actor}.mdx"
+                request = {"schema": "vfx-studio.fit/1", "key": hid + ":q",
+                           "assets": [{"path": model}, {"path":"wave/units/SilkQueen.mdx"}],
+                           "fit": {"body": model}}
+                with ZipFile(io.BytesIO(build_fit_archive(backend, request))) as archive:
+                    manifest = json.loads(archive.read("fitting.json"))
+                    self.assertEqual(len(manifest["cards"]), 12)
+                    self.assertNotIn("resource/wave/units/SilkQueen.mdx", archive.namelist())
+                    self.assertIn(f"resource/wave/models/{actor}_Portrait.mdx", archive.namelist())
+                    for fx in effects:
+                        self.assertIn(f"resource/wave/vfx/{fx}.mdx", archive.namelist())
+                    archive.extractall(stage / hid)
+                root = stage / hid / "resource"
+                cache = BlpCache(root)
+                for file in root.rglob("*.mdx"):
+                    rep = audit_parsed_model(parse_mdx_file(file, root), cache, resource_root=root)
+                    self.assertEqual(rep["issues"], [], file.name)
+                for card in manifest["cards"]:
+                    self.assertEqual((root / card["path"]).read_bytes()[:4], b"BLP1")
+
+    def test_wave_native_objects_and_reduced_masters(self):
+        from add_wave_obj import HEROES, ENEMIES, alib, ulib, W3A_PATH, W3U_PATH, kits
+        def table(rows, value):
+            self.assertEqual(len({r["cust"] for r in rows}), len(rows))
+            return {r["cust"]: {m[0]: m[value] for m in r["mods"]} for r in rows}
+        units = table(ulib.parse_w3u(W3U_PATH.read_bytes())[1][1], 2)
+        abilities = table(alib.parse_w3a(W3A_PATH.read_bytes())[1][1], 4)
+        cards = kits()
+        cache = BlpCache(RESOURCE_DIR)
+        for hero, (_, name, _, _, passive) in HEROES.items():
+            unit = units[hero]
+            self.assertAlmostEqual(unit["ucpt"], .22, places=5)
+            model = RESOURCE_DIR / unit["umdl"].replace("\\", "/")
+            self.assertEqual(model.stem, name)
+            parsed = parse_mdx_file(model, RESOURCE_DIR)
+            self.assertEqual(parsed["version"], 800)
+            self.assertGreaterEqual(parsed["stats"]["collisions"], 1)
+            self.assertLessEqual(parsed["stats"]["triangles"], 6500)
+            self.assertLessEqual(parsed["fileSize"], 280 * 1024)
+            self.assertFalse(audit_parsed_model(parsed, cache, resource_root=RESOURCE_DIR)["issues"])
+            portrait = parse_mdx_file(model.with_name(name + "_Portrait.mdx"), RESOURCE_DIR)
+            self.assertGreater(len(portrait["cameras"]), 0)
+            self.assertEqual(1, len(portrait["seqs"]))
+            rows = [r for r in cards if r[0] == hero]
+            self.assertEqual(unit["uabi"].split(","), ["AInv", *[r[3] for r in rows], passive])
+            self.assertEqual(len({abilities[r[3]]["Ncl6"] for r in rows}), 4)
+            for row in rows:
+                _, _, key, code, icon, title, _, cd, mana, reach, _, radius, anim = row
+                a = abilities[code]
+                self.assertEqual((a["ahky"], a["anam"], a["aart"]), (key.upper(), title, icon))
+                self.assertEqual(a["Ncl2"], 2 if int(reach) else 0)
+                if hero=="H015":
+                    self.assertEqual((a["Ncl3"], a["aare"]), (17, 0))
+                self.assertEqual(a["aani"], anim.replace(" ", ","))
+                for field, value in (("acdn",cd), ("amcs",mana), ("aran",reach), ("aare",radius)):
+                    self.assertAlmostEqual(a[field], float(value), places=4)
+            for icon in [unit["uico"], abilities[passive]["aart"], *[r[4] for r in rows]]:
+                path = RESOURCE_DIR / icon.replace("\\", "/")
+                disabled = RESOURCE_DIR / "ReplaceableTextures/CommandButtonsDisabled" / ("DIS" + path.name)
+                for file in (path, disabled):
+                    self.assertEqual(file.read_bytes()[:4], b"BLP1")
+        for uid, (_, model, title, _) in ENEMIES.items():
+            self.assertEqual(units[uid]["unam"], title)
+            self.assertEqual(units[uid]["umdl"], rf"wave\units\{model}.mdx")
+        self.assertEqual(units["H011"]["uabi"], "AInv")
+        self.assertEqual(units["H011"]["uhab"], "")
+        for cid in ("A065","A066","A067","A068","A069"):
+            reserved = abilities[cid]
+            self.assertIn("预留", reserved["anam"])
+            self.assertEqual((reserved["ahky"],reserved["amcs"],reserved["acdn"]), ("",0,0))
+        for row in cards:
+            if row[0] == "H012":
+                self.assertEqual(abilities[row[3]]["anam"], row[5])
+
+    def test_wave_contact_times_and_empty_casts(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            for hero, key, name in (("H013", "w", "spell three"), ("H013", "e", "spell two"),
+                                    ("H015", "q", "attack one"), ("H015", "w", "spell throw"),
+                                    ("H015", "e", "attack slam")):
+                frame = client.record_skill(hero, key, target_x=220, target_y=0)["frames"][0]
+                actor = next(u for u in frame["units"] if u["role"] == "caster")
+                self.assertEqual(actor["anim"], name)
+                self.assertAlmostEqual(actor["animAgeSec"], .22, places=2)
+            for hero, key, beats in (
+                ("H007", "wq", [0,.60]),
+                ("H012", "re", [0,.55,1.15,1.85,2.3]),
+                ("H013", "wq", [0,.6,.6]),
+                ("H013", "r", [1]),
+                ("H014", "qre", [0,1,1.9,2.8]),
+                ("H015", "wqr", [0,.6,.6,1.2,1.6,2,2.4,2.6]),
+                ("H015", "e", [.15]),
+                ("H015", "r", [0,.4,.8,1.2]),
+            ):
+                for dummy in ("single", "none"):
+                    with self.subTest(hero=hero, slot=key, dummy=dummy):
+                        rec = client.record_skill(hero, key, target_x=220, target_y=0,
+                                                  terrain_mode="slope", dummy_mode=dummy)
+                        self.assertTrue(rec["castOk"], rec["errors"])
+                        self.assertFalse(rec["errors"])
+                        self.assertEqual(rec["audit"]["issues"], [])
+                        self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+                        tel = rec["telemetry"]
+                        self.assertFalse(tel["leakedEffects"])
+                        self.assertEqual([h["time"] for h in tel["hitEvents"]], beats if dummy == "single" else [])
+                        if hero == "H015" and key == "r":
+                            self.assertEqual("wave/vfx/H015_FangBreak.mdx" in rec["modelsUsed"], dummy == "single")
+                        if hero == "H015" and key == "wqr":
+                            self.assertFalse(rec["frames"][-1]["effects"], "let the aftershock finish before looping")
+                        if hero == "H015" and key == "e":
+                            self.assertEqual("wave/vfx/H015_WindHit.mdx" in rec["modelsUsed"], dummy == "single")
+                            self.assertEqual(tel["totalEffectsCreated"], 6 if dummy == "single" else 5)
+                        if key == "qre":
+                            locks = [(x["x"], x["y"]) for x in tel["castAreas"] if x["phase"] == "lock"]
+                            self.assertEqual(locks, [(220, 0), (149.6,105.6), (149.6,105.6)])
+        finally:
+            client.close()
+
+    def test_all_aim_models_match_runtime_dimensions(self):
+        from fang_aim_models import assets
+        for path, data in assets():
+            self.assertEqual(path.read_bytes(), data, f"Rebuild {path.name} with fang_aim_models.py")
+
+    def test_wave_aim_mesh_matches_lua_hits(self):
+        from fang_aim_preview import probe_rows, verify
+        rows = probe_rows()
+        self.assertEqual([row["key"] for row in rows], ["q","qWide","w","e","r","spread"])
+        for row in rows:
+            path = RESOURCE_DIR / row["path"].replace("\\","/")
+            verify(row, parse_mdx_file(path, RESOURCE_DIR))
+
+    def test_wave_wind_front_and_ridge_transforms(self):
+        from software_eval import skin_geoset
+        from fitting_export import WAVE_KITS
+        from catalog import PROJECT_ALIASES
+
+        for name in WAVE_KITS["H015"][1]:
+            self.assertIn("杀生丸", PROJECT_ALIASES[name.lower()])
+            asset = parse_mdx_file(RESOURCE_DIR / f"wave/vfx/{name}.mdx", RESOURCE_DIR)
+            self.assertIn("4", asset["stats"]["filterModes"])
+            self.assertNotIn("3", asset["stats"]["filterModes"])
+            if name.startswith("H015_Aim_"):
+                self.assertEqual(asset["seqs"][0]["name"], "Stand")
+                self.assertFalse(asset["seqs"][0]["nonLooping"])
+                self.assertEqual(len(asset["emitters"]), 0)
+            else:
+                self.assertGreater(len(asset["emitters"]), 0, name)
+                self.assertTrue(asset["seqs"][0]["nonLooping"])
+        model = parse_mdx_file(RESOURCE_DIR / "wave/vfx/H015_WindScar.mdx", RESOURCE_DIR)
+        for name in ("Front", "Scour"):
+            idx = next(n["objectId"] for n in model["bones"] if n["name"] == name)
+            geo = next(g for g in model["geosets"] if g["matrixGroups"] == [[idx]])
+            for tick in range(1, 11):
+                mats = eval_node_matrices(model, tick * 50, (0, model["seqs"][0]["end"]))
+                x = skin_geoset(geo, mats)[0][:, 0].max()
+                self.assertAlmostEqual(x, 76 * tick, delta=1, msg=name)
+
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        for key, count in (("e", 5), ("w", 1)):
+            for x, y in ((380, 0), (0, 380), (-380, 0), (0, -380), (300, -300)):
+                rec = client.record_skill("H015", key, target_x=x, target_y=y, terrain_mode="slope")
+                self.assertEqual(rec["audit"]["issues"], [])
+                self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+                tel = rec["telemetry"]
+                self.assertFalse(tel["leakedEffects"])
+                self.assertEqual(tel["totalEffectsCreated"], tel["totalEffectsDestroyed"])
+                self.assertEqual(len(rec["frames"][0]["effects"]), count)
+                self.assertEqual(len(tel["hitEvents"]), 1)
+                if key == "e":
+                    self.assertEqual(tel["hitEvents"][0]["time"], .25 if x*y == 0 else .30)
+        preview = render_skill_storyboard(rec, RESOURCE_DIR, BlpCache(RESOURCE_DIR), cell=152,
+                                          frame_indices=[3], ground="court", guides=False)
+        self.assertGreater(np.asarray(preview).std(), 10)
+
     def test_echo_chain_requires_real_hits(self) -> None:
         client = SkillReplayClient(RESOURCE_DIR)
         try:
@@ -994,21 +1412,12 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 self.assertGreaterEqual(bm["samples"], 50, terrain)
                 self.assertLess(bm["maxTipErr"], 25.0, f"Beam drift on {terrain}: {bm}")
 
-            # H008:q/r, H010:q/w/r, and H011:q/w/e/r must execute cleanly with 0 leaks & 0 Lua errors
-            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r"), ("H011", "q"), ("H011", "w"), ("H011", "e"), ("H011", "r")):
+            for hero, slot in (("H008", "q"), ("H008", "r"), ("H010", "q"), ("H010", "w"), ("H010", "r")):
                 rec = client.record_skill(hero, slot, target_x=480, target_y=220, terrain_mode="slope", dummy_mode="single")
                 self.assertTrue(rec["castOk"], f"{hero}:{slot}")
                 self.assertEqual(rec["errors"], [], f"{hero}:{slot}")
                 self.assertEqual(rec["audit"]["errors"], 0, f"{hero}:{slot}: {rec['audit']['issues']}")
                 self.assertEqual(rec["telemetry"]["leakedEffects"], [], f"{hero}:{slot}")
-                if hero == "H011" and slot == "r":
-                    casts = [(Path(b["modelPath"]).stem, b["t"]) for b in rec["telemetry"]["transformBatches"]
-                             if b["isCreate"] and "JinhsiTemporalRing" not in b["modelPath"]]
-                    self.assertEqual(casts, [("JinhsiJuSpiritUlt", 0), ("JinhsiSwordRain", .45)])
-                if hero == "H011" and slot == "e":
-                    bm_jh = rec["audit"]["beamMetrics"]
-                    self.assertGreaterEqual(bm_jh["samples"], 10)
-                    self.assertLess(bm_jh["maxTipErr"], 25.0, f"H011:e beam drift: {bm_jh}")
 
             # Verify 5-frame 3D storyboard renders cleanly for H009:r
             rec_sb = client.record_skill("H009", "r", target_x=480, target_y=220, terrain_mode="slope", dummy_mode="pack")
@@ -1048,7 +1457,7 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
     def test_active_roster_slope_and_pack(self) -> None:
         client = SkillReplayClient(RESOURCE_DIR)
         try:
-            for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012"):
+            for hero in ("H001", "H004", "H005", "H007", "H008", "H009", "H010", "H012", "H013", "H014", "H015"):
                 for slot in ("qwerd" if hero == "H005" else "qwer"):
                     for terrain, dummy in (("flat", "pack"), ("slope", "single")):
                         with self.subTest(hero=hero, slot=slot, terrain=terrain):

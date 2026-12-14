@@ -162,6 +162,11 @@ def main():
         if m:
             raise ValueError(f"{path.relative_to(ROOT)} 包含 KKWE Lua 5.3.6 禁用语法: {m.group()}")
 
+    # 物编与技能预瞄只读校验。不能在门禁里回写地图。
+    aim_check = ROOT / "docs" / "py" / "sync_skill_aim.py"
+    if aim_check.is_file():
+        subprocess.run([sys.executable, str(aim_check), "--check"], cwd=ROOT, check=True)
+
     # 地形只读审计
     baker = ROOT / 'docs' / 'py' / 'spire_terrain_baker.py'
     if baker.is_file():

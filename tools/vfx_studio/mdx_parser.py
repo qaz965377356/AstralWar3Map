@@ -158,8 +158,7 @@ def _classify_asset(
     return "vfx"
 
 
-def parse_mdx_bytes(raw: bytes, source_path: str = "") -> Dict[str, Any]:
-    """Parse a War3 MDX800 binary buffer into a structured dict with full geometry & animation data."""
+def _read_chunks(raw: bytes) -> Tuple[Dict[str, bytes], List[str]]:
     if len(raw) < 12 or raw[:4] != b"MDLX":
         raise MdxParseError("Missing MDLX header magic")
 
@@ -180,6 +179,57 @@ def parse_mdx_bytes(raw: bytes, source_path: str = "") -> Dict[str, Any]:
 
     if "VERS" not in chunks or len(chunks["VERS"]) != 4:
         raise MdxParseError("Missing or invalid VERS chunk")
+    return chunks, chunk_order
+
+
+def _records(data: bytes, tag: str):
+    """Walk records whose inclusive size is stored in the first 4 bytes."""
+    cursor = 0
+    while cursor < len(data):
+        size = int.from_bytes(data[cursor:cursor+4], "little")
+        if size < 4 or cursor + size > len(data):
+            raise MdxParseError(f"Bad {tag} record at {cursor}")
+        yield data[cursor:cursor+size]
+        cursor += size
+
+
+def summarize_mdx(raw: bytes) -> Dict[str, Any]:
+    """Read only the browser fields, without expanding geometry and animation tracks."""
+    chunks, _ = _read_chunks(raw)
+    seqs, textures = chunks.get("SEQS", b""), chunks.get("TEXS", b"")
+    if len(seqs) % 132 or len(textures) % 268:
+        raise MdxParseError("Incomplete SEQS or TEXS")
+    modes = set()
+    for mat in _records(chunks.get("MTLS", b""), "MTLS"):
+        if mat[12:16] != b"LAYS" or len(mat) < 20:
+            raise MdxParseError("Missing MTLS.LAYS")
+        for layer in _records(mat[20:], "LAYS"):
+            if len(layer) < 28:
+                raise MdxParseError("Incomplete material layer")
+            modes.add(struct.unpack_from("<I", layer, 4)[0])
+    triangles = 0
+    for geo in _records(chunks.get("GEOS", b""), "GEOS"):
+        offset = 4
+        for tag, stride in ((b"VRTX", 12), (b"NRMS", 12), (b"PTYP", 4), (b"PCNT", 4)):
+            if geo[offset:offset+4] != tag or offset + 8 > len(geo):
+                raise MdxParseError(f"Missing GEOS.{tag.decode()}")
+            offset += 8 + struct.unpack_from("<I", geo, offset + 4)[0] * stride
+        if geo[offset:offset+4] != b"PVTX" or offset + 8 > len(geo):
+            raise MdxParseError("Missing GEOS.PVTX")
+        triangles += struct.unpack_from("<I", geo, offset + 4)[0] // 3
+    counts = {tag: sum(1 for _ in _records(chunks.get(tag, b""), tag)) for tag in ("PRE2", "PREM", "RIBB")}
+    return {
+        "triangles": triangles, "emitters": counts["PRE2"] + counts["PREM"], "ribbons": counts["RIBB"],
+        "hasFilterMode3": 3 in modes, "materials": [FILTER_MODE_NAMES.get(i, str(i)) for i in sorted(modes)],
+        "sequences": [_read_cstr(seqs, i, 80) for i in range(0, len(seqs), 132)],
+        "dependencies": [p.replace("\\", "/") for i in range(0, len(textures), 268)
+                         if (p := _read_cstr(textures, i + 4, 260))],
+    }
+
+
+def parse_mdx_bytes(raw: bytes, source_path: str = "") -> Dict[str, Any]:
+    """Parse a War3 MDX800 binary buffer into a structured dict with full geometry & animation data."""
+    chunks, chunk_order = _read_chunks(raw)
     version = struct.unpack("<I", chunks["VERS"])[0]
 
     # MODL

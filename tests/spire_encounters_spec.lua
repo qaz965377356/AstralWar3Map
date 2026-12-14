@@ -23,9 +23,10 @@ do
     local models, count = {}, 0
     for _, sec in ipairs({10, 400, 900}) do
         state.elapsedSec = sec
-        local wave = mode.spawnHordeWave(7, false)
+        local waveSize = sec == 10 and 8 or 7
+        local wave = mode.spawnHordeWave(waveSize, false)
         local roles, seen = {}, {}
-        assert(#wave == 7)
+        assert(#wave == waveSize)
         for _, u in ipairs(wave) do
             assert(not seen[u.id] and u.guardRemoved and u.attackMoved)
             seen[u.id] = true
@@ -38,13 +39,14 @@ do
         assert(roles.hunter.spd > roles.melee.spd and roles.guard.spd < roles.melee.spd)
         assert(roles.guard.scale > roles.hunter.scale)
     end
-    assert(count == 14)
+    assert(count == 15 and models.nWeb, "first act includes the web scout")
     local bosses = {}
     for i=1,4 do
         local b = assert(mode.spawnScheduledBoss(i))
         assert(not bosses[b.id] and b.scale > 1.3)
         bosses[b.id] = true
     end
+    assert(bosses.U0SW and bosses.U0FR and bosses.Nplh and bosses.Udre)
     assert(#w.errors == 0)
 end
 

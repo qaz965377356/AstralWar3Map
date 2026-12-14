@@ -17,12 +17,11 @@ local bursts = {
     swords = { radius = 350, power = 58, limit = 6, element = "thunder" },
     prism = { radius = 580, power = 68, limit = 3, element = "light" },
     tide = { radius = 365, power = 46, limit = 8, element = "water" },
-    seal = { radius = 420, power = 145, limit = 10, element = "light" },
     frenzy = { radius = 640, power = 155, limit = 16, element = "thunder" },
 }
 
 function Resonance.create()
-    return { kills = 0, best = 0, expires = 0, emberReady = 0, attacks = 0, casts = 0, pending = {} }
+    return { kills = 0, best = 0, expires = 0, emberReady = 0, attacks = 0, pending = {} }
 end
 
 local function queue(record, kind, posX, posY)
@@ -58,13 +57,6 @@ function Resonance.cast(record, event)
     if skill.flags.evo_sword_qi then queue(record, "swords", posX, posY) end
     if skill.flags.evo_astral_refract then queue(record, "prism", posX, posY) end
     if skill.flags.evo_whale_tide then queue(record, "tide", posX, posY) end
-    if skill.flags.evo_dragon_seal then
-        record.casts = record.casts + 1
-        if record.casts >= 3 then
-            record.casts = 0
-            queue(record, "seal", posX, posY)
-        end
-    end
 end
 
 function Resonance.kill(record, hero, victim, now)

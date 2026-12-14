@@ -159,14 +159,20 @@ def audit_parsed_model(
         tstat = blp_cache.analyze_texture(tpath, replaceable_id=repl_id)
         tex_stats_by_id[tid] = tstat
         if not tstat["isReal"] or not tstat["validBlp1"]:
+            code, hint = {
+                "external": ("TEX_EXTERNAL", "用 --mpq-dir 挂载原生贴图，核实外部依赖后再导入"),
+                "unsupported": ("TEX_UNSUPPORTED", "转换为兼容 1.27a 的 BLP1 编码并复核透明通道"),
+                "missing": ("TEX_MISSING", "核对模型内相对路径和所选来源的贴图目录"),
+                "corrupt": ("TEX_CORRUPT", "重新导出贴图，检查 BLP1 文件头和 mip0 数据"),
+            }.get(tstat.get("status"), ("TEX_NOT_BLP1", "导入地图前将图片转换为 BLP1"))
             issues.append(
                 _issue(
-                    "TEX_MISSING_OR_NOT_BLP1",
+                    code,
                     "error",
                     "integrity",
                     f"TEX[{tid}]",
-                    f"贴图缺失或非合法 BLP1: {tpath or '(empty)'}",
-                    "确认贴图已放入 map/resource/ 且以 BLP1 头编码",
+                    f"{tpath or '(empty)'} · {tstat.get('detail') or '贴图不是有效的 BLP1'}",
+                    hint,
                 )
             )
 

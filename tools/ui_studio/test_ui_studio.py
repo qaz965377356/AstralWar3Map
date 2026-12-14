@@ -105,6 +105,12 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
                 self.assertEqual(audit_snapshot(snap), [], (scene, hid))
                 frames = {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
                 self.assertNotIn("spire_top_banner", frames)
+                if hid == "H011" and scene == "skills":
+                    visible = "\n".join(f.get("text") or "" for f in frames.values())
+                    for slot in "QWER":
+                        self.assertIn(f"[{slot}] 技能位待改造", visible)
+                    self.assertNotIn("自动解锁", visible)
+                    self.assertNotIn("升级 +1", visible)
                 if scene == "draft":
                     self.assertEqual(frames["draft_modal_title"]["font"], r"resource\ui\spire_serif.ttf")
                     self.assertIn("oracle.blp", frames["draft_modal_card_1_fill"]["texture"])
@@ -213,7 +219,7 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
 
     def test_combat_attribute_grid_and_inspection(self) -> None:
         for hero, gems in (("H001", 0), ("H004", 0), ("H005", 0), ("H007", 0),
-                           ("H008", 2), ("H009", 4), ("H010", 4), ("H011", 5)):
+                           ("H008", 2), ("H009", 4), ("H010", 4), ("H011", 0)):
             with self.subTest(hero=hero):
                 snap = self.client.set_scene("combat", hero_id=hero)
                 self.assertEqual(audit_snapshot(snap), [])

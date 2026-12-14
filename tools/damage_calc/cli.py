@@ -49,8 +49,9 @@ def _build_req_from_args(args: argparse.Namespace) -> Dict[str, Any]:
             "qiStacks": int(args.qi),
             "astralStacks": int(args.astral),
             "dafeiyuTokens": int(args.tokens),
-            "incandescence": int(args.incandescence),
-            "inIncarnation": bool(args.incarnation),
+            "swordForce": int(args.sword_force),
+            "mindRealm": bool(args.mind_realm),
+            "comboReady": bool(args.combo_ready),
             "teamDmgAmp": bool(args.team_amp),
             "heroHpPct": float(args.hero_hp_pct),
         },
@@ -60,6 +61,8 @@ def _build_req_from_args(args: argparse.Namespace) -> Dict[str, Any]:
             "humanCount": int(args.humans),
             "hasAI": not bool(args.no_ai),
             "kind": args.target,
+            "targetCount": args.target_count,
+            "x": args.distance,
             "armor": args.armor,
             "physRes": args.phys_res,
             "magRes": args.mag_res,
@@ -78,6 +81,8 @@ def _build_req_from_args(args: argparse.Namespace) -> Dict[str, Any]:
     }
     if args.skill_lv is not None:
         req["skillLevel"] = int(args.skill_lv)
+    if args.w_level is not None:
+        req["wLevel"] = int(args.w_level)
     return req
 
 
@@ -112,7 +117,8 @@ def cmd_calc(args: argparse.Namespace) -> int:
             f"[Live-Lua 交叉校验] [{badge}] maxDiff={cmp_res['maxDiff']} | "
             f"非暴击 Formula={cmp_res['noCritFormula']} vs Lua={cmp_res['noCritLua']} | "
             f"暴击 Formula={cmp_res['critFormula']} vs Lua={cmp_res['critLua']} | "
-            f"段数={cmp_res['formulaHitCount']}/{cmp_res['luaHitCount']}"
+            f"非暴击段数={cmp_res['formulaHitCount']}/{cmp_res['luaHitCount']} | "
+            f"暴击段数={cmp_res['formulaCritHitCount']}/{cmp_res['luaCritHitCount']}"
         )
         print("\n[乘区瀑布]")
         for step in fres["waterfall"]:
@@ -242,8 +248,10 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--qi", type=int, default=0)
     p.add_argument("--astral", type=int, default=0)
     p.add_argument("--tokens", type=int, default=0)
-    p.add_argument("--incandescence", type=int, default=0)
-    p.add_argument("--incarnation", action="store_true")
+    p.add_argument("--w-level", type=int, choices=range(1, 6))
+    p.add_argument("--sword-force", type=int, choices=range(7), default=0)
+    p.add_argument("--mind-realm", action="store_true")
+    p.add_argument("--combo-ready", action="store_true", help="H007、H013–H015 起手已中主目标，仅计算收招伤害")
     p.add_argument("--team-amp", action="store_true")
     p.add_argument("--hero-hp-pct", type=float, default=1.0)
     p.add_argument("--floor", type=int, default=10)
@@ -251,6 +259,8 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--humans", type=int, default=1)
     p.add_argument("--no-ai", action="store_true")
     p.add_argument("--target", default="mob", choices=["mob", "elite", "boss", "pylon", "boss_core"])
+    p.add_argument("--target-count", type=int, choices=range(1, 11), default=1, help="沿正前方排列的目标数")
+    p.add_argument("--distance", type=float, default=260, help="主目标正前方距离")
     p.add_argument("--armor", type=float, default=None)
     p.add_argument("--phys-res", type=float, default=None)
     p.add_argument("--mag-res", type=float, default=None)
@@ -260,11 +270,11 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--sunder", type=float, default=0.0)
     p.add_argument("--dafeiyu-mark", type=float, default=0.0)
     p.add_argument("--astral-mark", type=float, default=0.0)
-    p.add_argument("--pylon", action="store_true")
+    p.add_argument("--pylon", action="store_true", help="生成旧版水晶靶，当前生存模式无额外减伤")
     p.add_argument("--boss-stagger", action="store_true")
     p.add_argument("--boss-vuln", action="store_true")
     p.add_argument("--elite-shield", type=float, default=0.0)
-    p.add_argument("--boss-phase-shield", action="store_true")
+    p.add_argument("--boss-phase-shield", action="store_true", help="15/20/25F 首领锁血及二阶段盾，核心已破")
     p.add_argument("--json", action="store_true")
 
 

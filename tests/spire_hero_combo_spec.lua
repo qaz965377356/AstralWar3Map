@@ -17,15 +17,25 @@ local function arena(id)
         U.setMaxHp(u, 100000, true)
         return u
     end
+    local lampImpact
+    w.load("core.event_bus").on("ON_WAVE_STEP", function(event)
+        if event.unit == hero and event.slot == "w" and event.phase == "impact" then lampImpact = event end
+    end, 1)
     local function cast(key, pool, x, y)
+        lampImpact = nil
         local ok, res = skills.cast(hero, key, {tx = x or 220, ty = y or 0, enemies = pool, allies = {hero}})
         assert(ok, id .. " " .. key .. " " .. tostring(res))
+        if id == "H014" and key == "w" then
+            assert(not res.combo and not lampImpact, "W waits for actual impact")
+            w.step(0.20)
+            return assert(lampImpact, "W must settle at 0.20s")
+        end
         return res
     end
     return w, skills, hero, st, enemy, cast
 end
 
-for _, id in ipairs(cfg.heroOrder) do
+for _, id in ipairs(cfg.skillHeroOrder) do
     local rule = cfg.heroes[id].combo
     local w, skills, hero, st, enemy, cast = arena(id)
     local a, b = enemy(210,0), enemy(240,8)
@@ -59,8 +69,6 @@ for _, id in ipairs(cfg.heroOrder) do
         assert(st.mana == mp - 34 + 16)
     elseif id == "H012" then
         assert(st.swordForce == 6 and st.shield == math.floor(hero.maxHp*.12) and st.shieldRemain == 4)
-    elseif id == "H011" then
-        assert(st.shield == math.floor(hero.maxHp*.16) and st.shieldRemain == 4)
     end
     assert(not skills.cast(hero,rule.finisher,{fromNative=true}))
     st.cooldowns[rule.finisher] = 0
@@ -120,7 +128,7 @@ end
 for _,case in ipairs({
     {"H001","q",650,340}, {"H004","e",0,420}, {"H005","w",0,310},
     {"H007","w",850,340}, {"H008","w",900,300}, {"H009","w",820,320},
-    {"H010","w",820,330}, {"H011","w",0,280},
+    {"H010","w",820,330},
 }) do
     local id,key,x,r = table.unpack(case)
     local w,_,hero,_,enemy,cast = arena(id)
@@ -132,7 +140,7 @@ for _,case in ipairs({
     assert(evt.tx==x and evt.ty==0 and evt.actualRadius==r,id)
 end
 
-for _,case in ipairs({{"H009",680,135},{"H010",720,145},{"H011",540,165}}) do
+for _,case in ipairs({{"H009",680,135},{"H010",720,145}}) do
     local id,reach,width=table.unpack(case)
     local w,_,hero,st,enemy,cast=arena(id)
     local evt
@@ -172,20 +180,6 @@ do
     assert(not skills.cast(hero,"w",{}))
     assert(anim==nil,"failed casts do not interrupt recovery")
 end
-do
-    local w,skills,hero,st,enemy,cast=arena("H011")
-    local q,e
-    w.B.setAbilityTargeting=function(_,_,reach,area)
-        if reach then q=reach else e=area end
-    end
-    st.incandescence=20
-    skills.syncHeroSpec(hero)
-    assert(q==540 and e==280)
-    cast("w",{})
-    assert(q==660)
-    skills.clearActiveChannels()
-    assert(q==540)
-end
 
-print("PASS  9 hero combos, isolation, expiration, death, cleanup, directional hits")
+print("PASS  " .. #cfg.skillHeroOrder .. " hero combos, isolation, expiration, death, cleanup, directional hits")
 

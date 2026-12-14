@@ -34,6 +34,7 @@ local ELEMENTS = {
         name = "冰", color = "7ad8ff", tag = "[冰]",
         overheadFx = [[elements\models\ElementMarkFrost.mdx]],
         bodyFx     = [[elements\models\ElementEnchantFrost.mdx]],
+        markScale = 0.65, bodyScale = 0.50,
         enchantFx  = [[elements\models\ElementEnchantFrost.mdx]],
     },
     water = {
@@ -52,6 +53,8 @@ local ELEMENTS = {
         name = "光", color = "fff3b0", tag = "[光]",
         overheadFx = [[elements\models\ElementMarkLight.mdx]],
         bodyFx     = [[elements\models\ElementEnchantLight.mdx]],
+        -- 群体光附着时留出脚下十字和首领预警的轮廓。
+        markScale = 0.67, bodyScale = 0.48,
         enchantFx  = [[elements\models\ElementEnchantLight.mdx]],
     },
 }
@@ -161,14 +164,15 @@ end
 
 local function mountAttachVisual(target, def)
     local list = {}
-    if def.overheadFx ~= nil then
-        local e1 = safeAttach(def.overheadFx, target, "overhead")
-        if e1 ~= nil then list[#list + 1] = e1 end
+    local function mount(path, point, scale)
+        if path == nil then return end
+        local fx = safeAttach(path, target, point)
+        if not fx then return end
+        list[#list + 1] = fx
+        if scale and Bridge.Effect.setScale then Bridge.Effect.setScale(fx, scale) end
     end
-    if def.bodyFx ~= nil then
-        local e2 = safeAttach(def.bodyFx, target, "chest")
-        if e2 ~= nil then list[#list + 1] = e2 end
-    end
+    mount(def.overheadFx, "overhead", def.markScale)
+    mount(def.bodyFx, "chest", def.bodyScale)
     return list
 end
 
@@ -269,8 +273,10 @@ function Elements.beforeDamage(target, element, source)
 
     if el == "none" then
         consumeBuff(target)
-        safeTimed(REACTION_BURST_FX, x, y, 0.85, 1.15, { core = true })
-        safeTimed(REACTION_NEUTRAL_FX, x, y, 1.0, 1.5, { core = true })
+        -- 碎霜常同时引爆多只怪，缩小单体爆点，避免盖住飞矢或红圈。
+        local frost = attached == "frost"
+        safeTimed(REACTION_BURST_FX, x, y, 0.85, frost and 0.43 or 1.15, { core = true })
+        safeTimed(REACTION_NEUTRAL_FX, x, y, 1.0, frost and 0.64 or 1.5, { core = true })
         safeFloatText(string.format("【灵息 x%.2f】%s!", NEUTRAL_MULT, attachName), x, y,
             { r = 255, g = 240, b = 150, size = 0.028, z = 66, lifespan = 2.1, vy = 0.04 })
         EventBus.emit("ON_ELEMENT_REACT", {

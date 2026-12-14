@@ -25,6 +25,9 @@ local HERO_MODEL_BY_ID = {
     H010 = "dafeiyu/models/DeepSeekWhale.mdx",
     H012 = "shunguang/models/YeShunguang.mdx",
     H011 = "jinhsi/models/Jinhsi.mdx",
+    H013 = "wave/models/Nocturne.mdx",
+    H014 = "wave/models/Lamplighter.mdx",
+    H015 = "wave/models/Sesshomaru.mdx",
 }
 
 local DEFAULT_SLOT_DURATION = {
@@ -84,12 +87,24 @@ local function terrainHeightAt(mode, x, y)
     return 0.0
 end
 
-local echoChain = { slot = "qwe", name = "照影 → 满势剑阵", defaultDuration = 2.5 }
+local chains = {
+    H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 }},
+    H012 = {
+        { slot = "qwe", name = "照影 → 满势剑阵", defaultDuration = 2.5 },
+        { slot = "re", name = "逐云惊霆 → 境内飞光", defaultDuration = 3.6, interval = 1.85 },
+    },
+    H013 = {{ slot = "wq", name = "留翎 → 剪羽", defaultDuration = 2.5 }},
+    H014 = {
+        { slot = "qwr", name = "落子 → 照局 → 长明局", defaultDuration = 4.5 },
+        { slot = "qre", name = "长明局 · 首轮后移灯", defaultDuration = 3.5 },
+    },
+    H015 = {{ slot = "wqr", name = "光鞭 → 毒华爪 → 爆碎牙", defaultDuration = 4.0 }},
+}
 
 local function listSkills()
     local Balance = require "config.spire_balance_cfg"
     local heroes = {}
-    for _, hid in ipairs(Balance.heroOrder or {}) do
+    for _, hid in ipairs(Balance.skillHeroOrder) do
         local hcfg = Balance.heroes and Balance.heroes[hid]
         if hcfg then
             local slots = {}
@@ -105,15 +120,12 @@ local function listSkills()
                         element = sc.element or "",
                         defaultDuration = (hid == "H009" and sl == "r") and 5.6
                             or ((hid == "H010" and sl == "r") and 4.2)
-                            or ((hid == "H011" and sl == "w") and 6.2)
-                            or ((hid == "H011" and sl == "e") and 2.8)
-                            or ((hid == "H011" and sl == "r") and 3.8)
                             or (hid == "H012" and ({q=1,w=1,e=1.3,r=2.1})[sl])
                             or DEFAULT_SLOT_DURATION[sl] or 3.0,
                     }
                 end
             end
-            if hid == "H012" then slots[#slots + 1] = echoChain end
+            for _, entry in ipairs(chains[hid] or {}) do slots[#slots + 1] = entry end
             heroes[#heroes + 1] = {
                 heroId = hid,
                 name = hcfg.name or hid,
@@ -137,13 +149,13 @@ local function recordSkill(req)
     if dt < 0.015 then dt = 0.015 end
     local defaultDur = (heroId == "H009" and slot == "r") and 5.6
         or ((heroId == "H010" and slot == "r") and 4.2)
-        or ((heroId == "H011" and slot == "w") and 6.2)
-        or ((heroId == "H011" and slot == "e") and 2.8)
-        or ((heroId == "H011" and slot == "r") and 3.8)
         or (heroId == "H012" and ({q=1,w=1,e=1.3,r=2.1})[slot])
         or DEFAULT_SLOT_DURATION[slot] or 3.0
-    local chain = heroId == "H012" and slot == echoChain.slot
-    local duration = tonumber(req.duration) or (chain and echoChain.defaultDuration or defaultDur)
+    local chain
+    for _, entry in ipairs(chains[heroId] or {}) do
+        if entry.slot == slot then chain = entry end
+    end
+    local duration = tonumber(req.duration) or (chain and chain.defaultDuration or defaultDur)
     if duration < 0.5 then duration = 0.5 end
     if duration > 10.0 then duration = 10.0 end
 
@@ -186,6 +198,8 @@ local function recordSkill(req)
         setUnitPosSwallows = {}, -- { t, unitId, x, y }
         dedupCollisions = {},    -- { t, modelPath, x, y, cellKey }
         sfxEvents = {},          -- { t, path, x, y }
+        hitEvents = {},
+        castAreas = {},
         totalEffectsCreated = 0,
         totalEffectsDestroyed = 0,
     }
@@ -661,6 +675,10 @@ local function recordSkill(req)
             issueAttackTarget = noop,
             damage = function(src, tgt, amt)
                 if tgt and tgt.hp > 0 then
+                    telemetry.hitEvents[#telemetry.hitEvents + 1] = {
+                        time = roundN(simTime), x = tgt.x, y = tgt.y,
+                        target = tgt.heroId, amount = amt,
+                    }
                     tgt.hp = math.max(1, tgt.hp - (amt or 0)) -- Keep dummies alive during full skill choreography
                 end
             end,
@@ -722,6 +740,12 @@ local function recordSkill(req)
         if not evt or not evt.heroId or not evt.slot then return end
         local ex, ey = evt.tx, evt.ty
         if (ex == nil or ey == nil) and evt.unit then ex, ey = BridgeMock.Unit.getXY(evt.unit) end
+        telemetry.castAreas[#telemetry.castAreas + 1] = {
+            time = roundN(simTime), slot = evt.slot, phase = "cast", x = ex, y = ey,
+            fromX = evt.fromX or casterUnit.x, fromY = evt.fromY or casterUnit.y,
+            radius = evt.actualRadius, reach = evt.actualReach, halfWidth = evt.actualHalfW,
+            halfAngle = evt.halfAngle, yaw = evt.castYaw,
+        }
         Director.playHeroSkill(evt.heroId, evt.slot, ex or 0, ey or 0, {
             caster = evt.unit,
             pid = evt.pid,
@@ -737,15 +761,26 @@ local function recordSkill(req)
             actualReach = evt.actualReach,
             actualHalfW = evt.actualHalfW,
             castYaw = evt.castYaw,
+            halfAngle = evt.halfAngle,
+            realmEntry = evt.realmEntry,
+            realmFinish = evt.realmFinish,
+            flyingLight = evt.flyingLight,
             combo = evt.combo,
             highlights = evt.highlights,
             level = evt.level,
-            jinhsiBeam = evt.jinhsiBeam,
-            jinhsiIncarnation = evt.jinhsiIncarnation,
         })
     end, 20)
 
     EventBus.on("ON_SWORD_FIELD_STEP", Director.playSwordFieldStep, 20)
+    EventBus.on("ON_WAVE_STEP", Director.playWaveStep, 20)
+    EventBus.on("ON_WAVE_STEP", function(evt)
+        if evt.phase ~= "lock" and evt.phase ~= "impact" and evt.phase ~= "recall" then return end
+        telemetry.castAreas[#telemetry.castAreas + 1] = {
+            time = roundN(simTime), slot = evt.slot, phase = evt.phase, x = evt.tx, y = evt.ty,
+            fromX = evt.fromX, fromY = evt.fromY, points = evt.points, radius = evt.radius,
+            halfWidth = evt.halfWidth, yaw = evt.yaw and math.deg(evt.yaw),
+        }
+    end, 15)
 
     -- Configure arena & spawn caster + target dummies
     SpireSkills.setRoomBounds({ minX = -1600, maxX = 1600, minY = -1600, maxY = 1600 })
@@ -912,9 +947,16 @@ local function recordSkill(req)
             local skill = Balance.heroes[heroId].skills[key]
             if skill and skill.animation then
                 BridgeMock.Unit.setAnimation(casterUnit, skill.animation)
-                if heroId == "H012" then casterUnit.animStart = simTime - .22 end
+                if heroId == "H012" or heroId == "H013" or heroId == "H014" or heroId == "H015" then
+                    casterUnit.animStart = simTime - .22  -- 对齐物编 ucpt 与原生 SPELL_EFFECT
+                end
             end
-            return SpireSkills.cast(casterUnit, key, { tx = targetX, ty = targetY, fromNative = true })
+            local x, y = targetX, targetY
+            if heroId == "H014" and slot == "qre" and key == "e" then
+                -- 只改变施法输入，同步锁点、角度和目标命中全部由真实技能决定。
+                x, y = targetX*.68 - targetY*.48, targetY*.68 + targetX*.48
+            end
+            return SpireSkills.cast(casterUnit, key, { tx = x, ty = y, fromNative = true })
         end, debug.traceback)
         inCastSync = false
         if not ok or result == false then
@@ -922,7 +964,7 @@ local function recordSkill(req)
             errors[#errors + 1] = "Cast error " .. key .. ": " .. tostring(reason or result)
         end
     end
-    castSlot(chain and "q" or slot)
+    castSlot(chain and slot:sub(1, 1) or slot)
 
     local frames = {}
     frames[#frames + 1] = captureFrame()
@@ -943,7 +985,7 @@ local function recordSkill(req)
         local okTick, errTick = pcall(SpireSkills.tick, dt)
         if not okTick then errors[#errors + 1] = "SpireSkills.tick: " .. tostring(errTick) end
         if BuffManager.tick then pcall(BuffManager.tick, dt) end
-        if chain and nextCast <= #slot and simTime + 1e-6 >= (nextCast-1)*.60 then
+        if chain and nextCast <= #slot and simTime + 1e-6 >= (nextCast-1)*(chain.interval or .60) then
             castSlot(slot:sub(nextCast, nextCast))
             nextCast = nextCast + 1
         end
@@ -996,7 +1038,7 @@ local function recordSkill(req)
         heroId = heroId,
         heroName = hcfg.name or heroId,
         slot = slot,
-        skillName = chain and echoChain.name or scfg.name or slot:upper(),
+        skillName = chain and chain.name or scfg.name or slot:upper(),
         target = { x = targetX, y = targetY, z = roundN(terrainHeightAt(terrainMode, targetX, targetY), 2) },
         terrainMode = terrainMode,
         dummyMode = dummyMode,
@@ -1015,6 +1057,8 @@ local function recordSkill(req)
             setUnitPosSwallows = telemetry.setUnitPosSwallows,
             dedupCollisions = telemetry.dedupCollisions,
             sfxEvents = telemetry.sfxEvents,
+            hitEvents = telemetry.hitEvents,
+            castAreas = telemetry.castAreas,
         },
     }
 end

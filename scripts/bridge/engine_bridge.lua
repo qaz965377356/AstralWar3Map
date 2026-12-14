@@ -1204,6 +1204,22 @@ function Bridge.setAbilityTargeting(u, abilId, range, area)
     if area and setArea then pcall(setArea, u, abilId, area) end
 end
 
+---KKAPI.j 的本地技能预选事件。技能 ID 只在回调中有效，0 表示预选结束。
+---只用于本地显示。KKWE 没有对应的注销接口，取消监听时断开 Lua 引用。
+function Bridge.Event.onLocalSpellTarget(fn)
+    local register = japiFn("DzRegisterOnTargetLocal")
+    local selected = japiFn("DzGetOnTargetAbilId")
+    if not register or not selected or type(fn) ~= "function" then return nil end
+    local listener = fn
+    local function dispatch()
+        if not listener then return end
+        local ok, id = pcall(selected)
+        xpcall(listener, Bridge.Log.errorHandle, ok and id or 0)
+    end
+    if not pcall(register, dispatch) then return nil end
+    return function() listener = nil end
+end
+
 ---改写技能图标
 function Bridge.setAbilityArt(u, abilId, artPath)
     local fn = japiFn("DzSetUnitAbilityArt")
@@ -2288,6 +2304,12 @@ end
 
 ---护栏特效门面（签名与 xg.Effect 完全一致；timed/create/onUnit 均纳入并发上限管理）
 Bridge.Effect = setmetatable({}, { __index = XG.Effect })
+
+---只切换已分配句柄的本地可见性，不能在本地事件中创建或销毁特效。
+function Bridge.Effect.setVisible(fx, visible)
+    local show = japiFn("DzSetEffectVisible")
+    if fx and show then pcall(show, fx, visible == true) end
+end
 
 function Bridge.Effect.moveLabel(tag, x, y, z)
     if tag ~= nil and type(jass.SetTextTagPos) == "function" then

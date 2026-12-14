@@ -33,6 +33,12 @@ ANCHOR_NAMES = {
 #   "center_xy_wh":   x = x + w/2, y = y + h/2, w = w, h = h
 #   "top_center_wh":  x = x + w/2, y = y + h, w = w, h = h
 LAYOUT_BINDINGS: Dict[str, Dict[str, Any]] = {
+    "spire_lobby": {
+        "path": ["lobby"],
+        "mode": "center_xy_wh",
+        "label": "UiLayoutCfg.lobby",
+        "fields": {"x": "x", "y": "y", "w": "w", "h": "h"},
+    },
     "spire_top_banner": {
         "path": ["hud", "spireTopBanner"],
         "mode": "top_center_wh",

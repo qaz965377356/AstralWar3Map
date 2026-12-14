@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>War3 VFX & Hero Studio · 伪实机工坊</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -16,7 +17,7 @@
 
     <div class="toolbar-group" id="modeBar">
       <button class="seg-btn active" data-mode="asset">资产 / 英雄检查</button>
-      <button class="seg-btn" data-mode="skill">技能连招 3D 回放</button>
+      <button class="seg-btn" data-mode="skill">技能回放 / 试装</button>
     </div>
 
     <div class="toolbar-group">
@@ -64,30 +65,58 @@
     <aside class="sidebar-left">
       <div id="assetSidebarPane" class="sidebar-pane">
         <div class="search-box">
-          <input id="searchInput" type="search" placeholder="搜索本图或 D7RSC001 MDX (如 Astral / hero_base / Mordred)..." />
+          <input id="searchInput" type="search" placeholder="搜索名称、原名、路径或哈希…" />
+          <div class="library-line">
+            <label class="chk"><input id="fullCatalog" type="checkbox" />完整库 · 全部 MDX</label>
+            <span id="catalogStatus">正在载入…</span>
+          </div>
         </div>
         <div class="filter-tabs" id="filterTabs">
           <button class="ftab active" data-filter="all">全部 <span id="cntAll">0</span></button>
-          <button class="ftab" data-filter="vfx">VFX <span id="cntVfx">0</span></button>
-          <button class="ftab" data-filter="hero">英雄 <span id="cntHero">0</span></button>
+          <button class="ftab" data-filter="project">本图 <span id="cntProject">0</span></button>
+          <button class="ftab" data-filter="vault">工作区 <span id="cntVault">0</span></button>
+          <button class="ftab d7rsc" data-filter="d7rsc">外部库 <span id="cntD7rsc">0</span></button>
+          <button class="ftab" data-filter="vfx">特效 <span id="cntVfx">0</span></button>
+          <button class="ftab" data-filter="hero">角色 <span id="cntHero">0</span></button>
           <button class="ftab" data-filter="portrait">头像 <span id="cntPortrait">0</span></button>
           <button class="ftab" data-filter="prop">道具 <span id="cntProp">0</span></button>
-          <button class="ftab warn" data-filter="fm3">FM3待升 <span id="cntFm3">0</span></button>
-          <button class="ftab d7rsc" data-filter="d7rsc">D7RSC001 <span id="cntD7rsc">0</span></button>
+          <button class="ftab warn" data-filter="fm3">FM3 <span id="cntFm3">0</span></button>
+          <button class="ftab hidden" data-filter="cvfx">CVFX <span id="cntCvfx">0</span></button>
         </div>
         <div class="d7-subtabs hidden" id="d7SubTabs">
           <button class="d7-subtab active" data-d7="all">全部 <span id="cntD7All">0</span></button>
           <button class="d7-subtab" data-d7="hero">英雄角色 <span id="cntD7Hero">0</span></button>
           <button class="d7-subtab" data-d7="boss_unit">Boss/单位 <span id="cntD7Boss">0</span></button>
-          <button class="d7-subtab" data-d7="effect">精选特效 <span id="cntD7Effect">0</span></button>
+          <button class="d7-subtab" data-d7="effect">特效 <span id="cntD7Effect">0</span></button>
           <button class="d7-subtab" data-d7="prop">装饰物 <span id="cntD7Prop">0</span></button>
         </div>
+        <details class="catalog-filters">
+          <summary>按动作、材质、依赖和预算筛选</summary>
+          <form id="catalogFilters" class="form-grid">
+            <input id="fltSeq" type="search" placeholder="动作名，如 Spell" aria-label="动作名" />
+            <input id="fltTex" type="search" placeholder="依赖贴图，如 .blp" aria-label="贴图依赖" />
+            <input id="fltTri" type="number" min="0" placeholder="三角面上限" aria-label="三角面上限" />
+            <input id="fltParticles" type="number" min="0" placeholder="粒子发射器上限" aria-label="粒子发射器上限" />
+            <select id="fltMode" aria-label="混合模式">
+              <option value="">全部材质</option><option>None</option><option>Transparent</option>
+              <option>Blend</option><option>Additive</option><option>AddAlpha</option>
+              <option>Modulate</option><option>Modulate2x</option>
+            </select>
+            <select id="fltUse" aria-label="推测用途" title="按名称推测，仅用于初筛">
+              <option value="">用途推测</option><option>本体</option><option>头像</option><option>场景 / 配件</option>
+              <option>飞行</option><option>斩击</option><option>命中</option><option>蓄力</option><option>范围</option><option>其他</option>
+            </select>
+            <button type="reset" class="tl-btn">清空筛选</button>
+          </form>
+        </details>
         <div id="assetList" class="asset-list"></div>
       </div>
 
       <div id="skillSidebarPane" class="sidebar-pane hidden">
         <div class="skill-ctrl-box">
-          <div class="panel-hd">真 Lua 技能回放配置</div>
+          <div class="panel-hd">真 Lua 技能回放
+            <label class="chk"><input type="checkbox" id="cleanScene" />隐藏标注</label>
+          </div>
           <label class="fld-row"><span>地形高度</span>
             <select id="selTerrain" class="seq-select">
               <option value="slope" selected>斜坡地形 (测试 getTerrainZ)</option>
@@ -110,6 +139,19 @@
           </div>
           <div class="skill-tip">提示：在 3D 战场按住 <strong>Alt + 左键</strong> 点地面可任意 360° 重置目标并重录！</div>
           <button id="btnRecordSkill" class="pill-btn dx9-sim" style="width:100%;margin-top:6px;">▶ 重新录制当前技能</button>
+          <div class="fit-examples">
+            <span>游侠试装</span>
+            <button class="tl-btn" data-example="q">Q 飞矢</button>
+            <button class="tl-btn" data-example="e">E 风环</button>
+            <button class="tl-btn" data-example="wq">W → Q</button>
+          </div>
+          <details class="fit-library">
+            <summary>选择试装本体和特效</summary>
+            <input id="fitQuery" type="search" placeholder="搜索本体 / 特效，支持原名" aria-label="试装素材搜索" />
+            <select id="fitBody" class="seq-select" aria-label="试装本体"></select>
+            <select id="fitFx" class="seq-select" aria-label="试装特效"></select>
+            <button id="fitLoadFull" class="tl-btn">加载全部 MDX</button>
+          </details>
         </div>
         <div id="skillCatalogList" class="asset-list"></div>
       </div>
@@ -132,6 +174,7 @@
         </div>
       </div>
 
+      <div class="event-strip hidden" id="eventStrip"></div>
       <footer class="timeline-bar">
         <select id="seqSelect" class="seq-select"></select>
         <button id="btnPlay" class="tl-btn" title="Space">⏸ 暂停</button>
@@ -154,6 +197,51 @@
 
     <!-- 右侧诊断与属性面板 -->
     <aside class="sidebar-right">
+      <section id="fitCard" class="panel-card hidden">
+        <div class="panel-hd">
+          <span>同机位试装</span>
+          <div class="fit-line">
+            <button class="seg-btn active" id="fitA">A 原版</button>
+            <button class="seg-btn" id="fitB">B 试装</button>
+          </div>
+        </div>
+        <div class="fit-line">
+          <label for="fitTrack">替换轨道</label><select id="fitTrack"></select>
+        </div>
+        <div class="form-grid" id="fitSettings">
+          <label>本体动作<select id="fitAnim"></select></label>
+          <label>挂点<select id="fitAnchor"></select></label>
+          <label>特效缩放<input type="number" id="fitScale" min="0.01" max="20" step="0.05" value="1" /></label>
+          <label>偏转角度 °<input type="number" id="fitYaw" min="-360" max="360" step="5" value="0" /></label>
+          <label>起点 ms<input type="number" id="fitStart" min="0" step="10" /></label>
+          <label>终点 ms<input type="number" id="fitEnd" min="0" step="10" /></label>
+          <label>抬高 u<input type="number" id="fitHeight" min="-500" max="500" step="5" value="0" /></label>
+          <label class="chk" title="金色虚线为锁定范围，蓝线为判定区，红圈为实际命中点"><input type="checkbox" id="fitHits" checked />范围与命中点</label>
+        </div>
+        <div id="fitStatus" role="status"></div>
+        <div class="fit-line">
+          <button class="tl-btn" id="fitReset">重置</button>
+          <button class="tl-btn" id="fitSave">保存搭配</button>
+          <button class="tl-btn" id="fitRestore">载入搭配</button>
+          <button class="tl-btn" id="fitExport">导出 ZIP</button>
+        </div>
+        <details class="fit-details">
+          <summary>原作依据 · 本图改编 · 实机待验 <span id="fitNotesKey"></span></summary>
+          <label>原作依据 / 原创构思<textarea id="fitReference" rows="5" maxlength="1500"></textarea></label>
+          <label>本图改编 / 用途<textarea id="fitAdaptation" rows="3" maxlength="1500"></textarea></label>
+          <label>实机待验<textarea id="fitPending" rows="3" maxlength="1500"></textarea></label>
+          <label>版本<input id="fitVersion" maxlength="100" value="1" /></label>
+          <label>许可记录<input id="fitLicense" maxlength="500" value="本地试装，未核准正式导入" /></label>
+          <label>导入搭配 JSON<input id="fitImport" type="file" accept=".json,application/json" /></label>
+          <p>游侠、鸦翎、弥萝、杀生丸可导出本图已适配的本体、头像和特效。原始母版和外部试装只记录引用，不写入正式地图。</p>
+        </details>
+      </section>
+      <section id="sourceCard" class="panel-card">
+        <div class="panel-hd"><span id="sourceLabel">资产来源</span>
+          <button class="tl-btn" id="fitSelection">在技能中试装</button>
+        </div>
+        <div class="meta-body" id="sourceInfo"></div>
+      </section>
       <div id="pairedJumpBar" class="paired-bar hidden"></div>
 
       <section class="panel-card">

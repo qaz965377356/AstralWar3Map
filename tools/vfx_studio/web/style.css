@@ -94,7 +94,7 @@ html, body {
 .sidebar-right { border-left: 1px solid var(--border); overflow-y: auto; padding: 8px; gap: 8px; }
 
 .search-box { padding: 8px; border-bottom: 1px solid var(--border); }
-.search-box input {
+.search-box input[type=search], .fit-library input {
   width: 100%;
   background: #0d111a;
   color: var(--text);
@@ -431,4 +431,71 @@ html, body {
 .fx-jump-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px; background: #111622; border: 1px solid #232c40; border-radius: 4px; margin-bottom: 4px; cursor: pointer; font-size: 11px; }
 .fx-jump-row:hover { border-color: var(--gold-dim); background: #1b2234; }
 
+.library-line, .asset-top, .fit-line {
+  display: flex; align-items: center; justify-content: space-between; gap: 5px;
+}
+.library-line { padding-top: 7px; font-size: 10px; color: var(--muted); }
+.library-line .chk { flex-shrink: 0; }
+.fit-library { margin-top: 8px; }
+.fit-library > :not(summary) { width: 100%; max-width: 100%; margin-top: 5px; }
+.fit-details { margin-top: 8px; color: var(--muted); }
+.fit-details label { display: block; margin-top: 6px; }
+.fit-line label { flex-shrink: 0; }
+#fitSettings label, #fitCard label { color: #adc1db; font-size: 11px; line-height: 1.8; }
+#fitCard .tl-btn { padding: 5px 6px; }
+#fitCard textarea { display: block; resize: vertical; }
+#fitStatus { color: #7dd3fc; font-size: 11px; line-height: 1.6; padding: 7px 0; overflow-wrap: anywhere; }
+#fitStatus.error { color: #fca5a5; }
+.fit-examples { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--gold); }
+.fit-examples .tl-btn { padding: 4px 6px; }
+.event-strip {
+  display: flex; align-items: center; gap: 5px; padding: 5px 6px;
+  background: #101520; border-top: 1px solid var(--border); overflow-x: auto;
+}
+.event-strip button, .event-strip span { white-space: nowrap; flex-shrink: 0; font-size: 10px; }
+.event-strip span { color: #9bb1ca; }
+.event-strip .anim { color: #a7f3d0; }
+.event-strip .hit { color: #fca5a5; }
+.event-strip .area { color: #7dd3fc; }
+.event-strip .fx { color: #fde68a; }
+.catalog-filters { padding: 7px 9px; border-bottom: 1px solid var(--border); }
+summary { color: #a7bddb; cursor: pointer; font-size: 11px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 7px; }
+.form-grid input:not([type=checkbox]), .form-grid select, #fitCard select, #fitCard input:not([type=checkbox]), #fitCard textarea {
+  padding: 5px; min-width: 0; width: 100%; color: var(--text); background: #101520;
+  border: 1px solid var(--border); border-radius: 4px; font: inherit; font-size: 11px;
+}
+.catalog-empty { color: var(--muted); padding: 10px; line-height: 1.75; }
+.asset-item {
+  width: 100%; display: block; padding: 6px; text-align: left;
+  font-family: inherit; background: none; color: var(--text);
+}
+.asset-detail {
+  display: block; font: 10px ui-monospace, monospace; margin-top: 2px;
+  color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.asset-item:disabled { cursor: default; opacity: .65; }
+.tag.pending { background: #293347; color: #b2c1d6; }
+.tex-alert { color: #fcd34d; }
+#sourceLabel { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#sourceInfo { white-space: pre-line; overflow-wrap: anywhere; color: #a9bad4; font-size: 10px; }
+#sourceCard .panel-hd { gap: 4px; }
+#fitSelection { flex-shrink: 0; }
+.panel-card { flex-shrink: 0; }
+.audit-list { overflow-wrap: anywhere; }
+.timeline-bar { height: auto; padding: 6px; gap: 6px; flex-wrap: wrap; }
+.time-slider { min-width: 110px; }
+@media (min-width: 1500px) {
+  .workspace { grid-template-columns: 310px 1fr 340px; }
+}
+@media (max-width: 2000px) {
+  body { display: flex; flex-direction: column; }
+  .topbar { height: auto; min-height: 46px; padding: 6px 10px; flex-wrap: wrap; gap: 6px 12px; flex-shrink: 0; }
+  .workspace { flex: 1; min-height: 0; height: auto; }
+  .sidebar-left, .sidebar-right { min-height: 0; }
+}
+@media (max-width: 1120px) {
+  .workspace { grid-template-columns: 242px 1fr 270px; }
+  #hudHint { display: none; }
+}
 .hidden { display: none !important; }

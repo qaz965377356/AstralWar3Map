@@ -3,6 +3,7 @@
 // plus live FM3 -> FM4 AddAlpha A/B override, ground backdrops, and Hero ATCH/CLID/Bone/Backface diagnostics.
 
 import { sampleScalar, sampleVec3 } from "/mdx_scene.js";
+import { groundStrip, terrainHeight } from "/fit_replay.js";
 
 const MESH_VS = `#version 300 es
 precision highp float;
@@ -89,10 +90,11 @@ const GROUND_VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aPos;
 uniform mat4 uVP;
+uniform int uSlope;
 out vec3 vWorld;
 void main() {
-  vWorld = aPos;
-  gl_Position = uVP * vec4(aPos, 1.0);
+  vWorld = vec3(aPos.xy, uSlope == 1 ? aPos.z : 0.0);
+  gl_Position = uVP * vec4(vWorld, 1.0);
 }`;
 
 const GROUND_FS = `#version 300 es
@@ -185,6 +187,7 @@ export class WebGLVfxRenderer {
       vp: gl.getUniformLocation(this.groundProg, "uVP"),
       mode: gl.getUniformLocation(this.groundProg, "uGroundMode"),
       grid: gl.getUniformLocation(this.groundProg, "uShowGrid"),
+      slope: gl.getUniformLocation(this.groundProg, "uSlope"),
     };
     this.uMesh = {
       vp: gl.getUniformLocation(this.meshProg, "uVP"),
@@ -209,16 +212,12 @@ export class WebGLVfxRenderer {
     this.textures = new Map();
     this.whiteTex = this._createSolidTex([255, 255, 255, 255]);
 
-    // Ground quad (-3000..3000 at z=0)
+    // Shared ramp geometry. Flatten only when the selected scene is flat.
     this.groundVao = gl.createVertexArray();
     gl.bindVertexArray(this.groundVao);
     const gb = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, gb);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-3000, -3000, 0, 3000, -3000, 0, 3000, 3000, 0, -3000, -3000, 0, 3000, 3000, 0, -3000, 3000, 0]),
-      gl.STATIC_DRAW
-    );
+    gl.bufferData(gl.ARRAY_BUFFER, groundStrip(), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
 
@@ -272,10 +271,16 @@ export class WebGLVfxRenderer {
     const gl = this.gl;
     const tex = this._createSolidTex([180, 180, 180, 255]);
     this.textures.set(key, tex);
+    if (this.textures.size > 192) {
+      const oldest = this.textures.keys().next().value;
+      gl.deleteTexture(this.textures.get(oldest));
+      this.textures.delete(oldest);
+    }
 
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
+      if (this.textures.get(key) !== tex) return;
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -359,8 +364,9 @@ export class WebGLVfxRenderer {
       gl.uniformMatrix4fv(this.uGround.vp, false, camera.vp);
       gl.uniform1i(this.uGround.mode, gMode);
       gl.uniform1i(this.uGround.grid, opts.showGrid ? 1 : 0);
+      gl.uniform1i(this.uGround.slope, opts.terrainMode === "slope" ? 1 : 0);
       gl.bindVertexArray(this.groundVao);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 8);
     }
 
     // 2. Collect mesh draw calls across all SceneInstances in War3 render-pass order:
@@ -696,11 +702,12 @@ export class WebGLVfxRenderer {
 
     if (opts.showGrid && !opts.hideGround) {
       // +X forward axis & 200/400/760 ticks (matching War3 beam baseline!)
-      seg([0, 0, 1], [760, 0, 1], 1.0, 0.35, 0.35, 0.85);
-      seg([0, 0, 1], [0, 140, 1], 0.35, 0.92, 0.45, 0.75);
-      seg([0, 0, 1], [0, 0, 120], 0.35, 0.65, 1.0, 0.75);
+      const base = (x, y) => [x, y, 1 + terrainHeight(opts.terrainMode, x, y)];
+      seg(base(0, 0), base(760, 0), 1.0, 0.35, 0.35, 0.85);
+      seg(base(0, 0), base(0, 140), 0.35, 0.92, 0.45, 0.75);
+      seg(base(0, 0), [0, 0, 120], 0.35, 0.65, 1.0, 0.75);
       for (const mark of [200, 400, 600, 760]) {
-        seg([mark, -14, 1], [mark, 14, 1], 1.0, 0.78, 0.32, 0.85);
+        seg(base(mark, -14), base(mark, 14), 1.0, 0.78, 0.32, 0.85);
       }
     }
 

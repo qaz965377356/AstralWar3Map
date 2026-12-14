@@ -330,6 +330,37 @@ local function makeWorld(activeUsers, opts)
     w.B.Random.real = w.B.Random.float
     w.B.Unit.damageTrue = w.B.Unit.damage
 
+    -- 按英雄 ID 指定首次进化卡抽取，不要求某位英雄永远排在名单末尾。
+    -- 保留游戏实际的分池、洗牌与刷新过程，只控制首次抽取的随机数。
+    function w.evolutionRoll(pid, heroId, fusion)
+        local cfg = w.load("config.spire_balance_cfg")
+        local state = w.load("modes.astral_spire").getState()
+        local owned = {}
+        for _, p in ipairs(state.inheritedPassives[pid]) do owned[p.heroId] = true end
+        local style = cfg.heroes[heroId].combatStyle
+        local roll = fusion and 1 or (style == "melee" and 2 or 3)
+        local first, index, target = nil, 0, nil
+        for _, id in ipairs(cfg.skillHeroOrder) do
+            if id ~= state.heroChoices[pid] then
+                if not owned[id] and not first then first = id end
+                if (fusion and not owned[id]) or (not fusion and id ~= first and cfg.heroes[id].combatStyle == style) then
+                    index = index + 1
+                    if id == heroId then target = index end
+                end
+            end
+        end
+        assert(target, "missing evolution candidate " .. heroId)
+        local calls = 0
+        return function(lo, hi)
+            calls = calls + 1
+            if calls == roll then
+                assert(target >= lo and target <= hi)
+                return target
+            end
+            return calls == 1 and lo or hi
+        end
+    end
+
     function w.killUnit(u, killer)
         if not u or u.hp <= 0 then return end
         u.hp = 0

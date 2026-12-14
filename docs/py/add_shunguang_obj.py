@@ -37,7 +37,7 @@ def build():
                       atp1=f"{name} [|cffffd880{slot.upper()}|r]",
                       aub1=tip+f"|n|n|cff8fcaff法力 {mp}    冷却 {float(cd):g} 秒|r",
                       acdn=float(cd),amcs=int(mp),aran=float(reach),aare=float(radius),
-                      Ncl6=order,aord=order,Ncl1=.14 if slot=="r" else .20)
+                      Ncl2=2,Ncl3=17,Ncl6=order,aord=order,Ncl1=.14 if slot=="r" else .20)
         for mod in mods:
             if mod[0] in values:
                 mod[4] = values.pop(mod[0])

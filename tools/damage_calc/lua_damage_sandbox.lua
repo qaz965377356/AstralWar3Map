@@ -428,10 +428,11 @@ local function buildCatalog()
         }
     end
 
-    local heroList = {}
-    for i = 1, #Balance.heroOrder do
-        local hid = Balance.heroOrder[i]
+    local heroList, heroes = {}, {}
+    for i = 1, #Balance.skillHeroOrder do
+        local hid = Balance.skillHeroOrder[i]
         local h = Balance.heroes[hid]
+        heroes[hid] = h
         heroList[#heroList + 1] = h
     end
 
@@ -445,8 +446,8 @@ local function buildCatalog()
             basicMultipliers = Balance.skillProgression.basicMultipliers,
             ultMultipliers = Balance.skillProgression.ultMultipliers,
         },
-        heroOrder = Balance.heroOrder,
-        heroes = Balance.heroes,
+        heroOrder = Balance.skillHeroOrder,
+        heroes = heroes,
         heroList = heroList,
         equipTiers = Balance.equipTiers,
         equipSlotStats = Balance.equipSlotStats,
@@ -498,6 +499,7 @@ local function simulateSingle(req, critMode)
 
     local heroId = req.heroId or "H008"
     local hcfg = assert(Balance.heroes[heroId], "unknown heroId: " .. tostring(heroId))
+    assert(not hcfg.reservedSkills, "reserved hero skills: " .. heroId)
     local isAI = (req.isAI == true)
     local level = math.max(1, math.min(15, math.floor(tonumber(req.level) or 1)))
     local slot = req.slot or "q"
@@ -639,10 +641,11 @@ local function simulateSingle(req, critMode)
         stHero.skills.w = math.max(0, math.min(5, math.floor(tonumber(req.wLevel))))
     end
 
-    -- Apply hero state overrides (dragonForm, stacks, tokens, incandescence, teamDmgAmp, heroHpPct)
+    -- Apply hero state overrides (dragonForm, stacks, tokens, teamDmgAmp, heroHpPct)
     local hs = req.heroState or {}
     if heroId == "H012" then
         stHero.swordForce = math.max(0, math.min(6, math.floor(tonumber(hs.swordForce) or 0)))
+        stHero.mindRealm = hs.mindRealm == true
     end
     if heroId == "H005" and hs.dragonForm == true then
         stHero.dragonForm = true
@@ -670,25 +673,6 @@ local function simulateSingle(req, critMode)
             })
         end
     end
-    if heroId == "H011" then
-        if hs.inIncarnation == true then
-            stHero.incarnationRemain = 5.5
-            local wLv = tonumber(req.wLevel) or (stHero.skills.w or 1)
-            AttrManager.setSource(attrKey, "spire_jinhsi_w", {
-                spd = 45,
-                spellAmp = 14,
-                spellCrit = wLv >= 5 and 20 or 0,
-            })
-        end
-        if hs.incandescence ~= nil then
-            local maxInc = (stHero.flags and stHero.flags.jinhsi_co_incandescence) and 60 or 40
-            local inc = math.max(0, math.min(maxInc, math.floor(tonumber(hs.incandescence) or 0)))
-            stHero.incandescence = inc
-            if inc > 0 then
-                AttrManager.setSource(attrKey, "spire_jinhsi_passive", { spellAmp = math.floor(inc * 0.45) })
-            end
-        end
-    end
     if hs.teamDmgAmp == true then
         stHero.teamDmgAmpRemain = 7.0
     end
@@ -707,7 +691,7 @@ local function simulateSingle(req, critMode)
     local sourceNames = {
         "hero_level", "meta_progression", "spire_equip", "relics",
         "spire_synergy", "spire_blessings", "spire_astral_passive",
-        "spire_dafeiyu_passive", "spire_jinhsi_passive", "spire_jinhsi_w",
+        "spire_dafeiyu_passive",
     }
     for i = 1, #sourceNames do
         local sk = sourceNames[i]
@@ -738,7 +722,8 @@ local function simulateSingle(req, critMode)
             realMaxHp = fstats.mobHp
         end
     end
-    local useRealHp = (targetCfg.bossPhaseShield == true)
+    local useRealHp = targetCfg.bossPhaseShield == true and targetKind == "boss"
+        and fstats.boss and fstats.boss.phaseShieldPct ~= nil
     local simMaxHp = useRealHp and realMaxHp or 100000000
     local hpPct = math.max(0.01, math.min(1.0, tonumber(targetCfg.hpPct) or 1.0))
 
@@ -789,11 +774,12 @@ local function simulateSingle(req, critMode)
     -- Attach native hit watcher matching astral_spire.lua watchEnemyNativeHit
     if slot == "auto" or targetCfg.bossPhaseShield == true then
         local CombatNative = w.load("core.combat_native")
+        local Tactics = w.load("modules.spire_tactics")
         for ti = 1, #enemiesList do
             local eu = enemiesList[ti]
             CombatNative.watchUnit(eu, function(amount, source, target)
                 if not amount or amount <= 0 then return end
-                local finalDmg = amount
+                local finalDmg = amount * Tactics.mult(source, target)
                 local isPhysCrit = false
                 if source ~= nil and Entity.hasTag(source, "hero") then
                     local sSt = SpireSkills.getState(source)
@@ -869,10 +855,6 @@ local function simulateSingle(req, critMode)
         local v = type(targetCfg.astralVuln) == "number" and targetCfg.astralVuln or 0.20
         BuffManager.apply(primaryTarget, { key = "astral_vuln", duration = 20, data = { vulnPct = v } })
     end
-    if targetCfg.jinhsiVuln and tonumber(targetCfg.jinhsiVuln) ~= 0 then
-        local v = type(targetCfg.jinhsiVuln) == "number" and targetCfg.jinhsiVuln or 0.25
-        BuffManager.apply(primaryTarget, { key = "jinhsi_vuln", duration = 20, data = { vulnPct = v } })
-    end
     if targetCfg.eliteDemonCurse and tonumber(targetCfg.eliteDemonCurse) ~= 0 then
         local v = type(targetCfg.eliteDemonCurse) == "number" and targetCfg.eliteDemonCurse or 0.25
         BuffManager.apply(primaryTarget, { key = "elite_demon_curse", duration = 20, data = { vulnPct = v } })
@@ -898,10 +880,30 @@ local function simulateSingle(req, critMode)
             { unit = primaryTarget, shieldRemain = tonumber(targetCfg.eliteShield) },
         }
     end
-    if targetCfg.bossPhaseShield == true then
-        stMode.floor = 15
+    if useRealHp then
+        -- Isolate the health lock and shield after the cores have been cleared.
+        -- The guard requires the actual active boss, not merely the boss tag.
+        stMode.activeBoss = primaryTarget
+        stMode.activeBossCfg = fstats.boss
+        stMode.bossCorePhase = true
         stMode.bossPhaseTriggered = false
         stMode.bossShieldRemain = 0
+    end
+
+    -- Aim the stationary sandbox at its primary dummy. Stage only the opener's
+    -- state, so its mana use, damage, procs and cooldown do not pollute this cast.
+    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" then
+        local bearing = math.atan(ty, tx)
+        w.B.Unit.setFacing(hero, math.deg(bearing))
+        if hs.comboReady and slot == hcfg.combo.finisher then
+            stHero.combo = { left = Balance.comboWindow, marks = { [primaryTarget] = true } }
+            if heroId == "H013" then
+                local reach = hcfg.skills.w.castRange
+                stHero.wing = { x = reach * math.cos(bearing), y = reach * math.sin(bearing) }
+            elseif heroId == "H014" then
+                stHero.lamp = { x = tx, y = ty }
+            end
+        end
     end
 
     -- Inject read-only EventBus damage spies
@@ -950,7 +952,7 @@ local function simulateSingle(req, critMode)
     end, -999)
 
     -- Execute cast or auto-attack
-    local castOk, castRes = true, nil
+    local castOk, castRes, castCd = true, nil, nil
     if slot == "auto" then
         local dmg = tonumber(preTotals.dmg) or hcfg.base.dmg
         -- Note: AttrManager already applied dmgPct into totals.dmg!
@@ -1004,6 +1006,7 @@ local function simulateSingle(req, critMode)
             enemies = enemiesList,
             allies = { hero },
         })
+        if castOk then castCd = stHero.cooldowns[slot] end
         local simDur = tonumber(req.simDuration) or 6.0
         if simDur > 0 then
             w.advanceTime(simDur, 0.01)
@@ -1035,7 +1038,7 @@ local function simulateSingle(req, critMode)
     -- Hero derived metadata (CDR, effective CD, attack damage, defense EHP)
     local scfg = (slot ~= "auto") and hcfg.skills[slot] or nil
     local cdr = math.min(Balance.attrCaps.cdr or 50, math.max(0, preTotals.cdr or 0))
-    local effCd = scfg and math.max(0.8, (scfg.cd or 6.0) * (1.0 - cdr / 100.0)) or 0
+    local effCd = castCd or (scfg and math.max(0.8, (scfg.cd or 6.0) * (1.0 - cdr / 100.0)) or 0)
     local heroArmor = preTotals.armor or hcfg.base.armor
     local heroMit = Balance.armorMitigation(heroArmor)
     local dmgReduce = math.min(Balance.attrCaps.dmgReduce or 65, math.max(0, preTotals.dmgReduce or 0))

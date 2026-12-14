@@ -207,8 +207,10 @@ do
     for _, hid in ipairs(balance.heroOrder) do
         local hero = balance.heroes[hid]
         eq(kit.supportsHeading(hero.name), true, hid .. " full title")
-        eq(kit.supportsHeading("融合·" .. hero.evoPassive.shortName), true, hid .. " fusion")
-        eq(kit.supportsHeading(balance.survival.awakenings[hid].text), true, hid .. " awakening")
+        if not hero.reservedSkills then
+            eq(kit.supportsHeading("融合·" .. hero.evoPassive.shortName), true, hid .. " fusion")
+            eq(kit.supportsHeading(balance.survival.awakenings[hid].text), true, hid .. " awakening")
+        end
     end
 end
 
@@ -450,7 +452,7 @@ do
     local director = w.load("modules.spire_vfx_director")
     for _, test in ipairs({
         {"H001","w","Rift"}, {"H004","q","Aegis"}, {"H005","e","Ember"}, {"H007","w","Gale"},
-        {"H008","q","Lotus"}, {"H009","r","Prism"}, {"H010","e","Tide"}, {"H011","w","Lunar"},
+        {"H008","q","Lotus"}, {"H009","r","Prism"}, {"H010","e","Tide"},
     }) do
         w.bursts = {}
         director.playHeroSkill(test[1],test[2],180,0,{ caster = { x = 0, y = 0 } })
@@ -466,41 +468,16 @@ do
     director.clearAll()
 end
 
--- 主阵只创建一次。第二级解锁剑雨，死亡或切房后不再追加。
-for _, case in ipairs({{1, "cast"}, {2, "cast"}, {3, "cast"}, {2, "death"}, {2, "clear"}}) do
-    local w = makeWorld()
-    local director = w.load("modules.spire_vfx_director")
-    local fx = w.load("bridge.engine_bridge").Effect
-    local caster = { x = 0, y = 0, hp = 500 }
-    local models = {}
-    fx.getTerrainZ = function(x,y) return x / 10 + y end
-    fx.timed = function(path, x, y, dur, opts, flags)
-        eq(x, 600)
-        eq(y, 20)
-        eq(opts.z, 86, "height at target")
-        eq(opts.scale, 0.5, "radius follows the actual hit area")
-        eq(flags.core, true, "allow co-located sword effects")
-        models[#models+1] = { path = path, dur = dur }
+-- 旧回放或异常事件不能唤起已清空的技能效果。
+do
+    local w=makeWorld()
+    local director=w.load("modules.spire_vfx_director")
+    local fx=w.load("bridge.engine_bridge").Effect
+    fx.timed=function() error("reserved skill drew a model") end
+    for _, slot in ipairs({"q","w","e","r"}) do
+        director.playHeroSkill("H011",slot,600,20,{caster={hp=500},level=3})
     end
-    director.playHeroSkill("H011", "r", 600, 20, {caster = caster, level = case[1], actualRadius = 230})
-    eq(#models, 1)
-    assert(models[1].path:find("JinhsiJuSpiritUlt.mdx",1,true))
-    eq(models[1].dur, 1.50)
-    eq(w.afterTimers[1].dt, 0.45)
-    if case[2] == "death" then caster.hp = 0 end
-    if case[2] == "clear" then director.clearAll() end
-    for _, t in ipairs(w.afterTimers) do
-        if not t.cancelled then t.fn() end
-    end
-    if case[1] >= 2 and case[2] == "cast" then
-        eq(#models, 2)
-        assert(models[2].path:find("JinhsiSwordRain.mdx",1,true))
-        eq(models[2].dur, 0.80)
-        eq(w.afterTimers[2].dt, 0.85)
-    else
-        eq(#models, 1, "no extra rain")
-    end
-    director.clearAll()
+    eq(#w.afterTimers,0)
 end
 
 print("PASS  spire_ui_world_spec: UiSync, native cast, 6-equip click, evolution, boss shock & cleanup passed!")

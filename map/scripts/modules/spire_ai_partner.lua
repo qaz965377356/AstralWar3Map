@@ -1,5 +1,5 @@
 ---[L3] 《碎渊高塔》单人 AI 守护伙伴引擎（AS3）
----默认搭档：铁幕统帅·霍克（H004，专职抗伤/群疗/护盾/嘲讽破甲），也可任选其余 4 位首发英雄。
+---默认搭档：铁幕统帅·霍克（H004，专职抗伤/群疗/护盾/嘲讽破甲），也可从当前上阵名单中选择其他英雄。
 ---核心能力：
 ---  * 随主角同级成长与技能解锁，属性按角色精确缩放（不抢主角风头）
 ---  * 支持 3 种轻量战术指令：follow（贴身护卫）/ assault（主动突击）/ focus（集火精英与Boss）
@@ -12,6 +12,7 @@ local EventBus = require "core.event_bus"
 local Match = require "core.match_state"
 local Balance = require "config.spire_balance_cfg"
 local SpireSkills = require "modules.spire_skills"
+local WaveSkills = require "modules.spire_wave_skills"
 
 local AIPartner = {}
 
@@ -326,6 +327,12 @@ function AIPartner.step(dt, opts)
     local kit = Balance.heroes[_partner.heroId].skills
     local function skillReach(key)
         local s = kit[key]
+        if key == "e" and _partner.heroId == "H013" then
+            return kit.q.castRange
+        end
+        if _partner.heroId == "H014" and (key == "w" or key == "r") then
+            return casterState.lamp and kit.q.castRange or s.radius
+        end
         local range = casterState.dragonForm and s.dragonRange or s.castRange
         if s.groundReach and (casterState.incarnationRemain or 0) <= 0 then return s.groundReach end
         if range > 0 then return range end
@@ -395,9 +402,33 @@ function AIPartner.step(dt, opts)
         end
         -- 通用输出型 AI 伙伴技能轮转
         local castOrder = { "r", "w", "q", "e" }
+        local hid = _partner.heroId
+        if hid == "H014" then
+            castOrder = { "q", "w", "r", "e" }
+        elseif hid == "H015" then
+            castOrder = { "w", "q", "e", "r" }
+        elseif hid == "H013" then
+            castOrder = selfHpPct < .60 and { "e", "w", "q", "r" } or { "w", "q", "r" }
+        end
         for i = 1, #castOrder do
             local s = castOrder[i]
-            if castDist <= skillReach(s) and SpireSkills.isUnlocked(u, s) then
+            local safe = true
+            if hid == "H013" and s == "w" then
+                for j = 1, #kept do
+                    local zone = kept[j]
+                    if dist(castTx, castTy, zone.x, zone.y) <= zone.radius + 40 then safe = false end
+                end
+            elseif hid == "H014" and casterState.lamp then
+                local lamp = casterState.lamp
+                local offset = dist(castTx, castTy, lamp.x, lamp.y)
+                if s == "e" then
+                    -- 目标仍在灯芯附近就保留移灯，避免无意义地消耗法力。
+                    safe = offset > kit.w.halfWidth
+                elseif s == "w" or s == "r" then
+                    safe = WaveSkills.lampCovers(casterState, kit[s], castTx, castTy)
+                end
+            end
+            if safe and castDist <= skillReach(s) and SpireSkills.isUnlocked(u, s) then
                 local ok, res = SpireSkills.cast(u, s, { tx = castTx, ty = castTy, enemies = enemies, allies = allies })
                 if ok then
                     return { action = "cast_" .. s, result = res }

@@ -232,10 +232,10 @@ def build():
             distance=float(reach if aid==cid else dragon_reach)
             assert (distance==0)==(native["Ncl2"]==0),cid
             # Directional casts have no circular reticle. Keep other ANcl flags intact.
-            area=0 if cid in ("A035","A055","A060","A065","A058") else float(radius)
-            show_area=native["Ncl2"]==2 and area>0
+            area=0 if cid in ("A035","A055","A060","A058") else float(radius)
+            # Keep the data radius. Local world-space guides own the visible outline.
             fields.update(aani=anim.replace(" ",","),aran=distance,aare=area,
-                          Ncl3=(native["Ncl3"] & ~2) | (2 if show_area else 0))
+                          Ncl3=native["Ncl3"] & ~2)
             if anim!="spell channel": fields["Ncl1"]=.20
             for mod in mods:
                 if mod[0] in fields: mod[4]=fields.pop(mod[0])

@@ -164,10 +164,12 @@ Content.blessings = {
     { id = "b_h012_q", hero = "H012", title = "【觉醒】流光缀影", rarity = 4, flag = "sg_glint", attrs = { agi = 12 }, desc = "Q 命中多得 1 点剑势，明心境 Q 增伤提高至 60%" },
     { id = "b_h012_w", hero = "H012", title = "【觉醒】双影映月", rarity = 4, flag = "sg_mirror", attrs = { cdr = 8 }, desc = "W 命中多得 1 点剑势，照影护盾增至最大生命的 22%" },
     { id = "b_h012_e", hero = "H012", title = "【觉醒】青溟无尽", rarity = 4, flag = "sg_return", attrs = { spellCrit = 10 }, desc = "E 每点剑势增伤提高至 16%，满势施放后保留 2 点剑势" },
-    -- H011 岁华令尹·今汐专属（协同叠韶光 × 岁华凌空 × 双龙破空）
-    { id = "b_h011_passive", hero = "H011", title = "【觉醒】同频韶光", rarity = 4, flag = "jinhsi_co_incandescence", attrs = { spellAmp = 18 }, desc = "队友/AI 每次施法额外叠韶光（+6层），「韶光」上限提升至 60 层" },
-    { id = "b_h011_w",       hero = "H011", title = "【觉醒】时序驻停", rarity = 4, flag = "jinhsi_w_stasis", attrs = { cdr = 10, spellCrit = 10 }, desc = "W 岁华凌空持续 +2.0 秒，浮空期间每 1 秒自动降下追踪星芒光剑轰击" },
-    { id = "b_h011_e",       hero = "H011", title = "【觉醒】双龙破空", rarity = 4, flag = "jinhsi_e_twin_dragon", attrs = { int = 18, spellCritDmg = 28 }, desc = "E 消耗 ≥30 层韶光时追加岁主双龙交叉轰爆（+45%伤害）并附 28% 易伤" },
+    { id = "b_h013_q", hero = "H013", title = "【觉醒】余翎", rarity = 4, flag = "wing_trail", attrs = { agi = 14 }, desc = "Q 回切使沿途小怪减速 30%，持续 1 秒" },
+    { id = "b_h013_w", hero = "H013", title = "【觉醒】啄心", rarity = 4, flag = "wing_hunt", attrs = { cdr = 8 }, desc = "回切命中精英或首领，返还 W 两秒冷却，每次限一次" },
+    { id = "b_h014_w", hero = "H014", title = "【觉醒】斜照", rarity = 4, flag = "lamp_diagonal", attrs = { int = 14 }, desc = "W 在 0.4 秒后追加倾斜 45° 的十字光路，造成 45% 伤害" },
+    { id = "b_h014_e", hero = "H014", title = "【觉醒】定星", rarity = 4, flag = "lamp_focus", attrs = { spellAmp = 16 }, desc = "W 或 R 光路中心命中首领，返还 E 两秒冷却，每次施法限一次" },
+    { id = "b_h015_q", hero = "H015", title = "【觉醒】腐毒", rarity = 4, flag = "frost_claw", attrs = { agi = 14 }, desc = "Q 爪击扇面由 110° 扩大至 170°" },
+    { id = "b_h015_r", hero = "H015", title = "【觉醒】崩解", rarity = 4, flag = "frost_isolate", attrs = { spellAmp = 16 }, desc = "R 末轮只命中一名敌人时，该轮增伤 50%" },
 }
 
 ---4 格基础装备视觉模板（100% 复用 assets/common 16 套厚涂图标与 6 套地面模型）

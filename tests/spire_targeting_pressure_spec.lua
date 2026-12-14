@@ -82,12 +82,8 @@ local function start(pids, lobby)
 end
 
 local function offer(w,mode,draft,state)
-    local rand, calls = w.B.Random.int, 0
-    w.B.Random.int = function(lo,hi)
-        calls = calls+1
-        if calls == 1 then return lo end
-        return hi
-    end
+    local rand = w.B.Random.int
+    w.B.Random.int = w.evolutionRoll(0, "H012", false)
     state.evoKills[0] = state.nextEvoKills[0]
     mode.stepSimulation(.5)
     w.B.Random.int = rand

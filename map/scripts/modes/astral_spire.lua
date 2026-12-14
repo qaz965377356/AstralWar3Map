@@ -162,8 +162,8 @@ local function buildEvolutionChoices(pid, previousChoices)
     for _, card in ipairs(previousChoices or {}) do previous[card.heroId] = true end
     for _, passive in ipairs(_state.inheritedPassives[pid]) do owned[passive.heroId] = true end
     local melees, rangeds, unowned = {}, {}, {}
-    for i = 1, #Balance.heroOrder do
-        local hid = Balance.heroOrder[i]
+    for i = 1, #Balance.skillHeroOrder do
+        local hid = Balance.skillHeroOrder[i]
         if hid ~= curHeroId then
             local hc = Balance.heroes[hid]
             if hc then
@@ -189,7 +189,7 @@ local function buildEvolutionChoices(pid, previousChoices)
         pickedIds[3] = fusion
     else
         local rest = {}
-        for _, hid in ipairs(Balance.heroOrder) do
+        for _, hid in ipairs(Balance.skillHeroOrder) do
             if hid ~= curHeroId and hid ~= pickedIds[1] and hid ~= pickedIds[2] then rest[#rest + 1] = hid end
         end
         pickedIds[3] = chooseHero(rest, previous)
@@ -237,7 +237,7 @@ function Mode.configureLobby(opts)
     end
     opts = opts or {}
     local pid = opts.pid ~= nil and opts.pid or _state.leaderPid
-    if opts.heroId and Balance.heroes[opts.heroId] then
+    if opts.heroId and Balance.isSelectableHero(opts.heroId) then
         _state.heroChoices[pid] = opts.heroId
     end
     if opts.ready ~= nil then
@@ -246,7 +246,7 @@ function Mode.configureLobby(opts)
     if opts.aiEnabled ~= nil then
         _state.aiEnabled = (#_state.humanPids == 1) and (opts.aiEnabled == true)
     end
-    if opts.aiHeroId and Balance.heroes[opts.aiHeroId] then
+    if opts.aiHeroId and Balance.isSelectableHero(opts.aiHeroId) and not Balance.heroes[opts.aiHeroId].reservedSkills then
         _state.aiHeroId = opts.aiHeroId
     end
     if opts.difficulty and Balance.difficulties[opts.difficulty] then
@@ -396,7 +396,7 @@ function Mode.evolveHero(pid, targetHeroId)
         return false, "invalid_state"
     end
     local newHcfg = Balance.heroes[targetHeroId]
-    if not newHcfg then
+    if not newHcfg or newHcfg.reservedSkills then
         return false, "invalid_hero"
     end
     local oldHero = Entity.getHero(pid)
@@ -426,6 +426,7 @@ function Mode.evolveHero(pid, targetHeroId)
             r = oldSt.skills.r or 0,
         } or { q = 1 },
         flags = oldSt and oldSt.flags or {},
+        waveProgress = oldSt and oldSt.waveProgress or nil,
         hpRatio = hpRatio,
         mpRatio = mpRatio,
     }
@@ -484,8 +485,8 @@ function Mode.evolveHero(pid, targetHeroId)
     if Bridge.Player and type(Bridge.Player.msg) == "function" then
         local oldCfg = Balance.heroes[oldHeroId]
         local oldPName = oldCfg and oldCfg.evoPassive and oldCfg.evoPassive.shortName or ""
-        Bridge.Player.msg(player, string.format("|cffffd24a[进化完成]|r 形态已进化为【%s（%s）】，永久继承【%s】！下次进化需 %d 杀。",
-            newHcfg.name, newHcfg.styleLabel or "全能", oldPName, _state.nextEvoKills[pid]), 4.5)
+        Bridge.Player.msg(player, string.format("|cffffd24a[进化完成]|r 形态已进化为【%s（%s）】%s！下次进化需 %d 杀。",
+            newHcfg.name, newHcfg.styleLabel or "全能", oldPName ~= "" and ("，永久继承【" .. oldPName .. "】") or "", _state.nextEvoKills[pid]), 4.5)
     end
     _state.changedHero[pid] = true
     EventBus.emit("ON_HERO_EVOLVED", {
@@ -513,8 +514,8 @@ function Mode.skipEvolution(pid)
     grantInheritedPassive(pid, curHeroId)
 
     local awakening = Balance.survival.awakenings[curHeroId]
-    local awakened = SpireSkills.hasFlag(hero, awakening.flag)
-    SpireSkills.setFlag(hero, awakening.flag)
+    local awakened = not awakening or SpireSkills.hasFlag(hero, awakening.flag)
+    if awakening then SpireSkills.setFlag(hero, awakening.flag) end
     local sb = Balance.survival.skipEvolutionBonus
     local prev = AttrManager.getSource(pid, "evo_skip_bonus") or {}
     local merged = {}
@@ -555,7 +556,7 @@ function Mode.triggerEvolutionDraft(pid, showUI)
     local stage = _state.evoStage[pid] or 0
     local nextNeed = _state.nextEvoKills[pid] or 30
     local awakening = Balance.survival.awakenings[_state.heroChoices[pid]]
-    local awakened = SpireSkills.hasFlag(Entity.getHero(pid), awakening.flag)
+    local awakened = not awakening or SpireSkills.hasFlag(Entity.getHero(pid), awakening.flag)
     local skipText = awakened and "淬炼本体·全属性+10" or ("本体觉醒·" .. awakening.label)
     local rerolls = (Meta.getRecord(pid) or {}).talentRerollLv or 0
 
@@ -670,11 +671,9 @@ function Mode.beginClimb()
     end
 
     if #_state.humanPids == 1 and _state.aiEnabled then
-        local aiHid = _state.aiHeroId
-        if aiHid == _state.heroChoices[_state.leaderPid] then
-            aiHid = (aiHid == "H004") and "H001" or "H004"
-        end
-        local aiRec = AIPartner.spawn(_state.leaderPid, aiHid, arena.aiSpawn.x, arena.aiSpawn.y)
+        local aiHid = Balance.getPartnerHeroId(_state.aiHeroId, _state.heroChoices[_state.leaderPid])
+        _state.aiEnabled, _state.aiHeroId = aiHid ~= nil, aiHid
+        local aiRec = aiHid and AIPartner.spawn(_state.leaderPid, aiHid, arena.aiSpawn.x, arena.aiSpawn.y)
         if aiRec and aiRec.unit then
             watchPartyDefense(aiRec.unit, nil)
         end
@@ -857,6 +856,7 @@ local function watchEnemyNativeHit(u, isBoss)
         if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") and finalDmg >= 1 then
             local srcPid = Entity.getHeroPid(source)
             applyLeech(source, finalDmg)
+            SpireSkills.onBasicHit(source)
             Resonance.attack(_state.resonance[srcPid], source, target, amount)
             Damage.showFloatText(target, finalDmg, {
                 isCrit = isPhysCrit,
@@ -1101,6 +1101,15 @@ function Mode.spawnHordeWave(countOverride, includeElite, opts)
     local wantNorm = math.min(canSpawn - eliteCount, countOverride or sstats.batchCount)
     local mobPool = RoomsCfg.mobPoolsByAct[sstats.act] or RoomsCfg.mobPoolsByAct[1]
     local nextPosition = planHordePositions(room)
+    -- 仅为短程扇扫调近开场两排，中心对齐同步队伍的出生点。
+    local closeOpening = false
+    if opts.innerRing then
+        for _, pid in ipairs(_state.humanPids) do
+            local hero = Balance.heroes[_state.heroChoices[pid]]
+            local q = hero and hero.skills.q
+            if q and q.halfAngle and q.castRange < 350 then closeOpening = true end
+        end
+    end
     local waves = {}
     for i = 1, wantNorm do
         _state.spawnCursor = (_state.spawnCursor or 0) + 1
@@ -1109,11 +1118,17 @@ function Mode.spawnHordeWave(countOverride, includeElite, opts)
         local hp = sstats.mobHp
         if opts.innerRing then
             local column = (i - 1) % 4
-            posX = room.heroSpawn.x + (column - 1.5) * 85
-            posY = room.heroSpawn.y + 350 + math.floor((i - 1) / 4) * 100
+            local row = math.floor((i - 1) / 4)
+            if closeOpening then
+                posX = room.heroSpawn.x + (#_state.humanPids - 1) * 45 + (column - 1.5) * 80
+                posY = room.heroSpawn.y + 148 + row * 80
+            else
+                posX = room.heroSpawn.x + (column - 1.5) * 85
+                posY = room.heroSpawn.y + 350 + row * 100
+            end
             hp = math.floor(hp * Balance.survival.horde.openingHpRatio)
         elseif (opts.reinforcement == 1 and i == 1) or (opts.reinforcement == 2 and i == wantNorm) then
-            -- ???????????????????????????????
+            -- 两次增援分别从左、右前方衔接首波连斩。
             posX = room.heroSpawn.x + (opts.reinforcement == 1 and -420 or 420)
             posY = room.heroSpawn.y + 360
         else
@@ -1870,6 +1885,7 @@ function Mode.start()
         if not _state or Match.isOver() then
             return
         end
+        SpireSkills.onUnitDeath(victim)
         if BossAI.onUnitDeath(victim) then
             return
         end

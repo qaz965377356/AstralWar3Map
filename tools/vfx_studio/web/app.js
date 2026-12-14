@@ -2,18 +2,27 @@
 import { MdxModelRuntime, SceneInstance, mat4LookAt, mat4Mul, mat4Perspective } from "/mdx_scene.js";
 import { WebGLVfxRenderer } from "/webgl_renderer.js";
 
+import { escapeText, renderList, setCounts, sourceLabel, textureLabel } from "/catalog.js";
+import { drawHitLocations, setupFitting } from "/fitting.js";
+import { areaOutlines, fitMatrix, terrainIntersection } from "/fit_replay.js";
+
 const el = (id) => document.getElementById(id);
 
 const state = {
   mode: "asset", // "asset" | "skill"
   catalog: [],
+  counts: {},
+  full: false,
+  catalogRequest: 0,
+  modelRequest: 0,
+  recordRequest: 0,
   filter: "all",
   d7SubFilter: "all",
   d7Limit: 250,
   search: "",
   selectedPath: null,
   currentPayload: null,
-  currentMtime: 0,
+  currentRevision: "",
   instances: [],
   playing: true,
   speed: 1.0,
@@ -46,6 +55,7 @@ const state = {
 
 let renderer = null;
 let overlayCtx = null;
+let fitting = null;
 
 function makeUnitMat4(x, y, z, facingDeg) {
   const r = ((facingDeg || 0) * Math.PI) / 180;
@@ -215,6 +225,30 @@ function fitCameraToArena(tx, ty, preset = "combat") {
   state.orbit.target = [tx * 0.48, ty * 0.48, 45];
   state.orbit.dist = distSpan * 1.75;
   applyOrbitPresetAngles();
+  const rec = state.replayData;
+  const points = (rec?.telemetry.castAreas || []).flatMap(a => areaOutlines(rec.heroId, a)).flat();
+  if (points.length) {
+    // Fit the recorded hit areas, including the ends of crosses and long corridors.
+    // No information from trial models is used here, so A/B always shares one camera.
+    points.push([0, 0], [0, 0, 135]);
+    const center = axis => {
+      const values = points.map(p => p[axis]);
+      return (Math.min(...values) + Math.max(...values)) / 2;
+    };
+    const ox = center(0), oy = center(1);
+    state.orbit.target = [ox, oy, 35];
+    const canvas = el("glCanvas");
+    const cam = buildCamera(canvas);
+    const aspect = Math.max(0.2, canvas.clientWidth / Math.max(1, canvas.clientHeight));
+    const tangent = Math.tan(17 * Math.PI / 180);
+    let dist = 760;
+    for (const [x, y, z = 0] of points) {
+      const dot = v => (x-ox)*v[0] + (y-oy)*v[1] + (z-35)*v[2];
+      const extent = Math.max(Math.abs(dot(cam.right)) / aspect, Math.abs(dot(cam.up)));
+      dist = Math.max(dist, 1.17 * extent / tangent - dot(cam.fwd));
+    }
+    state.orbit.dist = dist;
+  }
   syncCamButtons();
 }
 
@@ -241,75 +275,27 @@ function syncCamButtons() {
 }
 
 function renderCatalog() {
-  const listEl = el("assetList");
-  const subBar = el("d7SubTabs");
-  const isD7Mode = state.filter === "d7rsc";
-  if (subBar) subBar.classList.toggle("hidden", !isD7Mode);
+  setCounts(state, state.counts);
+  renderList(state, loadModel);
+}
 
-  const q = state.search.trim().toLowerCase();
-  const filtered = state.catalog.filter((it) => {
-    const isD7Item = it.source === "d7rsc";
-    if (isD7Mode) {
-      if (!isD7Item) return false;
-      if (state.d7SubFilter === "fm3" && !it.hasFilterMode3) return false;
-      if (state.d7SubFilter !== "all" && state.d7SubFilter !== "fm3" && it.d7Category !== state.d7SubFilter) return false;
-    } else {
-      if (isD7Item) return false;
-      if (state.filter === "fm3" && !it.hasFilterMode3) return false;
-      if (state.filter !== "all" && state.filter !== "fm3" && it.assetType !== state.filter) return false;
-    }
-    if (q && !it.path.toLowerCase().includes(q) && !it.name.toLowerCase().includes(q) && !it.folder.toLowerCase().includes(q)) return false;
-    return true;
-  });
-
-  const visible = isD7Mode ? filtered.slice(0, state.d7Limit) : filtered;
-  const groups = new Map();
-  for (const it of visible) {
-    if (!groups.has(it.folder)) groups.set(it.folder, []);
-    groups.get(it.folder).push(it);
-  }
-
-  listEl.innerHTML = "";
-  for (const [folder, items] of groups.entries()) {
-    const hdr = document.createElement("div");
-    hdr.className = "folder-hdr";
-    hdr.textContent = `${folder} (${items.length})`;
-    listEl.appendChild(hdr);
-
-    for (const it of items) {
-      const row = document.createElement("div");
-      row.className = "asset-item" + (it.path === state.selectedPath ? " selected" : "");
-      const badges = [];
-      if (it.source === "d7rsc") {
-        if (it.d7Category === "hero") badges.push(`<span class="tag d7char">英雄</span>`);
-        else if (it.d7Category === "boss_unit") badges.push(`<span class="tag d7boss">Boss</span>`);
-        else if (it.d7Category === "prop") badges.push(`<span class="tag d7prop">装饰</span>`);
-        else badges.push(`<span class="tag d7fx">特效</span>`);
-        if (it.hasFilterMode3) badges.push(`<span class="tag fm3">FM3</span>`);
-      } else {
-        if (it.assetType === "hero") badges.push(`<span class="tag hero">HERO</span>`);
-        else if (it.assetType === "portrait") badges.push(`<span class="tag portrait">3D头像</span>`);
-        else if (it.assetType === "prop") badges.push(`<span class="tag prop">PROP</span>`);
-        if (it.hasFilterMode3) badges.push(`<span class="tag fm3">FM3</span>`);
-        if (it.errors > 0) badges.push(`<span class="tag err">${it.errors}E</span>`);
-        else if (it.warnings === 0) badges.push(`<span class="tag ok">OK</span>`);
-      }
-
-      row.innerHTML = `<span class="asset-name" title="${it.path}">${it.name}</span><span class="asset-badges">${badges.join("")}</span>`;
-      row.addEventListener("click", () => loadModel(it.path));
-      listEl.appendChild(row);
-    }
-  }
-
-  if (isD7Mode && filtered.length > visible.length) {
-    const moreBtn = document.createElement("button");
-    moreBtn.className = "load-more-btn";
-    moreBtn.textContent = `已显示 ${visible.length} / ${filtered.length} 条 · 点击加载更多 (+300)`;
-    moreBtn.addEventListener("click", () => {
-      state.d7Limit += 300;
-      renderCatalog();
-    });
-    listEl.appendChild(moreBtn);
+async function refreshCatalog(full) {
+  const request = ++state.catalogRequest;
+  el("catalogStatus").textContent = "正在读取模型…";
+  try {
+    const response = await fetch("/api/models" + (full ? "?full=1" : ""));
+    if (!response.ok) throw new Error("目录读取失败");
+    const data = await response.json();
+    if (request !== state.catalogRequest) return;
+    state.catalog = data.models;
+    state.counts = data.counts;
+    state.full = full;
+    el("fullCatalog").checked = full;
+    if (!full && state.filter === "cvfx") el("cntAll").parentElement.click();
+    renderCatalog();
+  } catch (err) {
+    el("catalogStatus").textContent = err.message;
+    el("fullCatalog").checked = state.full;
   }
 }
 
@@ -341,9 +327,16 @@ function renderInspector(payload) {
   const audit = payload.audit;
   const st = m.stats;
 
-  const srcPrefix = m.assetSource === "d7rsc" ? "D7RSC001 · " : "";
-  const catItem = state.catalog.find((it) => it.path === m.sourcePath);
-  const titleLabel = (catItem && catItem.source === "d7rsc" && catItem.name) ? `${catItem.name} (${m.sourcePath})` : m.sourcePath;
+  const catItem = state.catalog.find((it) => it.path === m.sourcePath) || {source: m.assetSource};
+  const srcPrefix = sourceLabel(catItem) + " · ";
+  const titleLabel = catItem.name || m.sourcePath;
+  el("sourceLabel").textContent = srcPrefix + titleLabel;
+  el("sourceInfo").textContent = [
+    m.sourcePath, ...(catItem.aliases || []),
+    catItem.originalPath && catItem.source === "vault" ? "原路径 " + catItem.originalPath : "",
+    "SHA-256 " + m.sha256,
+  ].filter(Boolean).join("\n");
+  el("fitSelection").disabled = m.assetType === "portrait";
   el("hudModelTitle").textContent = `${titleLabel}  [${srcPrefix}${m.assetType.toUpperCase()}]`;
   el("hudHint").textContent = "左键旋转 · 右键/Shift拖动平移 · 滚轮缩放 · Space 播放/暂停 · B 切换 DX9/AddAlpha";
 
@@ -398,7 +391,7 @@ function renderInspector(payload) {
               <span class="fm-pill ${fmCls}">${lyr.filterMode}:${lyr.filterModeName}</span>
             </div>
             <div class="mat-sub">${(lyr.shadingNames || []).join(", ") || "Shaded"}${txTag}</div>
-            <div class="mat-sub">${tName}</div>
+            <div class="mat-sub">${escapeText(tName)}</div>
           </div>`;
         })
         .join("")
@@ -414,23 +407,25 @@ function renderInspector(payload) {
       const tSrc = t.source || m.assetSource || "";
       const srcParam = tSrc ? `&source=${encodeURIComponent(tSrc)}` : "";
       const src = `/api/texture?path=${encodeURIComponent(t.path || "")}&repl=${t.replaceableId || 0}&v=${encodeURIComponent(state.bustToken)}${srcParam}`;
-      return `<div class="tex-card" title="${t.path || short}">
-        <img class="tex-thumb" src="${src}" alt="${short}" />
-        <div class="tex-name">${short}</div>
+      const status = textureLabel[info.status] || "待检查";
+      return `<div class="tex-card" title="${escapeText([t.path || short, status, info.detail, info.sha256].filter(Boolean).join("\n"))}">
+        <img class="tex-thumb" src="${src}" alt="${escapeText(short)}" />
+        <div class="tex-name">${escapeText(short)}</div>
         <div class="tex-meta">${info.width || "?"}×${info.height || "?"} · L${info.meanLuma ?? "-"}</div>
+        <div class="tex-meta ${info.isReal ? "" : "tex-alert"}">${status}</div>
       </div>`;
     })
     .join("");
 
   const hm = [];
   if (m.attachments.length) {
-    hm.push(`<div><strong>ATCH (${m.attachments.length})</strong>: ${m.attachments.map((a) => `<span class="meta-chip">${a.name}</span>`).join("")}</div>`);
+    hm.push(`<div><strong>ATCH (${m.attachments.length})</strong>: ${m.attachments.map((a) => `<span class="meta-chip">${escapeText(a.name)}</span>`).join("")}</div>`);
   }
   if (m.collisions.length) {
     hm.push(`<div><strong>CLID (${m.collisions.length})</strong>: ${m.collisions.map((c) => `<span class="meta-chip">${c.shapeName} r=${Math.round(c.radius || 0)}</span>`).join("")}</div>`);
   }
   if (m.cameras.length) {
-    hm.push(`<div><strong>CAMS (${m.cameras.length})</strong>: ${m.cameras.map((c) => `<span class="meta-chip">${c.name} FOV=${c.fovDeg.toFixed(1)}°</span>`).join("")}</div>`);
+    hm.push(`<div><strong>CAMS (${m.cameras.length})</strong>: ${m.cameras.map((c) => `<span class="meta-chip">${escapeText(c.name)} FOV=${c.fovDeg.toFixed(1)}°</span>`).join("")}</div>`);
   }
   if (!hm.length) hm.push(`<span style="color:var(--muted)">纯特效模型（无 ATCH / CLID / CAMS）</span>`);
   el("heroMetaBody").innerHTML = hm.join("");
@@ -447,9 +442,9 @@ function renderAuditBox(audit, okText) {
     al.innerHTML = audit.issues
       .map(
         (it) => `<div class="audit-item ${it.severity}">
-          <div class="audit-code"><span>${it.code}</span><span>${it.target}</span></div>
-          <div class="audit-msg">${it.message}</div>
-          ${it.suggestion ? `<div class="audit-sug">建议：${it.suggestion}</div>` : ""}
+          <div class="audit-code"><span>${it.code}</span><span>${escapeText(it.target)}</span></div>
+          <div class="audit-msg">${escapeText(it.message)}</div>
+          ${it.suggestion ? `<div class="audit-sug">建议：${escapeText(it.suggestion)}</div>` : ""}
         </div>`
       )
       .join("");
@@ -509,21 +504,32 @@ function renderSkillInspector(rec) {
     `<div style="margin-top:4px"><strong>音效触发</strong>: ${(tel.sfxEvents || []).length} 次</div>`;
 }
 
+function rememberRuntime(relPath, runtime) {
+  state.runtimeCache.delete(relPath);
+  state.runtimeCache.set(relPath, runtime);
+  const originals = [...state.runtimeCache.keys()].filter(p => /^(vault|d7rsc)\//.test(p));
+  if (originals.length > 8) state.runtimeCache.delete(originals[0]);
+}
+
 async function ensureRuntime(relPath) {
   if (!relPath) return null;
-  if (state.runtimeCache.has(relPath)) return state.runtimeCache.get(relPath);
+  if (state.runtimeCache.has(relPath)) {
+    const rt = state.runtimeCache.get(relPath);
+    rememberRuntime(relPath, rt);
+    return rt;
+  }
+  if (/^(abilities|units|doodads)\//i.test(relPath) &&
+      !state.catalog.some(m => m.path === relPath)) return null;
   try {
     const r = await fetch(`/api/model?path=${encodeURIComponent(relPath)}`);
     if (!r.ok) {
-      state.runtimeCache.set(relPath, null);
       return null;
     }
     const payload = await r.json();
     const rt = new MdxModelRuntime(payload.model);
-    state.runtimeCache.set(relPath, rt);
+    rememberRuntime(relPath, rt);
     return rt;
   } catch (_) {
-    state.runtimeCache.set(relPath, null);
     return null;
   }
 }
@@ -580,6 +586,7 @@ function syncReplayInstances(dtSec, playing) {
 
   const activeKeys = new Set();
   const out = [];
+  let caster = null;
 
   // 1. Caster & any custom-model units (sub-frame 60fps interpolated)
   for (const u0 of f0.units || []) {
@@ -619,6 +626,7 @@ function syncReplayInstances(dtSec, playing) {
     } else {
       inst.step(playing ? dtSec : 0, playing);
     }
+    if (u0.role === "caster") caster = inst;
     out.push(inst);
   }
 
@@ -642,7 +650,9 @@ function syncReplayInstances(dtSec, playing) {
     } else if (e0.mat4 && e0.mat4.length === 16) {
       worldMat = interpMat4(e0.mat4, e1.mat4, alpha);
     }
-    interpEffects.push({ ...e0, x: ex, y: ey, z: ez, ageSec: eAge });
+    if (e0.preview) worldMat = fitMatrix(worldMat, e0.preview, caster, rec.target);
+    interpEffects.push({ ...e0, x: worldMat?.[12] ?? ex, y: worldMat?.[13] ?? ey,
+      z: worldMat?.[14] ?? ez, mat4: worldMat || e0.mat4, ageSec: eAge });
 
     const rt = state.runtimeCache.get(e0.modelPath);
     if (!rt) continue;
@@ -708,19 +718,21 @@ function syncReplayInstances(dtSec, playing) {
   state.instances = out;
 }
 
-async function runSkillReplay(heroId, slot, preserveCam = false) {
+async function runSkillReplay(heroId, slot, preserveCam = false, example = false) {
+  const request = ++state.recordRequest;
   state.skillHero = heroId;
   state.skillSlot = slot;
   renderSkillCatalog();
   el("hudModelTitle").textContent = `正在运行真 Lua 录制 ${heroId}:${slot.toUpperCase()} ...`;
 
-  const tx = Number(el("inpTargetX").value) || 480;
-  const ty = Number(el("inpTargetY").value) || 220;
+  const tx = Number(el("inpTargetX").value || 480);
+  const ty = Number(el("inpTargetY").value || 220);
   const terrain = el("selTerrain").value || "slope";
   const dummy = el("selDummy").value || "pack";
 
   const url = `/api/replay/run?hero=${encodeURIComponent(heroId)}&slot=${encodeURIComponent(slot)}&tx=${tx}&ty=${ty}&terrain=${encodeURIComponent(terrain)}&dummy=${encodeURIComponent(dummy)}`;
   const resp = await fetch(url);
+  if (request !== state.recordRequest || state.mode !== "skill") return;
   if (!resp.ok) {
     el("hudModelTitle").textContent = `录制失败 (${resp.status})`;
     return;
@@ -728,6 +740,7 @@ async function runSkillReplay(heroId, slot, preserveCam = false) {
   const rec = await resp.json();
   // Preload all custom MDX models referenced in recording
   await Promise.all((rec.modelsUsed || []).map((mp) => ensureRuntime(mp)));
+  if (request !== state.recordRequest || state.mode !== "skill") return;
 
   state.replayData = rec;
   state.replayTimeSec = 0;
@@ -742,7 +755,7 @@ async function runSkillReplay(heroId, slot, preserveCam = false) {
 
   if (!preserveCam) fitCameraToArena(tx, ty, "combat");
   renderSkillInspector(rec);
-  syncReplayInstances(0, false);
+  await fitting.bind(rec, example);
 }
 
 function switchMode(newMode) {
@@ -753,6 +766,13 @@ function switchMode(newMode) {
   });
   el("assetSidebarPane").classList.toggle("hidden", newMode !== "asset");
   el("skillSidebarPane").classList.toggle("hidden", newMode !== "skill");
+  el("sourceCard").classList.toggle("hidden", newMode !== "asset");
+  el("fitCard").classList.toggle("hidden", newMode !== "skill");
+  el("eventStrip").classList.toggle("hidden", newMode !== "skill");
+  el("hotBadge").classList.toggle("hidden", newMode === "skill");
+  el("fitSelection").closest(".sidebar-right").scrollTop = 0;
+  state.modelRequest++;
+  state.recordRequest++;
   el("btnCamPortrait").disabled = newMode === "skill" || !((state.currentPayload && state.currentPayload.model.cameras || []).length > 0);
   syncCamButtons();
 
@@ -763,13 +783,15 @@ function switchMode(newMode) {
         .then((d) => {
           state.skillCatalog = d.heroes || [];
           renderSkillCatalog();
-          runSkillReplay(state.skillHero, state.skillSlot);
+          if (state.mode === "skill") runSkillReplay(state.skillHero, state.skillSlot);
         });
     } else if (!state.replayData) {
       runSkillReplay(state.skillHero, state.skillSlot);
     } else {
       renderSkillInspector(state.replayData);
+      el("seqSelect").replaceChildren(new Option(state.replayData.skillName, "0"));
       fitCameraToArena(state.replayData.target.x, state.replayData.target.y, "combat");
+      fitting.display();
     }
   } else if (state.currentPayload) {
     loadModel(state.currentPayload.model.sourcePath, false, false);
@@ -797,20 +819,38 @@ function populateSequences(model) {
 }
 
 async function loadModel(relPath, forceCams = false, preserveCamera = false) {
+  const request = ++state.modelRequest;
+  if (!preserveCamera) el("hudModelTitle").textContent = "正在解析 " + relPath;
   const resp = await fetch(`/api/model?path=${encodeURIComponent(relPath)}`);
-  if (!resp.ok) return;
   const payload = await resp.json();
+  if (request !== state.modelRequest || state.mode !== "asset") return;
+  const item = state.catalog.find(m => m.path === relPath);
+  if (!resp.ok) {
+    el("hudModelTitle").textContent = payload.error || "模型加载失败";
+    if (item) Object.assign(item, {errors: 1, parseError: payload.error});
+    renderCatalog();
+    return;
+  }
+  if (item) Object.assign(item, {errors: payload.audit.errors, warnings: payload.audit.warnings,
+    sha256: payload.model.sha256, parseError: null});
   state.selectedPath = payload.model.sourcePath;
   state.currentPayload = payload;
-  state.currentMtime = payload.mtime;
+  state.currentRevision = payload.revision;
   state.bustToken = String(Date.now());
 
   const rt = new MdxModelRuntime(payload.model);
-  state.runtimeCache.set(payload.model.sourcePath, rt);
+  rememberRuntime(payload.model.sourcePath, rt);
   const inst = new SceneInstance(rt);
+  const old = preserveCamera && state.instances[0];
   const seqIdx = populateSequences(payload.model);
   inst.loop = state.loop;
-  inst.selectSequence(seqIdx, true);
+  if (old && payload.model.seqs[old.seqIndex]?.name === old.currentSeq().name) {
+    inst.selectSequence(old.seqIndex, true);
+    inst.seekTo(old.timeMs);
+    el("seqSelect").value = String(old.seqIndex);
+  } else {
+    inst.selectSequence(seqIdx, true);
+  }
   state.instances = [inst];
 
   const hasCams = (payload.model.cameras || []).length > 0;
@@ -862,7 +902,9 @@ function draw2DOverlay(camera) {
   overlayCtx.font = "600 11px ui-monospace, Menlo, monospace";
 
   if (state.mode === "skill" && state.replayFrame) {
+    if (el("cleanScene").checked) return;
     const fr = state.replayFrame;
+    drawHitLocations(overlayCtx, project, state.replayData, fr);
     for (const u of fr.units || []) {
       const p = project([u.x, u.y, u.z + (u.role === "caster" ? 128 : 92)]);
       if (!p) continue;
@@ -935,7 +977,7 @@ function draw2DOverlay(camera) {
   }
 }
 
-function raycastGroundZ0(canvas, clientX, clientY, camera) {
+function raycastGround(canvas, clientX, clientY, camera) {
   const rect = canvas.getBoundingClientRect();
   const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
   const ny = 1 - ((clientY - rect.top) / rect.height) * 2;
@@ -944,10 +986,7 @@ function raycastGroundZ0(canvas, clientX, clientY, camera) {
   const dx = camera.fwd[0] + camera.right[0] * nx * tanHalf * aspect + camera.up[0] * ny * tanHalf;
   const dy = camera.fwd[1] + camera.right[1] * nx * tanHalf * aspect + camera.up[1] * ny * tanHalf;
   const dz = camera.fwd[2] + camera.right[2] * nx * tanHalf * aspect + camera.up[2] * ny * tanHalf;
-  if (Math.abs(dz) < 1e-4) return null;
-  const t = -camera.eye[2] / dz;
-  if (t <= 0) return null;
-  return [camera.eye[0] + dx * t, camera.eye[1] + dy * t];
+  return terrainIntersection(state.replayData?.terrainMode, camera.eye, [dx, dy, dz]);
 }
 
 function wireControls() {
@@ -962,10 +1001,26 @@ function wireControls() {
   el("selTerrain").addEventListener("change", () => runSkillReplay(state.skillHero, state.skillSlot, true));
   el("selDummy").addEventListener("change", () => runSkillReplay(state.skillHero, state.skillSlot, true));
 
+  el("fullCatalog").onchange = (ev) => {
+    state.d7Limit = 250;
+    refreshCatalog(ev.target.checked);
+  };
+  const filters = el("catalogFilters");
+  filters.onsubmit = (ev) => ev.preventDefault();
+  filters.oninput = () => {
+    state.d7Limit = 250;
+    renderCatalog();
+  };
+  filters.onreset = () => {
+    state.search = el("searchInput").value = "";
+    setTimeout(() => el("cntAll").parentElement.click(), 0);
+  };
   el("filterTabs").addEventListener("click", (ev) => {
     const btn = ev.target.closest(".ftab");
     if (!btn) return;
     state.filter = btn.dataset.filter;
+    state.d7SubFilter = "all";
+    document.querySelectorAll(".d7-subtab").forEach((b) => b.classList.toggle("active", b.dataset.d7 === "all"));
     state.d7Limit = 250;
     document.querySelectorAll(".ftab").forEach((b) => b.classList.toggle("active", b === btn));
     renderCatalog();
@@ -1040,7 +1095,7 @@ function wireControls() {
     state.playing = false;
     el("btnPlay").textContent = "▶ 播放";
     if (state.mode === "skill" && state.replayData) {
-      state.replayTimeSec = Math.max(0, state.replayTimeSec - 0.05);
+      state.replayTimeSec = Math.max(0, state.replayTimeSec - 0.02);
       syncReplayInstances(0, false);
     } else if (state.instances[0]) {
       state.instances[0].seekTo(state.instances[0].timeMs - 20);
@@ -1050,7 +1105,7 @@ function wireControls() {
     state.playing = false;
     el("btnPlay").textContent = "▶ 播放";
     if (state.mode === "skill" && state.replayData) {
-      state.replayTimeSec = Math.min(state.replayData.duration, state.replayTimeSec + 0.05);
+      state.replayTimeSec = Math.min(state.replayData.duration, state.replayTimeSec + 0.02);
       syncReplayInstances(0, false);
     } else if (state.instances[0]) {
       state.instances[0].seekTo(state.instances[0].timeMs + 20);
@@ -1085,7 +1140,7 @@ function wireControls() {
   glCanvas.addEventListener("mousedown", (e) => {
     if (state.mode === "skill" && e.altKey && e.button === 0) {
       const cam = buildCamera(glCanvas);
-      const hit = raycastGroundZ0(glCanvas, e.clientX, e.clientY, cam);
+      const hit = raycastGround(glCanvas, e.clientX, e.clientY, cam);
       if (hit) {
         el("inpTargetX").value = String(Math.round(Math.max(-900, Math.min(900, hit[0]))));
         el("inpTargetY").value = String(Math.round(Math.max(-900, Math.min(900, hit[1]))));
@@ -1126,7 +1181,7 @@ function wireControls() {
   }, { passive: false });
 
   window.addEventListener("keydown", (e) => {
-    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+    if (e.target?.matches("input, select, textarea")) return;
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (e.key === "b" || e.key === "B") toggleAb();
     else if (e.key === "[") el("btnStepBack").click();
@@ -1147,7 +1202,7 @@ async function pollHotReload() {
     const r = await fetch(`/api/mtime?path=${encodeURIComponent(state.selectedPath)}`);
     if (!r.ok) return;
     const j = await r.json();
-    if (state.currentMtime > 0 && j.stamp > state.currentMtime + 0.01) {
+    if (state.mode === "asset" && j.path === state.selectedPath && state.currentRevision !== j.revision) {
       const hb = el("hotBadge");
       hb.textContent = "检测到更新 · 重载中";
       hb.classList.add("reloading");
@@ -1163,31 +1218,12 @@ async function pollHotReload() {
 async function boot() {
   renderer = new WebGLVfxRenderer(el("glCanvas"));
   overlayCtx = el("overlayCanvas").getContext("2d");
+  fitting = setupFitting(state, {
+    ensureRuntime, sync: syncReplayInstances, refreshCatalog, runReplay: runSkillReplay, switchMode, syncCamButtons,
+  });
   wireControls();
 
-  const resp = await fetch("/api/models");
-  const data = await resp.json();
-  state.catalog = data.models || [];
-  const c = data.counts || {};
-  el("cntAll").textContent = c.all || 0;
-  el("cntVfx").textContent = c.vfx || 0;
-  el("cntHero").textContent = c.hero || 0;
-  el("cntPortrait").textContent = c.portrait || 0;
-  el("cntProp").textContent = c.prop || 0;
-  el("cntFm3").textContent = c.fm3 || 0;
-  if (el("cntD7rsc")) {
-    const d7Total = c.d7rsc || 0;
-    el("cntD7rsc").textContent = d7Total;
-    el("cntD7All").textContent = d7Total;
-    el("cntD7Hero").textContent = c.d7rsc_hero || 0;
-    el("cntD7Boss").textContent = c.d7rsc_boss_unit || 0;
-    el("cntD7Effect").textContent = c.d7rsc_effect || 0;
-    el("cntD7Prop").textContent = c.d7rsc_prop || 0;
-    const d7Btn = document.querySelector('#filterTabs .ftab[data-filter="d7rsc"]');
-    if (d7Btn) d7Btn.classList.toggle("hidden", d7Total === 0);
-  }
-  renderCatalog();
-
+  await refreshCatalog(false);
   const initial = state.catalog.find((m) => m.source !== "d7rsc" && m.path.includes("AstralBeamRay.mdx"))
     || state.catalog.find((m) => m.source !== "d7rsc")
     || state.catalog[0];
@@ -1229,13 +1265,16 @@ async function boot() {
     }
 
     const cam = buildCamera(el("glCanvas"));
+    const clean = state.mode === "skill" && el("cleanScene").checked;
     renderer.renderScene(state.instances, cam, {
       ...state.opts,
+      ...(clean ? {showAtch:false, showClid:false, showBones:false, showRuler:false, showGrid:false} : {}),
       ground: state.ground,
+      terrainMode: state.mode === "skill" ? state.replayData?.terrainMode : "flat",
       simulateAddAlpha: state.simulateAddAlpha,
       hideGround: state.mode === "asset" && state.camPreset === "cams",
       bustToken: state.bustToken,
-      replayFrame: state.mode === "skill" ? state.replayFrame : null,
+      replayFrame: state.mode === "skill" && !clean ? state.replayFrame : null,
       replayTarget: state.mode === "skill" && state.replayData ? state.replayData.target : null,
     });
     draw2DOverlay(cam);

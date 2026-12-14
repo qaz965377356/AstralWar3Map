@@ -72,6 +72,8 @@ local ICON_BY_TYPE = {
     Hamg = [[ReplaceableTextures\CommandButtons\BTNHeroArchMage.blp]],
     Udea = [[ReplaceableTextures\CommandButtons\BTNHeroDeathKnight.blp]],
     Ulic = [[ReplaceableTextures\CommandButtons\BTNHeroLich.blp]],
+    U0FR = [[ReplaceableTextures\CommandButtons\BTNHeroLich.blp]],
+    U0SW = [[ReplaceableTextures\CommandButtons\BTNHeroCryptLord.blp]],
     Udre = [[ReplaceableTextures\CommandButtons\BTNHeroDreadLord.blp]],
     Ucrl = [[ReplaceableTextures\CommandButtons\BTNHeroCryptLord.blp]],
     H001 = [[warlord\icons\BTNRiftMarshalHero.blp]],
@@ -84,6 +86,10 @@ local ICON_BY_TYPE = {
     H010 = [[dafeiyu\icons\BTNDeepSeekWhaleHero.blp]],
     H012 = [[shunguang\icons\BTNYeShunguang.blp]],
     H011 = [[jinhsi\icons\BTNJinhsiHero.blp]],
+    H013 = [[common\icons\BTNH013Hero.blp]],
+    H014 = [[common\icons\BTNH014Hero.blp]],
+    H015 = [[common\icons\BTNH015Hero.blp]],
+    nWeb = [[ReplaceableTextures\CommandButtons\BTNSpider.blp]],
     -- 本图常见普通单位（选中查看属性时使用原版指令按钮图标）
     ugho = [[ReplaceableTextures\CommandButtons\BTNGhoul.blp]],
     uske = [[ReplaceableTextures\CommandButtons\BTNSkeletonWarrior.blp]],
@@ -690,6 +696,32 @@ local function renderSpec(d)
             ct("94cbe4", string.format("技伤+%d%% 冷却+%d%%", tokens * 5, tokens * 3))
             .. (ready and (" " .. ct("f0d39b", "回响")) or "")
             .. shieldPart)
+    elseif widgetType == "wave" then
+        local st = Entity.getHeroSpec(d.pid, "wave") or {}
+        local ratio, tag, detail = 0, "专属被动", ""
+        if st.heroId == "H013" then
+            ratio = (st.roost or 0) / 3
+            tag = ratio >= 1 and "栖羽就绪" or ("栖羽 " .. (st.roost or 0) .. "/3")
+            detail = (st.wingRemain or 0) > 0 and string.format("翼影 %.1fs · Q 回切", st.wingRemain)
+                or "W 留翎 · Q 回切"
+        elseif st.heroId == "H014" then
+            ratio = (st.wick or 0) / 3
+            tag = "灯芯 " .. (st.wick or 0) .. "/3"
+            detail = (st.lampRemain or 0) > 0 and string.format("灯偶 %.1fs · E 移灯", st.lampRemain)
+                or "Q 落子 · W 照局"
+        elseif st.heroId == "H015" then
+            ratio = 1 - (st.guardCd or 0) / 25
+            tag = (st.guardRemain or 0) > 0 and string.format("减伤 %.1fs", st.guardRemain)
+                or (ratio >= 1 and "大妖之躯" or string.format("冷却 %.1fs", st.guardCd))
+            detail = "W 接 Q 毒痕 · E 风之伤"
+        end
+        if st.heroId then Bridge.UI.setTexture(_specIcon, "common\\icons\\PASBTN" .. st.heroId .. ".blp") end
+        _specBar.setFillTex(ratio >= 1 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(math.max(0, math.min(1, ratio)))
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, ct("f0d39b", tag))
+        Bridge.UI.setText(_specText, ct("c5d0e0", detail))
     elseif widgetType == "shunguang" then
         local spec = Entity.getHeroSpec(d.pid, "shunguang") or {}
         local stacks = spec.stacks or 0
@@ -699,40 +731,15 @@ local function renderSpec(d)
         _specBar.setRatio(stacks / 6)
         setShow(_specBar.root, true)
         setPips(false, 0)
-        Bridge.UI.setText(_tagText, full and ct("f0d39b", "明心境") or ct("94cbe4", "剑势 " .. stacks .. "/6"))
-        Bridge.UI.setText(_specText, ct("f0d39b", "青溟") .. ct("c5d0e0", "  E 增伤 " .. (spec.bonus or 0) .. "%"))
-    elseif widgetType == "jinhsi" then
-        local st = Entity.getHeroSpec(d.pid, "jinhsi") or {}
-        local stacks = st.stacks or 0
-        local maxStacks = st.maxStacks or 40
-        local incarnation = st.incarnation == true
-        local incRemain = st.incRemain or 0
-        local ultChan = st.ultChanneling == true
-        local ultRemain = st.ultRemain or 0
-        local shieldRemain = st.shieldRemain or 0
-        local ready = stacks >= 30
-        Bridge.UI.setTexture(_specIcon, ultChan
-            and [[jinhsi\icons\BTNJinhsiR.blp]]
-            or (ready and [[jinhsi\icons\BTNJinhsiE.blp]]
-                or (incarnation and [[jinhsi\icons\BTNJinhsiW.blp]] or [[jinhsi\icons\PASBTNJinhsiPassive.blp]])))
-        _specBar.setFillTex((ready or ultChan or incarnation) and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
-        _specBar.setRatio(ultChan and math.max(0.05, math.min(1, ultRemain / 1.0)) or (stacks / math.max(1, maxStacks)))
-        setShow(_specBar.root, true)
-        setPips(true, math.floor(stacks / math.max(1, maxStacks) * 5), 5)
-        if ultChan then
-            Bridge.UI.setText(_tagText, ct("f0d39b", string.format("降临 %.1fs", ultRemain)))
-        elseif incarnation then
-            Bridge.UI.setText(_tagText, ct("f0d39b", string.format("凌空 %.1fs", incRemain)))
-        elseif ready then
-            Bridge.UI.setText(_tagText, ct("f0d39b", string.format("韶光 %d/%d", stacks, maxStacks)))
-        else
-            Bridge.UI.setText(_tagText, ct("94cbe4", string.format("韶光 %d/%d", stacks, maxStacks)))
-        end
-        local shieldPart = shieldRemain > 0 and ("  " .. ct("8cd5bc", string.format("岁盾 %d", math.floor(shieldRemain + 0.5)))) or ""
-        Bridge.UI.setText(_specText,
-            ct("f0d39b", string.format("技伤+%d%%", math.floor(stacks * 0.45)))
-            .. (ready and (" " .. ct("f0d39b", "惊龙就绪")) or "")
-            .. shieldPart)
+        Bridge.UI.setText(_tagText, spec.mindRealm and ct("f0d39b", "明心境")
+            or (full and ct("f0d39b", "Q 入境") or ct("94cbe4", "剑势 " .. stacks .. "/6")))
+        Bridge.UI.setText(_specText, ct("f0d39b", spec.mindRealm and "R 斩妄开天" or "R 逐云惊霆")
+            .. ct("c5d0e0", "  E +" .. (spec.bonus or 0) .. "%"))
+    elseif widgetType == "pending" then
+        setShow(_specBar.root, false)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, ct("94cbe4", "技能待改造"))
+        Bridge.UI.setText(_specText, ct("c5d0e0", "当前仅普攻"))
     else
         _specBar.setFillTex(UiLayoutCfg.tex.barGold)
         _specBar.setRatio(passiveSpec ~= nil and passiveSpec.ratio or 1.0)

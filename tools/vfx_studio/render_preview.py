@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import struct
 from pathlib import Path
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -87,6 +88,40 @@ def _make_ground_backdrop(w: int, h: int, ground: str) -> np.ndarray:
     base[..., 1] = np.clip((0.125 + radial + tile) * vig, 0.0, 1.0)
     base[..., 2] = np.clip((0.165 + radial * 1.2 + tile) * vig, 0.0, 1.0)
     return base
+
+
+def _court_backdrop(cam, root: Path, cache: BlpCache, terrain: str) -> np.ndarray:
+    """Project the map's Yblm variants onto the replay plane, without lighting or scenery."""
+    raw = (root.parent / "map/war3map.w3e").read_bytes()
+    if raw[:4] != b"W3E!" or raw[17:21] != b"Yblm":
+        raise ValueError("court requires the AstralSpire Yblm terrain")
+    cliff = 17 + struct.unpack_from("<I", raw, 13)[0] * 4
+    grid = cliff + 4 + struct.unpack_from("<I", raw, cliff)[0] * 4
+    nx, ny, ox, oy = struct.unpack_from("<IIff", raw, grid)
+    variants = np.frombuffer(raw, np.uint8, offset=grid+16).reshape(ny, nx, 7)[..., 5]
+    _, _, atlas, real, valid = cache.resolve("TerrainArt/Cityscape/City_BlackMarble.blp")
+    if not (real and valid) or atlas.shape[1] != atlas.shape[0]*2 or variants.max() >= 16:
+        raise ValueError("court requires 16 Yblm variants and an 8 x 4 BLP1 atlas")
+    # Inverse of _project_points. Each terrain cell is 128 units in world space.
+    h, w = cam["height"], cam["width"]
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx = (2*u/max(w-1, 1)-1)*cam["tanHalf"]*cam["aspect"]
+    dy = (1-2*v/max(h-1, 1))*cam["tanHalf"]
+    rays = cam["fwd"] + dx[..., None]*cam["right"] + dy[..., None]*cam["up"]
+    eye = cam["eye"]
+    depth = -eye[2]/rays[..., 2]
+    if terrain == "slope":
+        # Same clamped plane as lua_vfx_sandbox. Only the projected backdrop changes.
+        dz = .09*rays[..., 0]+.04*rays[..., 1]
+        depth = (.09*(eye[0]-120)+.04*eye[1]-eye[2])/(rays[..., 2]-dz)
+        depth = (np.clip(eye[2]+depth*rays[..., 2], -48, 64)-eye[2])/rays[..., 2]
+    x = (eye[0]+rays[..., 0]*depth-ox)/128
+    y = (eye[1]+rays[..., 1]*depth-oy)/128
+    idx = variants[np.floor(y).astype(int) % ny, np.floor(x).astype(int) % nx]
+    size = atlas.shape[0]//4
+    tx = (idx%4 + x%1)*size
+    ty = (idx//4 + (-y)%1)*size
+    return atlas[ty.astype(int), tx.astype(int), :3].copy()
 
 
 def _build_camera(
@@ -1170,6 +1205,7 @@ def render_skill_storyboard(
     ground: str = "slate",
     frame_indices: Optional[List[int]] = None,
     framing: Optional[Tuple[float, float, float]] = None,
+    guides: bool = True,
 ) -> Image.Image:
     """Render a 5-frame 3D Arena Storyboard from a Live-Lua skill replay recording."""
     frames = recording.get("frames", [])
@@ -1177,9 +1213,29 @@ def render_skill_storyboard(
         raise ValueError("Recording contains no frames")
 
     # Pick 5 timestamps covering the active VFX window
+    # Persistent wing/lamp anchors and elemental status marks outlive the cast.
+    # Pick the actual contacts rather than five evenly spaced idle frames.
+    highlights = {
+        ("H007", "wq"): (.04, .25, .49, .66, .82),
+        ("H012", "re"): (.40, 1.0, 1.90, 2.07, 2.35),
+        ("H013", "wq"): (.07, .30, .59, .68, .87),
+        ("H013", "r"): (.18, .72, .86, 1.08, 1.22),
+        ("H014", "w"): (.03, .15, .25, .36, .46),
+        ("H014", "r"): (.10, .28, .49, 1.39, 2.32),
+        ("H014", "qwr"): (.15, .90, 1.70, 2.60, 3.50),
+        ("H014", "qre"): (.18, 1.10, 1.30, 2.00, 2.90),
+        ("H015", "wqr"): (.16, .77, 1.31, 1.73, 2.56, 3.02),
+        ("H015", "r"): (.12, .32, .50, .90, 1.38, 1.84),
+        ("H015", "q"): (.05, .15, .35, 1.10, 2.10),
+        ("H015", "w"): (.05, .15, .25, .40, .55),
+        ("H015", "e"): (.10, .20, .35, .50, .65),
+    }
+    kit = (recording.get("heroId"), recording.get("slot"))
     active_idxs = [i for i, f in enumerate(frames) if f.get("effects")]
     if frame_indices:
         pick_idxs = frame_indices
+    elif kit in highlights:
+        pick_idxs = [min(len(frames)-1, round(t / recording["dt"])) for t in highlights[kit]]
     elif recording.get("heroId") == "H012" and recording.get("slot") == "qwe":
         pick_idxs = [min(len(frames)-1, round(t / recording["dt"])) for t in (.15, 1.00, 1.40, 1.65, 1.95)]
     elif len(active_idxs) >= 5:
@@ -1208,6 +1264,19 @@ def render_skill_storyboard(
     cy = float(tgt["y"]) * 0.48
     cz = float(tgt.get("z", 0.0)) * 0.5 + 48.0
     span = max(460.0, math.hypot(float(tgt["x"]), float(tgt["y"])) * 1.35)
+    if kit[0] == "H007" and kit[1] in ("q", "wq"):
+        direction = math.atan2(tgt["y"], tgt["x"])
+        cx, cy = 404 * math.cos(direction), 404 * math.sin(direction)
+        span = max(span, 1170.)
+    elif kit == ("H013", "r"):
+        cx, cy, span = 0., 0., 1220.
+    elif kit[0] == "H014" and kit[1] in ("w", "r", "qwr", "qre"):
+        cx, cy, span = (float(tgt["x"]), float(tgt["y"]), 1240.) if kit[1].startswith("q") else (0., 0., 1240.)
+    elif kit[0] == "H015" and kit[1] in ("wqr", "w", "r", "q", "e"):
+        direction = math.atan2(tgt["y"], tgt["x"])
+        distance = 145. if kit[1] == "q" else (370. if kit[1] == "e" else 295.)
+        cx, cy = distance * math.cos(direction), distance * math.sin(direction)
+        span = 640. if kit[1] == "q" else (1120. if kit[1] == "e" else 1010.)
     if recording.get("heroId") == "H012" and recording.get("slot") == "qwe":
         cx, cy = float(tgt["x"]) * .75, float(tgt["y"]) * .75
         span = max(990.0, span * 1.45)
@@ -1249,9 +1318,11 @@ def render_skill_storyboard(
             return None
         return float(sx[0]), float(sy[0])
 
+    backdrop = (_court_backdrop(cam, resource_root, blp_cache, recording["terrainMode"])
+                if ground == "court" else _make_ground_backdrop(cell, cell, ground))
     for ci, fidx in enumerate(pick_idxs):
         fr = frames[fidx]
-        fb = _make_ground_backdrop(cell, cell, ground)
+        fb = backdrop.copy()
         zbuf = np.full((cell, cell), 1e9, dtype=np.float32)
         draw_items: List[Tuple[int, float, tuple]] = []
 
@@ -1290,7 +1361,7 @@ def render_skill_storyboard(
         td = ImageDraw.Draw(tile, "RGBA")
 
         # Draw terrain reference rings for caster, dummies, and beam aim alignment vectors
-        for u in fr.get("units", []):
+        for u in fr.get("units", []) if guides else ():
             ux, uy, uz, tz = float(u["x"]), float(u["y"]), float(u["z"]), float(u.get("terrainZ", 0.0))
             ring_pts = []
             rad = 34.0 if u.get("role") == "caster" else 28.0
@@ -1312,14 +1383,14 @@ def render_skill_storyboard(
                 if p0 and p1:
                     td.line([p0, p1], fill=(120, 220, 255, 175), width=1)
 
-        for al in fr.get("aimLines", []):
+        for al in fr.get("aimLines", []) if guides else ():
             pa = proj1(tuple(al["origin"]))
             pb = proj1(tuple(al["tip"]))
             if pa and pb:
                 td.line([pa, pb], fill=(56, 232, 255, 170), width=1)
                 td.ellipse([pb[0] - 4, pb[1] - 4, pb[0] + 4, pb[1] + 4], outline=(56, 232, 255, 240), width=2)
 
-        for tt in fr.get("floatTexts", [])[:4]:
+        for tt in fr.get("floatTexts", [])[:4] if guides else ():
             pt = proj1((float(tt["x"]), float(tt["y"]), float(tt["z"])))
             if pt and 0 <= pt[0] < cell and 0 <= pt[1] < cell:
                 clean = str(tt["text"])
@@ -1371,7 +1442,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--target", default="480,220", help="Target x,y for --skill replay")
     parser.add_argument("--terrain", default="slope", choices=("flat", "slope"), help="Terrain mode for --skill replay")
     parser.add_argument("--dummy", default="single", choices=("single", "pack", "none"), help="Target dummy setup for --skill")
-    parser.add_argument("--ground", default="slate", choices=("slate", "grass", "stone", "black"))
+    parser.add_argument("--ground", default="slate", choices=("slate", "grass", "stone", "black", "court"))
+    parser.add_argument("--no-guides", action="store_true", help="Hide replay aim lines, dummy markers and text")
     parser.add_argument("--cell", type=int, default=256, help="Cell resolution per frame (default 256)")
     parser.add_argument("--out", default="/tmp/vfx_preview", help="Output directory for PNG inspection sheets")
     args = parser.parse_args(argv)
@@ -1396,7 +1468,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     hero_id.strip(), slot.strip().lower(),
                     target_x=tx, target_y=ty, terrain_mode=args.terrain, dummy_mode=args.dummy,
                 )
-                img = render_skill_storyboard(rec, root, blp_cache, cell=args.cell, ground=args.ground)
+                img = render_skill_storyboard(rec, root, blp_cache, cell=args.cell, ground=args.ground,
+                                              guides=not args.no_guides)
                 out_name = f"skill__{hero_id.strip()}_{slot.strip().lower()}_{args.terrain}.png"
                 img.save(out_dir / out_name)
                 au = rec["audit"]

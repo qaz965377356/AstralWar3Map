@@ -22,7 +22,7 @@ from damage_audit import (  # noqa: E402
     run_hero_parity_matrix,
 )
 from formula_engine import calculate_damage, cross_verify  # noqa: E402
-from sandbox_client import DamageSandboxClient  # noqa: E402
+from sandbox_client import DamageSandboxClient, resolve_lua_bin  # noqa: E402
 from server import DamageStudioRuntime, make_handler  # noqa: E402
 
 
@@ -37,7 +37,10 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         cls.client.close()
 
     def test_catalog_completeness(self) -> None:
-        self.assertEqual(len(self.catalog["heroList"]), 9)
+        self.assertEqual(len(self.catalog["heroList"]), 11)
+        self.assertNotIn("H011", self.catalog["heroes"])
+        self.assertFalse(any(b.get("hero") == "H011" for b in self.catalog["blessings"]))
+        self.assertEqual([hero["id"] for hero in self.catalog["heroList"]], self.catalog["heroOrder"])
         self.assertEqual(len(self.catalog["relics"]), 35)
         self.assertEqual(len(self.catalog["synergyOrder"]), 5)
         self.assertEqual(len(self.catalog["reactions"]), 10)
@@ -45,7 +48,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
 
     def test_all_cross_verification_scenarios_zero_drift(self) -> None:
         res = run_cross_verification(self.client)
-        self.assertGreaterEqual(res["total"], 84)
+        self.assertGreaterEqual(res["total"], 119)
         self.assertEqual(res["failed"], 0, f"Mismatched scenarios: {[x for x in res['items'] if not x['matched']]}")
         self.assertTrue(res["allMatched"])
         self.assertLessEqual(res["maxDiff"], 1.0)
@@ -73,17 +76,112 @@ class TestDamageCalcAndVerification(unittest.TestCase):
     def test_hero_parity_matrix_across_tiers(self) -> None:
         for floor_num in (1, 5, 10, 15):
             par = run_hero_parity_matrix(self.client, floor_num=floor_num)
-            self.assertEqual(len(par["heroes"]), 9)
+            self.assertEqual(len(par["heroes"]), len(self.catalog["heroOrder"]))
             for h in par["heroes"]:
                 self.assertTrue(h["allLuaMatched"], f"Lua mismatch for {h['heroId']} at {floor_num}F")
                 self.assertGreater(h["singleTargetDpsPostArmor"], 0.0)
                 self.assertTrue(h["antiOneShotPass"], f"Anti-oneshot failed for {h['heroId']} at {floor_num}F")
 
+    def test_wave_timing_geometry_and_combo(self) -> None:
+        for hero, slot, combo, target, blessings, times in [
+            ("H013", "q", False, {}, [], [0]),
+            ("H013", "q", True, {}, [], [0, 0]),
+            ("H013", "r", False, {"x": 0, "y": 260}, [], []),
+            ("H013", "r", False, {"x": 0, "y": 160}, [], [1]),
+            ("H014", "w", False, {}, ["b_h014_w"], [0.2]),
+            ("H014", "w", True, {}, ["b_h014_w"], [0.2, 0.6]),
+            ("H014", "r", False, {}, [], [0.4, 1.3, 2.2]),
+            ("H015", "q", False, {}, [], [0, 1, 2]),
+            ("H015", "q", True, {}, [], [0, 0, 2]),
+            ("H015", "e", False, {"x": 5}, [], [.05]),
+            ("H015", "e", False, {"x": 380}, [], [.25]),
+            ("H015", "e", False, {"x": 760}, [], [.50]),
+            ("H015", "e", False, {"x": 761}, [], []),
+            ("H015", "r", False, {"targetCount": 3}, ["b_h015_r"], [0, 0.4, 0.8, 1.2]),
+        ]:
+            with self.subTest(hero=hero, slot=slot, combo=combo, target=target):
+                req = {"heroId": hero, "slot": slot, "level": 15, "skillLevel": 3, "target": target,
+                       "heroState": {"comboReady": combo}, "blessings": blessings}
+                formula = calculate_damage(self.catalog, req)
+                lua = self.client.simulate(req)
+                self.assertTrue(lua["noCrit"]["castOk"])
+                self.assertTrue(cross_verify(formula, lua)["matched"])
+                self.assertEqual([hit["time"] for hit in formula["hits"]], times)
+                self.assertEqual([round(hit["time"], 2) for hit in lua["noCrit"]["hits"]], times)
+
+    def test_wave_shield_and_chain(self) -> None:
+        for hero in ("H013", "H014", "H015"):
+            for ai in (False, True):
+                req = {"heroId": hero, "slot": "e", "level": 10, "isAI": ai, "simDuration": 0}
+                formula = calculate_damage(self.catalog, req)
+                lua = self.client.simulate(req)
+                self.assertTrue(lua["noCrit"]["castOk"])
+                self.assertEqual(formula["shieldGranted"], lua["heroDerived"]["shieldAfterCast"])
+                self.assertEqual(formula["shieldGranted"] > 0, hero == "H013")
+                self.assertEqual(lua["noCrit"]["hitCount"], 0)
+        for count in (1, 3):
+            req = {"heroId": "H015", "slot": "r", "level": 15, "skillLevel": 3,
+                   "blessings": ["b_mech_chain"], "target": {"targetCount": count}, "simDuration": 0.39}
+            formula = calculate_damage(self.catalog, req)
+            lua = self.client.simulate(req)
+            self.assertTrue(cross_verify(formula, lua)["matched"])
+            self.assertEqual(lua["noCrit"]["hitCount"], 1)
+            self.assertEqual(lua["noCrit"]["allHitsCount"], count + int(count > 1))
+
+    def test_existing_hero_combo_and_forms(self) -> None:
+        def simulate(hero, slot, state):
+            req = {"heroId": hero, "level": 15, "slot": slot, "skillLevel": 5, "heroState": state,
+                   "target": {"kind": "boss", "floor": 10}}
+            formula = calculate_damage(self.catalog, req)
+            lua = self.client.simulate(req)
+            self.assertTrue(cross_verify(formula, lua)["matched"])
+            self.assertAlmostEqual(formula["effectiveCd"], lua["heroDerived"]["effectiveCd"])
+            return formula
+
+        normal = simulate("H007", "q", {})
+        marked = simulate("H007", "q", {"comboReady": True})
+        self.assertEqual((normal["hitCount"], marked["hitCount"]), (1, 1))
+        self.assertGreater(marked["noCritTotal"], normal["noCritTotal"])
+
+        regular = simulate("H012", "q", {})
+        entered = simulate("H012", "q", {"mindRealm": True})
+        full = simulate("H012", "q", {"swordForce": 6})
+        self.assertGreater(entered["noCritTotal"], regular["noCritTotal"])
+        self.assertEqual(entered["noCritTotal"], full["noCritTotal"])
+
+    def test_boss_guard_resolves_after_crit_and_resistance(self) -> None:
+        req = {"heroId": "H015", "slot": "r", "level": 15, "skillLevel": 3, "equipTier": 3,
+               "target": {"floor": 15, "kind": "boss", "hpPct": 0.505, "bossPhaseShield": True}}
+        lua = self.client.simulate(req)
+        formula = calculate_damage(self.catalog, req)
+        check = cross_verify(formula, lua)
+        self.assertTrue(check["matched"], check)
+        self.assertTrue(lua["target"]["bossPhaseTriggered"])
+        self.assertGreater(check["luaHitCount"], check["luaCritHitCount"])
+        self.assertAlmostEqual(formula["noCritTotal"], formula["critTotal"])
+        self.assertAlmostEqual(lua["target"]["hpAfter"], lua["target"]["realMaxHp"] * 0.5)
+
+    def test_survival_combat_profile(self) -> None:
+        proc = subprocess.run(
+            [resolve_lua_bin(), str(CALC_DIR / "survival.lua"), "H013", "1", "1", "0", "combat"],
+            cwd=REPO_ROOT, text=True, encoding="utf-8", capture_output=True, check=True,
+        )
+        rows = [line.split() for line in proc.stdout.splitlines() if line.startswith("H013 ")]
+        self.assertEqual([r[5] for r in rows[:-1]], ["5", "10", "15", "20"])
+        summary = dict(item.split("=", 1) for item in rows[-1][2:])
+        offer, kills = summary["firstOffer"].split("s@")
+        self.assertGreaterEqual(float(offer), float(summary["threshold"]))
+        self.assertGreaterEqual(int(kills), 30)
+        self.assertNotIn("H013", summary["choices"].split(","))
+        self.assertGreater(int(summary["casts"]), 0)
+        self.assertGreater(float(summary["incoming"]), 0)
+        self.assertGreater(int(summary["peakFx"]), 0)
+
     def test_cli_commands_and_json_output(self) -> None:
         cmd_calc = [
             sys.executable, str(CALC_DIR / "cli.py"), "calc",
-            "--hero", "H011", "--slot", "e", "--level", "10", "--skill-lv", "5",
-            "--incandescence", "40", "--floor", "10", "--target", "boss", "--json",
+            "--hero", "H012", "--slot", "e", "--level", "10", "--skill-lv", "5",
+            "--sword-force", "6", "--floor", "10", "--target", "boss", "--json",
         ]
         p1 = subprocess.run(cmd_calc, cwd=REPO_ROOT, capture_output=True, text=True, check=True)
         d1 = json.loads(p1.stdout)
@@ -95,7 +193,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         ]
         p2 = subprocess.run(cmd_cmp, cwd=REPO_ROOT, capture_output=True, text=True, check=True)
         d2 = json.loads(p2.stdout)
-        self.assertEqual(len(d2["heroes"]), 9)
+        self.assertEqual(len(d2["heroes"]), len(self.catalog["heroOrder"]))
 
     def test_http_server_endpoints(self) -> None:
         runtime = DamageStudioRuntime()
@@ -107,7 +205,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
             with urlopen(f"http://127.0.0.1:{port}/api/catalog", timeout=10) as r:
                 cat_data = json.loads(r.read().decode("utf-8"))
                 self.assertTrue(cat_data["ok"])
-                self.assertEqual(len(cat_data["catalog"]["heroList"]), 9)
+                self.assertEqual(len(cat_data["catalog"]["heroList"]), len(self.catalog["heroOrder"]))
 
             req = Request(
                 f"http://127.0.0.1:{port}/api/calc",
@@ -153,17 +251,6 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         l1 = self.client.simulate(req_h001)
         self.assertTrue(cross_verify(f1, l1)["matched"])
         self.assertGreater(f1["critTotal"], f1["noCritTotal"])
-
-        # 3) H011 E Lv.5 forced crit scales with spellCritDmg (+28% from b_h011_e -> 1.93x)
-        req_h011 = {
-            "heroId": "H011", "level": 14, "slot": "e", "skillLevel": 5,
-            "blessings": ["b_h011_e"], "heroState": {"incandescence": 40},
-            "target": {"floor": 14, "kind": "boss"},
-        }
-        f11 = calculate_damage(self.catalog, req_h011)
-        l11 = self.client.simulate(req_h011)
-        self.assertTrue(cross_verify(f11, l11)["matched"])
-        self.assertAlmostEqual(f11["hits"][0]["critMult"], 1.93, places=2)
 
     def test_custom_resist_phys_mag_and_true(self) -> None:
         # 1) Physical auto-attack flat subtraction + floor=1

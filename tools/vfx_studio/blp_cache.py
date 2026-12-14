@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import io
+from dataclasses import dataclass
 from pathlib import Path
 import sys
+import threading
+import time
 from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
@@ -25,6 +28,15 @@ def normalize_rel_path(raw: str) -> str:
     return s
 
 
+@dataclass(frozen=True)
+class _Texture:
+    stamp: Tuple[int, int]
+    result: Tuple[Image.Image, bytes, np.ndarray, bool, bool]
+    status: str
+    detail: str
+    digest: str
+
+
 class BlpCache:
     """Case-insensitive BLP1 decoder with mtime cache, optional MPQ dir, and pixel analytics."""
 
@@ -32,12 +44,18 @@ class BlpCache:
         self,
         resource_dir: Optional[Path] = None,
         mpq_dir: Optional[Path] = None,
+        *,
+        external_refs: Optional[set[str]] = None,
+        max_images: Optional[int] = None,
     ) -> None:
-        self.resource_dir = Path(resource_dir) if resource_dir else (REPO_ROOT / "map" / "resource")
-        self.mpq_dir = Path(mpq_dir) if mpq_dir else None
+        self.resource_dir = Path(resource_dir).resolve() if resource_dir else (REPO_ROOT / "map" / "resource")
+        self.mpq_dir = Path(mpq_dir).resolve() if mpq_dir else None
         self._index: Dict[str, Path] = {}
-        self._img_cache: Dict[str, Tuple[float, Image.Image, bytes, np.ndarray, bool, bool]] = {}
-        self._stats_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+        self._external_refs = {normalize_rel_path(p).lower() for p in external_refs or ()}
+        self._max_images = max_images
+        self._cache_lock = threading.Lock()
+        self._img_cache: Dict[str, _Texture] = {}
+        self._stats_cache: Dict[str, Tuple[Tuple[int, int], Dict[str, Any]]] = {}
         self.refresh_index()
 
     def refresh_index(self) -> None:
@@ -49,14 +67,15 @@ class BlpCache:
             roots.append(self.resource_dir)
         for root in roots:
             for p in root.rglob("*"):
-                if p.is_file():
+                if p.is_file() and not p.is_symlink():
                     rel = p.relative_to(root).as_posix().lower()
                     idx[rel] = p
         self._index = idx
+        self._last_scan = time.monotonic()
 
     def lookup(self, tex_path: str) -> Optional[Path]:
         norm = normalize_rel_path(tex_path).lower()
-        if not norm:
+        if not norm or ".." in Path(norm).parts or ":" in norm:
             return None
         hit = self._index.get(norm)
         if hit and hit.is_file():
@@ -65,12 +84,42 @@ class BlpCache:
             alt = self._index.get(norm[:-4] + ".blp")
             if alt and alt.is_file():
                 return alt
-        # Lazy refresh in case new file was forged while server is running
-        self.refresh_index()
-        hit = self._index.get(norm)
-        if hit and hit.is_file():
-            return hit
+        # A single unresolved native dependency used to trigger a full library
+        # traversal on every frame poll. Detect new files directly on Windows.
+        for root in (self.resource_dir, self.mpq_dir):
+            if root and (root / norm).is_file() and (root / norm).resolve().is_relative_to(root):
+                self._index[norm] = root / norm
+                return root / norm
+        if time.monotonic() - self._last_scan > 3:
+            self.refresh_index()
+            return self._index.get(norm)
         return None
+
+    @staticmethod
+    def _stamp(path: Optional[Path]) -> Tuple[int, int]:
+        if not path:
+            return (-1, 0)
+        stat = path.stat()
+        return stat.st_mtime_ns, stat.st_size
+
+    def dependency_stamp(self, tex_path: str) -> Tuple[int, int]:
+        return self._stamp(self.lookup(tex_path))
+
+    def verify_digest(self, tex_path: str, expected: str) -> bool:
+        """Detect same-size replacements with preserved mtime on an active model."""
+        if not tex_path:
+            return True
+        path = self.lookup(tex_path)
+        actual = hashlib.sha256(path.read_bytes()).hexdigest() if path else ""
+        if actual == expected:
+            return True
+        suffix = ":" + normalize_rel_path(tex_path).lower()
+        with self._cache_lock:
+            for mapping in (self._img_cache, self._stats_cache):
+                for key in list(mapping):
+                    if key.endswith(suffix):
+                        mapping.pop(key, None)
+        return False
 
     def _make_placeholder(self, tex_path: str, replaceable_id: int = 0) -> Image.Image:
         if replaceable_id == 1:
@@ -106,35 +155,44 @@ class BlpCache:
         replaceable_id: int = 0,
     ) -> Tuple[Image.Image, bytes, np.ndarray, bool, bool]:
         """Return (PIL RGBA Image, PNG bytes, float32 [H,W,4] 0..1 array, is_real, valid_blp1)."""
+        return self._load(tex_path, replaceable_id).result
+
+    def _load(self, tex_path: str, replaceable_id: int) -> _Texture:
         key = f"{replaceable_id}:{normalize_rel_path(tex_path).lower()}"
         path = self.lookup(tex_path) if tex_path else None
-        mtime = path.stat().st_mtime if path else -1.0
+        stamp = self._stamp(path)
 
         cached = self._img_cache.get(key)
-        if cached and cached[0] == mtime:
-            return cached[1], cached[2], cached[3], cached[4], cached[5]
+        if cached and cached.stamp == stamp:
+            return cached
 
         is_real = False
         valid_blp1 = False
         img: Optional[Image.Image] = None
+        status, detail, digest = "missing", "未找到贴图文件", ""
 
         if path is not None:
             raw = path.read_bytes()
-            if path.suffix.lower() == ".blp":
-                valid_blp1 = len(raw) >= 4 and raw[:4] == b"BLP1"
-                if valid_blp1:
-                    try:
-                        img = war3_art.decode_blp1_to_rgba(raw).convert("RGBA")
-                        is_real = True
-                    except Exception:
-                        img = None
-            else:
-                try:
-                    img = Image.open(io.BytesIO(raw)).convert("RGBA")
-                    is_real = True
+            digest = hashlib.sha256(raw).hexdigest()
+            try:
+                if path.suffix.lower() == ".blp":
+                    if raw[:4] in (b"BLP0", b"BLP2"):
+                        raise war3_art.UnsupportedBlpError(f"暂不支持 {raw[:4].decode()}")
+                    img = war3_art.decode_blp1_to_rgba(raw).convert("RGBA")
                     valid_blp1 = True
-                except Exception:
-                    img = None
+                else:
+                    img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                is_real = True
+                status = "native" if self.mpq_dir and path.is_relative_to(self.mpq_dir) else "local"
+                detail = "" if valid_blp1 else "可预览，尚未转为 BLP1"
+            except war3_art.UnsupportedBlpError as exc:
+                status, detail = "unsupported", str(exc)
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+                status, detail = "corrupt", str(exc)
+        elif not tex_path and replaceable_id:
+            status, detail = "replaceable", f"引擎替换纹理 #{replaceable_id}"
+        elif normalize_rel_path(tex_path).lower() in self._external_refs:
+            status, detail = "external", "索引标为原生或外部依赖，当前资源目录未提供"
 
         if img is None:
             img = self._make_placeholder(tex_path, replaceable_id=replaceable_id)
@@ -144,20 +202,24 @@ class BlpCache:
         png_bytes = buf.getvalue()
         arr = np.asarray(img, dtype=np.float32) / 255.0
 
-        self._img_cache[key] = (mtime, img, png_bytes, arr, is_real, valid_blp1)
-        return img, png_bytes, arr, is_real, valid_blp1
+        entry = _Texture(stamp, (img, png_bytes, arr, is_real, valid_blp1), status, detail, digest)
+        with self._cache_lock:
+            self._img_cache[key] = entry
+            if self._max_images and len(self._img_cache) > self._max_images:
+                self._img_cache.pop(next(iter(self._img_cache)))
+        return entry
 
     def analyze_texture(self, tex_path: str, replaceable_id: int = 0) -> Dict[str, Any]:
         """Compute brightness, saturation, whiteout score, and U-axis seam/fade diagnostics."""
         key = f"{replaceable_id}:{normalize_rel_path(tex_path).lower()}"
-        path = self.lookup(tex_path) if tex_path else None
-        mtime = path.stat().st_mtime if path else -1.0
+        stamp = self.dependency_stamp(tex_path)
 
         cached = self._stats_cache.get(key)
-        if cached and cached[0] == mtime:
+        if cached and cached[0] == stamp:
             return cached[1]
 
-        img, _png, arr, is_real, valid_blp1 = self.resolve(tex_path, replaceable_id=replaceable_id)
+        entry = self._load(tex_path, replaceable_id)
+        img, _png, arr, is_real, valid_blp1 = entry.result
         h, w, _ = arr.shape
         rgb = arr[..., :3] * 255.0
         alpha = arr[..., 3]
@@ -193,6 +255,9 @@ class BlpCache:
             "height": int(h),
             "isReal": bool(is_real),
             "validBlp1": bool(valid_blp1),
+            "status": entry.status,
+            "detail": entry.detail,
+            "sha256": entry.digest,
             "meanRgb": [round(float(mean_rgb[0]), 1), round(float(mean_rgb[1]), 1), round(float(mean_rgb[2]), 1)],
             "meanLuma": round(float(luma), 1),
             "meanChroma": round(float(chroma), 1),
@@ -203,5 +268,5 @@ class BlpCache:
             "uRightMean": round(u_right_mean, 4),
             "uEdgeRatio": round(float(u_edge_ratio), 4),
         }
-        self._stats_cache[key] = (mtime, stats)
+        self._stats_cache[key] = (entry.stamp, stats)
         return stats

@@ -350,6 +350,10 @@ def encode_blp1_jpeg(
     )
 
 
+class UnsupportedBlpError(ValueError):
+    """Recognised texture encoding that this BLP1 reader does not implement."""
+
+
 def decode_blp1_to_rgba(source: Path | str | bytes) -> Image.Image:
     """将 BLP1 (compression=0 JPEG 或 compression=1 调色板) mip0 反解为 RGBA Image。"""
     raw = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
@@ -361,38 +365,35 @@ def decode_blp1_to_rgba(source: Path | str | bytes) -> Image.Image:
         raise ValueError(f"非 BLP1 文件: {magic!r}")
     offsets = struct.unpack_from("<16I", raw, 28)
     sizes = struct.unpack_from("<16I", raw, 92)
+    if not w or not h or not sizes[0] or offsets[0] + sizes[0] > len(raw):
+        raise ValueError("BLP1 mip0 尺寸异常或数据不完整")
 
     if comp == 1:
-        if len(raw) < 1180:
-            raise ValueError(f"调色板 BLP1 文件过小 ({len(raw)} bytes)")
-        palette = [
-            struct.unpack_from("<4B", raw, 156 + i * 4) for i in range(256)
-        ]
+        # Some exporters keep pictureType=5 even with a separate 8-bit alpha
+        # plane. Validate mip0 itself, never read alpha from the next mip.
+        has_alpha = flags == 8 and ptype in (3, 4, 5)
+        if not has_alpha and not (flags == 0 and ptype == 5):
+            raise UnsupportedBlpError(f"不支持的调色板 BLP1 参数: flags={flags} ptype={ptype}")
         off0 = offsets[0]
         npx = w * h
-        idx_bytes = raw[off0 : off0 + npx]
-        if flags == 8 and ptype in (3, 4):
-            alp_bytes = raw[off0 + npx : off0 + npx * 2]
-            pixels = [
-                (palette[idx_bytes[i]][2], palette[idx_bytes[i]][1], palette[idx_bytes[i]][0], alp_bytes[i])
-                for i in range(npx)
-            ]
-        elif flags == 0 and ptype == 5:
-            pixels = [
-                (palette[idx_bytes[i]][2], palette[idx_bytes[i]][1], palette[idx_bytes[i]][0], 255)
-                for i in range(npx)
-            ]
-        else:
-            raise ValueError(f"不支持的调色板 BLP1 参数: flags={flags} ptype={ptype}")
-        out = Image.new("RGBA", (w, h))
-        out.putdata(pixels)
+        if off0 < 1180 or sizes[0] < npx * (2 if has_alpha else 1):
+            raise ValueError("BLP1 调色板、索引或透明通道不完整")
+        indexed = Image.frombytes("P", (w, h), raw[off0 : off0 + npx])
+        indexed.putpalette(raw[156:1180], rawmode="BGRX")
+        out = indexed.convert("RGBA")
+        if has_alpha:
+            out.putalpha(Image.frombytes("L", (w, h), raw[off0 + npx : off0 + npx * 2]))
         return out
 
     if comp == 0:
         (hdr_size,) = struct.unpack_from("<I", raw, 156)
+        if 160 + hdr_size > offsets[0]:
+            raise ValueError("BLP1 JPEG 文件头与 mip0 重叠")
         hdr = raw[160 : 160 + hdr_size]
         mip0 = raw[offsets[0] : offsets[0] + sizes[0]]
         with Image.open(io.BytesIO(hdr + mip0)) as jpeg_img:
+            if jpeg_img.size != (w, h):
+                raise ValueError("BLP1 JPEG mip0 尺寸与文件头不符")
             jpeg_img.load()
             if jpeg_img.mode != "CMYK":
                 raise ValueError(f"BLP1 JPEG 模式异常: {jpeg_img.mode}")
@@ -402,7 +403,7 @@ def decode_blp1_to_rgba(source: Path | str | bytes) -> Image.Image:
             a = Image.new("L", (w, h), 255)
         return Image.merge("RGBA", (r, g, b, a))
 
-    raise ValueError(f"不支持的 BLP1 compression={comp}")
+    raise UnsupportedBlpError(f"不支持的 BLP1 compression={comp}")
 
 
 def decode_and_verify_blp1(

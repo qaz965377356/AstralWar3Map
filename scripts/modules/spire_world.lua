@@ -15,6 +15,7 @@ local RoomsCfg = require "config.spire_rooms_cfg"
 local SpireSkills = require "modules.spire_skills"
 local AIPartner = require "modules.spire_ai_partner"
 local VfxDirector = require "modules.spire_vfx_director"
+local SkillAim = require "modules.spire_fang_aim"
 
 local SpireWorld = {}
 
@@ -190,9 +191,9 @@ local function buildAbilityMap()
         end
     end
     -- 赤龙骑士变身真龙 (H006) 后的 Q/W/E/R 技能同样桥接到 H005 对应槽位
-    local dragonFormMap = { A035 = "q", A036 = "w", A037 = "e", A038 = "r" }
-    for abilStr, slot in pairs(dragonFormMap) do
-        _abilToSlot[Bridge.Util.s2id(abilStr)] = { heroId = "H005", slot = slot }
+    for _, slot in ipairs({"q","w","e","r"}) do
+        local id = Balance.heroes.H005.skills[slot].dragonId
+        _abilToSlot[Bridge.Util.s2id(id)] = { heroId = "H005", slot = slot, dragon = true }
     end
 end
 
@@ -203,6 +204,7 @@ end
 
 ---清理全部当前房间的传送门光柱、常驻铭牌、商店建筑装饰与延迟红圈定时器
 function SpireWorld.clearRoomVisuals()
+    SkillAim.cancel()
     clearFountains()
     for i = 1, #_activePortals do
         safeDestroyFx(_activePortals[i].fx)
@@ -621,6 +623,7 @@ function SpireWorld.init(opts)
         return
     end
     _inited = true
+    SkillAim.init(_abilToSlot)
     if Bridge.Event and Bridge.Event.onTargetOrder then Bridge.Event.onTargetOrder(onFountainOrder) end
 
     if Bridge.Event and type(Bridge.Event.onSpellEffect) == "function" then
@@ -633,6 +636,7 @@ function SpireWorld.init(opts)
                 return
             end
             local st = SpireSkills.getState(caster)
+            SkillAim.cancel(caster)
             -- 转职前的技能事件不能按新英雄的同名槽位重放。
             if not st or st.isAI or st.heroId ~= info.heroId then
                 return
@@ -689,11 +693,13 @@ function SpireWorld.init(opts)
             actualReach = evt.actualReach,
             actualHalfW = evt.actualHalfW,
             castYaw = evt.castYaw,
+            halfAngle = evt.halfAngle,
+            realmEntry = evt.realmEntry,
+            realmFinish = evt.realmFinish,
+            flyingLight = evt.flyingLight,
             combo = evt.combo,
             highlights = evt.highlights,
             level = evt.level,
-            jinhsiBeam = evt.jinhsiBeam,
-            jinhsiIncarnation = evt.jinhsiIncarnation,
         })
         if evt.isAI and evt.skillName then
             local cx, cy = ex, ey
@@ -710,6 +716,7 @@ function SpireWorld.init(opts)
     end, 15)
 
     EventBus.on("ON_SWORD_FIELD_STEP", VfxDirector.playSwordFieldStep, 15)
+    EventBus.on("ON_WAVE_STEP", VfxDirector.playWaveStep, 15)
 
     EventBus.on("ON_SYNERGY_PROC", function(evt)
         if not evt or evt.pid == nil then
@@ -748,6 +755,7 @@ function SpireWorld.init(opts)
 
     Match.onFinish(function()
         SpireWorld.clearRoomVisuals()
+        SkillAim.stop()
     end)
 end
 

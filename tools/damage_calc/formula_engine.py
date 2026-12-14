@@ -314,18 +314,6 @@ def aggregate_attributes(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[s
                 "spellAmp": float(tok * 5),
                 "cdr": float(tok * 3),
             }
-    elif hero_id == "H011":
-        if hs.get("inIncarnation"):
-            w_lv = int(req.get("wLevel") if req.get("wLevel") is not None else min(5, max(1, 1 + (level - 1) // 3)))
-            sources["spire_jinhsi_w"] = {
-                "spd": 45.0,
-                "spellAmp": 14.0,
-                "spellCrit": 20.0 if w_lv >= 5 else 0.0,
-            }
-        max_inc = 60 if flags.get("jinhsi_co_incandescence") else 40
-        inc = max(0, min(max_inc, int(hs.get("incandescence") or 0)))
-        if inc > 0:
-            sources["spire_jinhsi_passive"] = {"spellAmp": float(lua_floor(inc * 0.45))}
 
     totals = _finalize_attr_pool(catalog, sources)
     return {
@@ -384,6 +372,30 @@ def _reaction_lookup(catalog: Dict[str, Any], attached: Optional[str], incoming:
     return 1.0, None
 
 
+def _tactics_multiplier(flags: Dict[str, bool], kind: str, health: Dict[str, Any]) -> float:
+    """Tactics.mult runs before resistance, once per hit, without rounding."""
+    mult = 1.0
+    if flags.get("mech_execute") and health["curHp"] < health["maxHp"] * 0.32:
+        mult = 1.20 if kind == "boss" else 1.42
+    if flags.get("mech_boss_slayer") and kind in ("boss", "elite", "boss_core"):
+        mult *= 1.26
+    return mult
+
+
+def _apply_boss_guard(amount: float, state: Dict[str, Any]) -> float:
+    """Mode.applyBossDamageGuard runs after resistance, with core phase cleared."""
+    threshold = state["threshold"]
+    if threshold is None:
+        return amount
+    if not state["triggered"] and state["curHp"] - amount <= threshold:
+        state["triggered"] = True
+        state["shieldRemain"] = state["shieldSize"]
+        return max(0.0, state["curHp"] - threshold)
+    absorbed = min(amount, state["shieldRemain"])
+    state["shieldRemain"] -= absorbed
+    return amount - absorbed
+
+
 def _apply_on_damage_pre(
     amount: float,
     target_cfg: Dict[str, Any],
@@ -393,18 +405,11 @@ def _apply_on_damage_pre(
     hero_hp_pct: float,
     elite_shield_state: List[float],
     boss_guard_state: Dict[str, Any],
-    floor_stats: Dict[str, Any],
 ) -> Tuple[float, List[Dict[str, Any]]]:
-    """Replicate `astral_spire.lua` ON_DAMAGE_PRE + `Mode.applyBossDamageGuard` step by step."""
+    """Replicate `astral_spire.lua` ON_DAMAGE_PRE step by step."""
     steps: List[Dict[str, Any]] = []
     amt = float(amount)
     kind = target_cfg.get("kind") or "mob"
-    is_enemy = True
-
-    curse_v = float(target_cfg.get("eliteDemonCurse") or 0.0)
-    if curse_v > 0:
-        amt = float(lua_round(amt * (1.0 + curse_v)))
-        steps.append({"stage": "末日厄弹易伤", "mult": 1.0 + curse_v, "after": amt})
 
     # Blood synergy low HP amp
     bt = syn_tiers.get("blood", 0)
@@ -415,22 +420,18 @@ def _apply_on_damage_pre(
             missing = max(0.0, min(1.0, 1.0 - hero_hp_pct))
             bmult = 1.0 + max_amp * missing
             if bmult > 1.0:
-                amt = float(lua_round(amt * bmult))
+                amt *= bmult
                 steps.append({"stage": f"嗜血{bt}件残血增伤", "mult": round(bmult, 4), "after": amt})
 
-    target_hp_pct = max(0.01, min(1.0, float(target_cfg.get("hpPct") or 1.0)))
-    if flags.get("mech_execute") and target_hp_pct <= 0.32:
-        ex_mult = 1.20 if kind == "boss" else 1.42
-        amt = float(lua_round(amt * ex_mult))
-        steps.append({"stage": "星穹斩杀(<=32%HP)", "mult": ex_mult, "after": amt})
+    tactics_mult = _tactics_multiplier(flags, kind, boss_guard_state)
+    if tactics_mult > 1:
+        amt *= tactics_mult
+        steps.append({"stage": "战术刻印增伤", "mult": tactics_mult, "after": amt})
 
-    if flags.get("mech_boss_slayer") and kind in ("boss", "elite", "pylon", "boss_core"):
-        amt = float(lua_round(amt * 1.26))
-        steps.append({"stage": "破阵弑神", "mult": 1.26, "after": amt})
-
-    if target_cfg.get("pylonAlive") and is_enemy and kind != "pylon":
-        amt = float(max(1, lua_round(amt * 0.82)))
-        steps.append({"stage": "护佑水晶减伤", "mult": 0.82, "after": amt})
+    curse_v = float(target_cfg.get("eliteDemonCurse") or 0.0)
+    if curse_v > 0:
+        amt = float(lua_round(amt * (1.0 + curse_v)))
+        steps.append({"stage": "末日厄弹易伤", "mult": 1.0 + curse_v, "after": amt})
 
     if kind == "boss":
         if target_cfg.get("bossStagger"):
@@ -445,23 +446,6 @@ def _apply_on_damage_pre(
         elite_shield_state[0] -= absorbed
         amt = max(0.0, amt - absorbed)
         steps.append({"stage": "精英元素盾吸收", "absorbed": absorbed, "after": amt})
-
-    # Boss 15F phase shield guard
-    if kind == "boss" and target_cfg.get("bossPhaseShield") and floor_stats.get("boss") and floor_stats["boss"].get("phaseShieldPct"):
-        bcfg = floor_stats["boss"]
-        max_hp = float(target_cfg.get("hp") or bcfg["hp"])
-        threshold = float(lua_floor(max_hp * float(bcfg["phaseShieldPct"])))
-        cur_hp = boss_guard_state["curHp"]
-        if not boss_guard_state["triggered"] and (cur_hp - amt) <= threshold:
-            boss_guard_state["triggered"] = True
-            boss_guard_state["shieldRemain"] = float(lua_floor(max_hp * float(bcfg.get("shieldHpPct") or 0.22)))
-            amt = max(0.0, cur_hp - threshold)
-            steps.append({"stage": "15F Boss锁血触发护盾", "after": amt, "shieldSpawned": boss_guard_state["shieldRemain"]})
-        elif boss_guard_state["triggered"] and boss_guard_state["shieldRemain"] > 0:
-            absorb = min(boss_guard_state["shieldRemain"], amt)
-            boss_guard_state["shieldRemain"] -= absorb
-            amt = amt - absorb
-            steps.append({"stage": "15F Boss二阶段护盾吸收", "absorbed": absorb, "after": amt})
 
     return amt, steps
 
@@ -525,6 +509,76 @@ def calculate_defense(catalog: Dict[str, Any], totals: Dict[str, float], floor_s
         "bossShockPct": (boss_shock / max_hp) if boss else 0.0,
         "antiOneShotPass": (boss_shock / max_hp < 0.85) if boss else (elite_hit / max_hp < 0.70),
     }
+
+
+def _skill_phases(
+    hero_id: str, hcfg: Dict[str, Any], slot: str, skill_lv: int,
+    hs: Dict[str, Any], flags: Dict[str, bool], target: Dict[str, Any],
+) -> List[Tuple[float, float, str]]:
+    """Primary dummy hit times and fractions of the already rounded skill damage."""
+    skill = hcfg["skills"][slot]
+    skill_name = skill.get("realmName", skill["name"]) if hs.get("mindRealm") else skill["name"]
+    main = (0.0, 1.0, f"{slot.upper()} 主体技能 ({skill_name})")
+    combo = bool(hs.get("comboReady"))
+    x, y = float(target.get("x", 260)), float(target.get("y", 0))
+    distance = math.hypot(x, y)
+    if hero_id == "H007" and slot == "q" and combo:
+        return [(0.0, 1 + skill["markBonus"], "Q 碎霜")]
+    if hero_id == "H012":
+        if slot == "e":
+            return [(0.0, 0.25, main[2]), (0.45, 0.75, "E 青溟落剑")]
+        if slot == "r":
+            return [(0.0, 0.20, main[2]), (0.55, 0.35, "R 青溟落剑"),
+                    (1.15, 0.45 + 0.15 * (skill_lv - 1), "R 青溟落剑")]
+    elif hero_id == "H013":
+        if slot == "q":
+            hits = [main] if distance <= skill["castRange"] else []
+            if combo and distance <= hcfg["skills"]["w"]["castRange"] + skill["halfWidth"]:
+                hits.append((0.0, 1.0, "Q 回切"))
+            return hits
+        if slot == "w" and distance > skill["castRange"] + skill["halfWidth"]:
+            return []
+        if slot == "r":
+            if distance <= skill["center"]:
+                return [(1.0, 1.25, "R 中心")]
+            # The three wing origins are world-aligned, independent of facing.
+            for i in range(3):
+                angle = 2 * math.pi * i / 3
+                dx, dy = math.cos(angle), math.sin(angle)
+                reach = min(skill["radius"], max(0.0, x * dx + y * dy))
+                if math.hypot(x - reach * dx, y - reach * dy) <= skill["halfWidth"]:
+                    return [(1.0, 1.0, "R 翼路")]
+            return []
+    elif hero_id == "H014":
+        if slot == "q" and distance > skill["castRange"] + skill["radius"]:
+            return []
+        # The staged Q puts the lamp on the dummy. Without Q it starts at the
+        # caster's feet, so a target along the first arm can miss the diagonal.
+        if slot == "w":
+            if not combo and distance > skill["radius"]:
+                return []
+            hits = [(0.2, 1.2 if combo else 1.0, "W 十字光路")]
+            if flags.get("lamp_diagonal") and (combo or distance / math.sqrt(2) <= skill["halfWidth"]):
+                hits.append((0.6, 0.45, "W 斜照"))
+            return hits
+        if slot == "r":
+            if distance > skill["radius"]:
+                return []
+            return [(t, 1 / 3, f"R 第{i}轮") for i, t in enumerate((0.4, 1.3, 2.2), 1)]
+    elif hero_id == "H015":
+        if distance > skill["castRange"]:
+            return []
+        if slot == "q":
+            return [main, (0.0 if combo else 1.0, 0.5, "Q 侵蚀一"), (2.0, 0.5, "Q 侵蚀二")]
+        if slot == "e":
+            # The Lua sandbox aims at the stationary primary dummy. All five ridges share one hit.
+            tick = max(1, math.ceil(distance * skill["travelFrames"] / skill["castRange"]))
+            return [(tick / 20, 1.0, "E 风之伤")]
+        if slot == "r":
+            isolate = flags.get("frost_isolate") and int(target.get("targetCount") or 1) <= 1
+            return [main, (0.4, 0.5, "R 崩坏一"), (0.8, 0.5, "R 崩坏二"),
+                    (1.2, 0.75 if isolate else 0.5, "R 崩坏三")]
+    return [main]
 
 
 def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, Any]:
@@ -608,7 +662,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
     # --- Simulate pre-hit/mid-cast attribute mutations exactly matching SpireSkills.cast ---
     if slot == "auto":
         raw_auto = float(max(1, lua_round(totals.get("dmg", hcfg["base"]["dmg"]))))
-        attack_mult = float(catalog["combat"]["autoEliteMult" if target_kind == "elite" else "autoMult"])
+        attack_mult = 1.0 if is_ai else float(catalog["combat"]["autoEliteMult" if target_kind == "elite" else "autoMult"])
         crit_cap = float(catalog["attrCaps"]["crit"])
         phys_crit_chance = min(crit_cap, max(0.0, float(totals.get("crit") or 0.0))) / 100.0
         base_crit_pct = float(catalog["combat"]["baseCritMult"]) * 100.0
@@ -645,10 +699,9 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         dafeiyu_v = float(target_cfg.get("dafeiyuVuln") or 0.0)
         astral_mark_v = float(target_cfg.get("astralStarMark") or 0.0)
         astral_v = float(target_cfg.get("astralVuln") or 0.0)
-        jinhsi_v = float(target_cfg.get("jinhsiVuln") or 0.0)
 
         def current_vuln_mult(order: Tuple[str, ...]) -> float:
-            vals = {"hawke": hawke_v, "dafeiyu": dafeiyu_v, "astral": astral_v, "jinhsi": jinhsi_v}
+            vals = {"hawke": hawke_v, "dafeiyu": dafeiyu_v, "astral": astral_v}
             for k in order:
                 if vals.get(k, 0.0) > 0:
                     return 1.0 + vals[k]
@@ -975,130 +1028,20 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                     "critMult": 1.0,
                 })
 
-        elif hero_id == "H011":
-            in_inc = bool(hs.get("inIncarnation", False))
-            if slot == "q":
-                if in_inc:
-                    extra_mult *= 1.28
-                max_inc = 60 if flags.get("jinhsi_co_incandescence") else 40
-                cur_inc = max(0, min(max_inc, int(hs.get("incandescence") or 0)))
-                target_cnt = max(1, int(target_cfg.get("targetCount") or 1))
-                gain = 8 + min(6, target_cnt * 2)
-                if skill_lv >= 5:
-                    gain *= 2
-                nxt_inc = min(max_inc, cur_inc + gain)
-                if nxt_inc > 0:
-                    sources["spire_jinhsi_passive"] = {"spellAmp": float(lua_floor(nxt_inc * 0.45))}
-                totals = _finalize_attr_pool(catalog, sources)
-            elif slot == "w":
-                max_hp = max(100.0, float(totals.get("hp") or 530.0))
-                shield_granted = float(lua_floor(max_hp * float(scfg.get("shieldPct") or 0.20) * _skill_multiplier(catalog, "w", skill_lv)))
-                sources["spire_jinhsi_w"] = {
-                    "spd": 45.0,
-                    "spellAmp": 14.0,
-                    "spellCrit": 20.0 if skill_lv >= 5 else 0.0,
-                }
-                max_inc = 60 if flags.get("jinhsi_co_incandescence") else 40
-                cur_inc = max(0, min(max_inc, int(hs.get("incandescence") or 0)))
-                nxt_inc = min(max_inc, cur_inc + 6)
-                if nxt_inc > 0:
-                    sources["spire_jinhsi_passive"] = {"spellAmp": float(lua_floor(nxt_inc * 0.45))}
-                totals = _finalize_attr_pool(catalog, sources)
-            elif slot == "e":
-                max_inc = 60 if flags.get("jinhsi_co_incandescence") else 40
-                consumed = max(0, min(max_inc, int(hs.get("incandescence") or 0)))
-                sources.pop("spire_jinhsi_passive", None)
-                totals = _finalize_attr_pool(catalog, sources)
-                extra_mult *= (1.0 + consumed * 0.045)
-                if skill_lv >= 5 and consumed >= 30:
-                    force_crit = True
-                if flags.get("jinhsi_e_twin_dragon") and consumed >= 30:
-                    jinhsi_v = 0.28
-                if skill_lv >= 3:
-                    fiss_dmg = float(_compute_skill_damage(catalog, hcfg, totals, "e", skill_lv, float(46 + lua_floor(consumed * 0.8)), 1.0, is_ai, team_dmg_amp))
-                    for dsec in (0.80, 1.60):
-                        hit_specs.append({
-                            "label": f"E Lv.3 时序裂隙 ({dsec:.2f}s)",
-                            "time": dsec,
-                            "baseRaw": fiss_dmg,
-                            "damageType": "magic",
-                            "element": "light",
-                            "isSecondary": True,
-                            "forceCrit": False,
-                            "critChance": 0.0,
-                            "critMult": 1.0,
-                        })
-                if flags.get("jinhsi_e_twin_dragon") and consumed >= 30:
-                    twin_dmg = float(_compute_skill_damage(catalog, hcfg, totals, "e", skill_lv, base_dmg or 118.0, extra_mult * 0.45, is_ai, team_dmg_amp))
-                    hit_specs.append({
-                        "label": "E 双龙交叉轰爆",
-                        "time": 0.28,
-                        "baseRaw": twin_dmg,
-                        "damageType": "magic",
-                        "element": "light",
-                        "isSecondary": True,
-                        "forceCrit": False,
-                        "critChance": 0.0,
-                        "critMult": 1.0,
-                    })
-            elif slot == "r":
-                sources["spire_jinhsi_ult"] = {"dmgReduce": 35.0}
-                max_inc = 60 if flags.get("jinhsi_co_incandescence") else 40
-                cur_inc = max(0, min(max_inc, int(hs.get("incandescence") or 0)))
-                nxt_inc = min(max_inc, cur_inc + lua_floor(max_inc * 0.50))
-                if nxt_inc > 0:
-                    sources["spire_jinhsi_passive"] = {"spellAmp": float(lua_floor(nxt_inc * 0.45))}
-                totals = _finalize_attr_pool(catalog, sources)
-                max_hp = max(100.0, float(totals.get("hp") or 530.0))
-                shield_granted = float(lua_floor(max_hp * 0.20))
-
-                base_ult = _compute_skill_damage(catalog, hcfg, totals, "r", skill_lv, base_dmg or 285.0, extra_mult, is_ai, team_dmg_amp)
-                weights = (0.40, 0.60, 0.35) if skill_lv >= 2 else (0.40, 0.60)
-                wave_times = (0.0, 0.45, 0.85) if skill_lv >= 2 else (0.0, 0.45)
-                if skill_lv >= 3:
-                    jinhsi_v = 0.25
-                spell_crit_cap = float(catalog["attrCaps"]["spellCrit"])
-                sc_chance = min(spell_crit_cap, max(float(totals.get("spellCrit") or 0.0), float(totals.get("crit") or 0.0))) / 100.0
-                sc_mult = (float(catalog["combat"]["baseCritMult"]) * 100.0 + max(float(totals.get("spellCritDmg") or 0.0), float(totals.get("critDmg") or 0.0))) / 100.0
-                for wi, wt in enumerate(weights):
-                    amt = max(1, lua_floor(base_ult * wt))
-                    vm = current_vuln_mult(("jinhsi", "hawke", "dafeiyu", "astral"))
-                    if vm > 1.0:
-                        amt = lua_floor(amt * vm)
-                    hit_specs.append({
-                        "label": f"R 岁主白龙第{wi + 1}段",
-                        "time": wave_times[wi],
-                        "baseRaw": float(amt),
-                        "damageType": "magic",
-                        "element": "light",
-                        "isSecondary": False,
-                        "forceCrit": False,
-                        "critChance": sc_chance,
-                        "critMult": sc_mult,
-                    })
-
         elif hero_id == "H012":
             force = max(0, min(6, int(hs.get("swordForce") or 0)))
-            if slot == "q" and force == 6:
+            if slot == "q" and (force == 6 or hs.get("mindRealm")):
                 extra_mult = 1.60 if flags.get("sg_glint") else 1.30
             elif slot == "e":
                 extra_mult = 1 + force * (0.16 if flags.get("sg_return") else 0.12)
+        elif hero_id == "H013" and slot == "e":
+            heal_power = hcfg["aiScale"]["healPower"] if is_ai else 1.0
+            shield_granted = float(lua_floor(totals["hp"] * scfg["shieldPct"] * heal_power))
 
-        # Generic main skill damage hit (for all slots except H009/H010/H011 R)
-        if base_dmg > 0 and not (hero_id in ("H009", "H010", "H011") and slot == "r"):
+        # Generic main skill damage hit (for all slots except H009/H010 R)
+        if base_dmg > 0 and not (hero_id in ("H009", "H010") and slot == "r"):
             raw_dmg = _compute_skill_damage(catalog, hcfg, totals, slot, skill_lv, base_dmg, extra_mult, is_ai, team_dmg_amp)
-            waves = []
-            if hero_id == "H012" and slot in ("e", "r"):
-                waves = [(0.45, 0.75)] if slot == "e" else [(0.55, 0.35), (1.15, 0.45 + 0.15 * (skill_lv - 1))]
-            final_amt = max(1, lua_floor(raw_dmg * (0.25 if slot == "e" else 0.20))) if waves else raw_dmg
-            if hero_id == "H010" and slot == "w" and dafeiyu_mark_v > 0:
-                final_amt = lua_floor(final_amt * (1.0 + dafeiyu_mark_v))
-            vm = current_vuln_mult(("hawke", "dafeiyu", "jinhsi", "astral"))
-            if vm > 1.0:
-                final_amt = lua_floor(final_amt * vm)
-            if sunder_v > 0:
-                s_bonus = sunder_v + (0.25 if (hero_id == "H001" and slot == "r" and skill_lv >= 2) else 0.0)
-                final_amt = lua_floor(final_amt * (1.0 + s_bonus))
+            vm = current_vuln_mult(("hawke", "dafeiyu", "astral"))
 
             spell_crit_cap = float(catalog["attrCaps"]["spellCrit"])
             if dmg_type in ("magic", "true"):
@@ -1110,9 +1053,6 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
 
             eff_force_crit_mult = sc_mult if force_crit else 1.0
             main_spec = {
-                "label": f"{slot.upper()} 主体技能 ({scfg['name']})",
-                "time": 0.0,
-                "baseRaw": float(final_amt),
                 "damageType": dmg_type,
                 "element": elem,
                 "isSecondary": False,
@@ -1123,15 +1063,18 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                 "extraMult": extra_mult,
                 "rawSkillBeforeVuln": raw_dmg,
             }
-            # Put main hit first, followed by delayed hits (H010 W/E, H011 E etc.)
-            hit_specs.insert(0, main_spec)
-            for t, weight in waves:
-                amt = max(1, lua_floor(raw_dmg * weight))
+            # Keep simultaneous impacts in their cast order, before secondary procs.
+            phases = _skill_phases(hero_id, hcfg, slot, skill_lv, hs, flags, target_cfg)
+            hits = [(t, max(1, lua_floor(raw_dmg * weight)), label) for t, weight, label in phases]
+            for index, (t, final_amt, label) in enumerate(hits):
+                if hero_id == "H010" and slot == "w" and dafeiyu_mark_v > 0:
+                    final_amt = lua_floor(final_amt * (1.0 + dafeiyu_mark_v))
                 if vm > 1.0:
-                    amt = lua_floor(amt * vm)
+                    final_amt = lua_floor(final_amt * vm)
                 if sunder_v > 0:
-                    amt = lua_floor(amt * (1.0 + sunder_v))
-                hit_specs.append(dict(main_spec, label=f"{slot.upper()} 青溟落剑", time=t, baseRaw=float(amt)))
+                    s_bonus = sunder_v + (0.25 if (hero_id == "H001" and slot == "r" and skill_lv >= 2) else 0.0)
+                    final_amt = lua_floor(final_amt * (1.0 + s_bonus))
+                hit_specs.insert(index, dict(main_spec, label=label, time=t, baseRaw=float(final_amt)))
 
             if hero_id == "H008" and slot == "w" and flags.get("si_w_twin_blades"):
                 hit_specs.append({
@@ -1148,6 +1091,9 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
 
     # Sort hit_specs chronologically (Lua fires main t=0 first, then timers in creation/time order)
     hit_specs.sort(key=lambda h: float(h.get("time") or 0.0))
+    if req.get("simDuration") is not None:
+        limit = max(0.0, float(req["simDuration"]))
+        hit_specs = [h for h in hit_specs if h["time"] <= limit + 1e-6]
 
     # --- Simulate Damage.fire pipeline + element reaction ICD + ON_DAMAGE_PRE + Crit + Armor ---
     attached_el: Optional[str] = target_cfg.get("attachedElement") or None
@@ -1157,8 +1103,16 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
 
     target_hp_pct = max(0.01, min(1.0, float(target_cfg.get("hpPct") or 1.0)))
     elite_shield_state = [float(target_cfg.get("eliteShield") or 0.0)]
+    # Non-phase dummies use a large HP pool in the Lua sandbox so a cast is not
+    # cut short by death. Later hits must nevertheless re-evaluate the 32% gate.
+    boss = fstats.get("boss") or {}
+    guard = target_kind == "boss" and target_cfg.get("bossPhaseShield") and boss.get("phaseShieldPct")
+    sim_hp = target_max_hp if guard else 100_000_000
     boss_guard_state = {
-        "curHp": float(lua_floor(target_max_hp * target_hp_pct)),
+        "maxHp": sim_hp,
+        "curHp": float(max(1, lua_floor(sim_hp * target_hp_pct))),
+        "threshold": lua_floor(sim_hp * boss["phaseShieldPct"]) if guard else None,
+        "shieldSize": lua_floor(sim_hp * boss.get("shieldHpPct", 0.22)) if guard else 0,
         "triggered": False,
         "shieldRemain": 0.0,
     }
@@ -1174,7 +1128,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         t_sec = float(spec.get("time") or 0.0)
         pre_raw = float(spec["baseRaw"])
         if spec.get("isNativeAuto"):
-            bg_amt = pre_raw * attack_mult
+            bg_amt = pre_raw * attack_mult * _tactics_multiplier({} if is_ai else flags, target_kind, bg_state)
             crit_raw = bg_amt * spec["critMult"] if spec["critChance"] > 0 else bg_amt
             if use_custom_resist:
                 no_crit_res = apply_physical_resist(bg_amt, target_phys_res, min_phys_dmg)
@@ -1184,24 +1138,12 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                 crit_res = crit_raw
 
             def finalize_auto_path(val_after_res: float) -> float:
-                if target_kind == "boss" and target_cfg.get("bossPhaseShield") and fstats.get("boss") and fstats["boss"].get("phaseShieldPct"):
-                    bcfg = fstats["boss"]
-                    max_hp = float(target_cfg.get("hp") or bcfg["hp"])
-                    threshold = float(lua_floor(max_hp * float(bcfg["phaseShieldPct"])))
-                    if not bg_state["triggered"] and (bg_state["curHp"] - val_after_res) <= threshold:
-                        bg_state["triggered"] = True
-                        bg_state["shieldRemain"] = float(lua_floor(max_hp * float(bcfg.get("shieldHpPct") or 0.22)))
-                        val_after_res = max(0.0, bg_state["curHp"] - threshold)
-                    elif bg_state["triggered"] and bg_state["shieldRemain"] > 0:
-                        absorb = min(bg_state["shieldRemain"], val_after_res)
-                        bg_state["shieldRemain"] -= absorb
-                        val_after_res = val_after_res - absorb
+                val_after_res = _apply_boss_guard(val_after_res, bg_state)
                 delta = val_after_res - pre_raw
-                if delta >= 1.0:
-                    delta_pre, _ = _apply_on_damage_pre(
-                        delta, target_cfg, flags, syn_tiers, catalog, hero_hp_pct, es_state, bg_state, fstats
-                    )
-                    return pre_raw + delta_pre
+                # The native delta is already scaled and bypasses tactics.
+                curse = float(target_cfg.get("eliteDemonCurse") or 0.0)
+                if delta >= 1.0 and curse > 0:
+                    return pre_raw + lua_round(delta * (1.0 + curse))
                 return val_after_res
 
             mit = 1.0 if use_custom_resist else armor_mitigation(catalog, target_armor)
@@ -1238,7 +1180,8 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
             }, cur_attached, cur_icd_until)
 
         post_pre, pre_steps = _apply_on_damage_pre(
-            pre_raw, target_cfg, flags, syn_tiers, catalog, hero_hp_pct, es_state, bg_state, fstats
+            pre_raw, target_cfg, {} if is_ai or spec.get("isSecondary") else flags,
+            syn_tiers, catalog, hero_hp_pct, es_state, bg_state
         )
 
         # Element reaction
@@ -1288,6 +1231,10 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
             no_crit_amt, crit_amt, ev_amt = no_crit_pre_res, crit_pre_res, ev_pre_res
             mit = 1.0 if spec["damageType"] == "true" else armor_mitigation(catalog, target_armor)
 
+        if simulate_crit:
+            crit_amt = _apply_boss_guard(crit_amt, bg_state)
+        else:
+            no_crit_amt = _apply_boss_guard(no_crit_amt, bg_state)
         dealt_for_hp = crit_amt if simulate_crit else no_crit_amt
         bg_state["curHp"] = max(0.0, bg_state["curHp"] - dealt_for_hp * mit)
         return ({
@@ -1329,36 +1276,15 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         h_cr, att_cr, icd_cr = eval_single_hit(spec, att_cr, icd_cr, es_cr, bg_cr, simulate_crit=True)
         h_nc["critFinal"] = h_cr["critFinal"]
         h_nc["critPostArmor"] = h_cr["critPostArmor"]
-        evaluated_hits.append(h_nc)
+        if guard:
+            chance = h_nc["critChance"]
+            h_nc["expectedFinal"] = (1 - chance) * h_nc["noCritFinal"] + chance * h_nc["critFinal"]
+            h_nc["expectedPostArmor"] = h_nc["expectedFinal"] * h_nc["armorMit"]
+        if slot == "auto" or h_nc["noCritFinal"] > 0 or h_nc["critFinal"] > 0:
+            evaluated_hits.append(h_nc)
 
-    # Check mech_chain_bolt (triggers once on ON_SPELL_CAST when dealt > 0 and slot != "auto")
-    if slot != "auto" and flags.get("mech_chain_bolt") and len(evaluated_hits) > 0:
-        dealt_nc = sum(h["noCritFinal"] for h in evaluated_hits)
-        dealt_cr = sum(h["critFinal"] for h in evaluated_hits)
-        dealt_ev = sum(h["expectedFinal"] for h in evaluated_hits)
-        arc_nc = float(max(25, lua_floor(dealt_nc * 0.45)))
-        arc_cr = float(max(25, lua_floor(dealt_cr * 0.45)))
-        arc_ev = float(max(25, lua_floor(dealt_ev * 0.45)))
-        spec_arc = {
-            "label": "机制祝福：雷链传导 (45% 雷弧)",
-            "time": 0.0,
-            "baseRaw": arc_nc,
-            "damageType": "magic",
-            "element": "thunder",
-            "isSecondary": True,
-            "forceCrit": False,
-            "critChance": 0.0,
-            "critMult": 1.0,
-        }
-        h_arc_nc, att_nc, icd_nc = eval_single_hit(spec_arc, att_nc, icd_nc, es_nc, bg_nc)
-        spec_arc_cr = dict(spec_arc, baseRaw=arc_cr)
-        h_arc_cr, att_cr, icd_cr = eval_single_hit(spec_arc_cr, att_cr, icd_cr, es_cr, bg_cr)
-        h_arc_nc["critFinal"] = h_arc_cr["noCritFinal"]
-        h_arc_nc["critPostArmor"] = h_arc_cr["noCritPostArmor"]
-        h_arc_nc["expectedFinal"] = arc_ev * h_arc_nc["reactionMult"]
-        h_arc_nc["expectedPostArmor"] = h_arc_nc["expectedFinal"] * h_arc_nc["armorMit"]
-        evaluated_hits.append(h_arc_nc)
-
+    # Tactics.afterHit sends chain lightning to another unit. It contributes
+    # to the sandbox's allTargetsTotal only, never as a self-bounce on this hit.
     no_crit_total = sum(h["noCritFinal"] for h in evaluated_hits)
     crit_total = sum(h["critFinal"] for h in evaluated_hits)
     expected_total = sum(h["expectedFinal"] for h in evaluated_hits)
@@ -1483,18 +1409,24 @@ def cross_verify(formula_res: Dict[str, Any], lua_res: Dict[str, Any], tolerance
     cr_diff = abs(f_cr_total - l_cr_total)
 
     f_hits = formula_res["hits"]
+    # A critical hit can trigger the phase shield one hit earlier. Fully
+    # absorbed skill hits generate no ON_DAMAGE_POST event in that trajectory.
+    auto = formula_res["slot"] == "auto"
+    f_nc_hits = [h for h in f_hits if auto or h["noCritFinal"] > 0]
+    f_cr_hits = [h for h in f_hits if auto or h["critFinal"] > 0]
     l_nc_hits = l_nc.get("hits") or []
     l_cr_hits = l_cr.get("hits") or []
-    hit_count_match = (len(f_hits) == len(l_nc_hits)) and (len(f_hits) == len(l_cr_hits))
+    hit_count_match = len(f_nc_hits) == len(l_nc_hits) and len(f_cr_hits) == len(l_cr_hits)
 
     hit_diffs: List[Dict[str, Any]] = []
-    for idx in range(max(len(f_hits), len(l_nc_hits))):
-        fh = f_hits[idx] if idx < len(f_hits) else None
+    for idx in range(max(len(f_hits), len(l_nc_hits), len(l_cr_hits))):
+        fh = f_nc_hits[idx] if idx < len(f_nc_hits) else None
+        fch = f_cr_hits[idx] if idx < len(f_cr_hits) else None
         lh = l_nc_hits[idx] if idx < len(l_nc_hits) else None
         lch = l_cr_hits[idx] if idx < len(l_cr_hits) else None
         f_nc_v = float(fh["noCritFinal"]) if fh else 0.0
         l_nc_v = float(lh.get("finalAmount") or 0.0) if lh else 0.0
-        f_cr_v = float(fh["critFinal"]) if fh else 0.0
+        f_cr_v = float(fch["critFinal"]) if fch else 0.0
         l_cr_v = float(lch.get("finalAmount") or 0.0) if lch else 0.0
         if abs(f_nc_v - l_nc_v) > tolerance or abs(f_cr_v - l_cr_v) > tolerance:
             hit_diffs.append({
@@ -1509,23 +1441,31 @@ def cross_verify(formula_res: Dict[str, Any], lua_res: Dict[str, Any], tolerance
     max_diff = max(nc_diff, cr_diff)
     matched = (
         len(attr_diffs) == 0
+        and l_nc.get("castOk") is not False and l_cr.get("castOk") is not False
         and hit_count_match
         and max_diff <= tolerance
         and len(hit_diffs) == 0
         and len(lua_res.get("errors") or []) == 0
     )
 
+    def display_amount(value: float) -> float:
+        # Lua's JSON serialization drops trailing binary noise. Normalize that
+        # noise before cent rounding (e.g. 855.8549999999999 vs 855.855).
+        return round(round(value, 8), 2)
+
     return {
         "matched": matched,
         "maxDiff": round(max_diff, 4),
-        "noCritFormula": round(f_nc_total, 2),
-        "noCritLua": round(l_nc_total, 2),
+        "noCritFormula": display_amount(f_nc_total),
+        "noCritLua": display_amount(l_nc_total),
         "noCritDiff": round(nc_diff, 4),
-        "critFormula": round(f_cr_total, 2),
-        "critLua": round(l_cr_total, 2),
+        "critFormula": display_amount(f_cr_total),
+        "critLua": display_amount(l_cr_total),
         "critDiff": round(cr_diff, 4),
-        "formulaHitCount": len(f_hits),
+        "formulaHitCount": len(f_nc_hits),
         "luaHitCount": len(l_nc_hits),
+        "formulaCritHitCount": len(f_cr_hits),
+        "luaCritHitCount": len(l_cr_hits),
         "hitCountMatch": hit_count_match,
         "attrDiffs": attr_diffs,
         "hitDiffs": hit_diffs,

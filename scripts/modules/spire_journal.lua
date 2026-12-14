@@ -4,8 +4,8 @@ local Relics = require "systems.relic_system"
 local Content = require "config.spire_content_cfg"
 local Journal = {}
 
-local heroes = {"H001","H004","H005","H007","H008","H009","H010","H011","H012"}
-local names = {"破军","霍克","龙骑","游侠","剑仙","圣女","大肥鱼","今汐","叶瞬光"}
+local heroes = {"H001","H004","H005","H007","H008","H009","H010","H011","H012","H013","H014","H015"}
+local names = {"破军","霍克","龙骑","游侠","剑仙","圣女","大肥鱼","今汐","叶瞬光","鸦翎","弥萝","杀生丸"}
 local groups = {"flame","thunder","frost","blood","arcane","dual"}
 local titles = {"独行者","不屈者","专精者","巡星者","收藏家","群星之主"}
 local relics, offsets = {}, {}
@@ -71,8 +71,8 @@ end
 
 function Journal.pages(rec)
     local cleared, collected = counts(rec)
-    local pages = {string.format("最长生存 %d 分钟   ·   塔魂 %d   ·   最高连斩 %d|n通关英雄 %d/9   ·   收集遗物 %d/35|n通关终焉魔王永久获得全属性 +2，最多 50 次。",
-        rec.maxFloor or 0, rec.soulShards or 0, rec.streak or 0, cleared, collected)}
+    local pages = {string.format("最长生存 %d 分钟   ·   塔魂 %d   ·   最高连斩 %d|n通关英雄 %d/%d   ·   收集遗物 %d/35|n通关终焉魔王永久获得全属性 +2，最多 50 次。",
+        rec.maxFloor or 0, rec.soulShards or 0, rec.streak or 0, cleared, #heroes, collected)}
     local goals = {"孤狼通关","零阵亡通关","不转职通关","单局完成5事件","集齐35遗物","8英雄通关"}
     local badges = {}
     for i, name in ipairs(titles) do
@@ -86,8 +86,9 @@ function Journal.pages(rec)
         local n = wins(rec,i)
         rows[i] = color(name .. " " .. n, n > 0)
     end
-    pages[#pages+1] = "英雄战绩  ·  以通关时的英雄计次|n" .. table.concat(rows,"   ",1,4)
-        .. "|n" .. table.concat(rows,"   ",5,#rows)
+    local split = math.ceil(#rows / 2)
+    pages[#pages+1] = "英雄战绩  ·  以通关时的英雄计次|n" .. table.concat(rows,"  ",1,split)
+        .. "|n" .. table.concat(rows,"  ",split+1,#rows)
     for i, tag in ipairs(groups) do
         local items = {}
         for j=1,(i == 6 and 5 or 6) do

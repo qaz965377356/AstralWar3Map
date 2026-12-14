@@ -33,7 +33,40 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
         add(f"H012 {slot.upper()} Lv.{lv} 剑势{stacks}", "hero_mechanics", {
             "heroId": "H012", "level": 14, "slot": slot, "skillLevel": lv,
             "heroState": {"swordForce": stacks}, "blessings": blessings, "target": {"floor": 10, "kind": "boss"}})
+    # Cover the first available ranks and the radius breakpoint, including morph and dash variants.
+    for hid, key, rank, state in [
+        ("H001","w",1,{}), ("H004","q",3,{}), ("H005","q",3,{"dragonForm":True}),
+        ("H005","w",1,{"dragonForm":True}), ("H007","w",1,{}), ("H007","e",1,{}),
+        ("H008","w",1,{}), ("H009","w",2,{}), ("H009","w",3,{}),
+        ("H010","w",2,{}), ("H010","w",3,{}), ("H010","r",2,{}),
+        ("H012","w",1,{}), ("H013","w",1,{}), ("H014","q",3,{}),
+        ("H015","w",1,{})
+    ]:
+        add(f"{hid} {key.upper()} Lv.{rank} 选点命中", "hero_skills", {
+            "heroId": hid, "slot": key, "level": 12, "skillLevel": rank, "heroState": state,
+            "target": {"x": 200, "floor": 10, "kind": "boss"},
+        })
+
     # 2. Hero-specific mechanics & awakenings
+    for hid, slot, title, combo, blessing, x, count in [
+        ("H007", "q", "W→Q 碎霜", True, None, 260, 1),
+        ("H013", "q", "W→Q 双段回切", True, "b_h013_q", 260, 1),
+        ("H013", "r", "合拢中心", False, None, 140, 1),
+        ("H014", "w", "Q→W 中心斜照", True, "b_h014_w", 260, 1),
+        ("H014", "w", "起手未中，斜照落空", False, "b_h014_w", 260, 1),
+        ("H014", "r", "三轮交点不叠伤", False, "b_h014_e", 50, 3),
+        ("H015", "q", "W→Q 提前侵蚀", True, "b_h015_q", 140, 1),
+        ("H015", "e", "风之伤最远端单次命中", False, None, 760, 1),
+        ("H015", "r", "末轮孤立增伤", False, "b_h015_r", 260, 1),
+        ("H015", "r", "末轮群体不增伤", False, "b_h015_r", 260, 3),
+        ("H015", "r", "雷链不回跳主目标", False, "b_mech_chain", 260, 3),
+    ]:
+        add(f"{hid} {title}", "hero_mechanics", {
+            "heroId": hid, "slot": slot, "level": 15, "skillLevel": 3 if slot == "r" else 5,
+            "heroState": {"comboReady": combo}, "blessings": [blessing] if blessing else [],
+            "target": {"floor": 10, "kind": "boss", "x": x, "targetCount": count},
+        })
+
     add("H001 E Lv.3 破盾反震", "hero_mechanics", {"heroId": "H001", "level": 8, "slot": "e", "skillLevel": 3, "equipTier": 3, "target": {"floor": 8}})
     add("H001 Q+浴血狂澜觉醒 (真伤)", "hero_mechanics", {"heroId": "H001", "level": 13, "slot": "q", "skillLevel": 5, "blessings": ["b_h001_q"], "target": {"floor": 12}})
     add("H001 R Lv.2+目标碎甲(+25%额外)", "hero_mechanics", {"heroId": "H001", "level": 10, "slot": "r", "skillLevel": 2, "target": {"floor": 10, "warlordSunder": 0.38}})
@@ -49,10 +82,25 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
     add("H010 Q 4层思维链+并行推理+R1回响", "hero_mechanics", {"heroId": "H010", "level": 12, "slot": "q", "skillLevel": 5, "blessings": ["b_h010_q"], "heroState": {"dafeiyuTokens": 4}, "target": {"floor": 12}})
     add("H010 W Lv.5+思维标记+长上下文余波", "hero_mechanics", {"heroId": "H010", "level": 12, "slot": "w", "skillLevel": 5, "blessings": ["b_h010_w"], "target": {"floor": 12, "dafeiyuMark": 0.28}})
     add("H010 R Lv.3 4波巨鲸吞海", "hero_mechanics", {"heroId": "H010", "level": 15, "slot": "r", "skillLevel": 3, "blessings": ["b_h010_r"], "target": {"floor": 15, "kind": "boss", "dafeiyuMark": 0.28}})
-    add("H011 Q 岁华凌空浮空态", "hero_mechanics", {"heroId": "H011", "level": 10, "slot": "q", "skillLevel": 5, "wLevel": 5, "heroState": {"inIncarnation": True, "incandescence": 20}, "target": {"floor": 10}})
-    add("H011 E 40层韶光+Lv.5+裂隙+双龙破空", "hero_mechanics", {"heroId": "H011", "level": 14, "slot": "e", "skillLevel": 5, "blessings": ["b_h011_e"], "heroState": {"incandescence": 40}, "target": {"floor": 14, "kind": "boss"}})
-    add("H011 E 60层同频韶光核爆", "hero_mechanics", {"heroId": "H011", "level": 15, "slot": "e", "skillLevel": 5, "blessings": ["b_h011_passive", "b_h011_e"], "heroState": {"incandescence": 60}, "target": {"floor": 15, "kind": "boss"}})
-    add("H011 R Lv.3 3段岁主降临", "hero_mechanics", {"heroId": "H011", "level": 15, "slot": "r", "skillLevel": 3, "heroState": {"incandescence": 10}, "target": {"floor": 15, "kind": "boss"}})
+    for slot in ("q", "e", "r"):
+        add(f"H012 明心境内 {slot.upper()} 剑势0", "hero_mechanics", {
+            "heroId": "H012", "slot": slot, "level": 15, "skillLevel": 3 if slot == "r" else 5,
+            "heroState": {"mindRealm": True, "swordForce": 0}, "target": {"floor": 10, "kind": "boss"},
+        })
+    for slot in ("r", "auto"):
+        add(f"H015 {slot.upper()} 32% 斩杀临界与首领增伤", "hooks", {
+            "heroId": "H015", "slot": slot, "level": 15, "skillLevel": 3,
+            "blessings": ["b_mech_execute", "b_mech_bosskiller"],
+            "target": {"floor": 10, "kind": "boss", "hpPct": 0.32},
+        })
+    add("H015 R 终焉锁血分离暴击与普通命中", "hooks", {
+        "heroId": "H015", "slot": "r", "level": 15, "skillLevel": 3, "equipTier": 3,
+        "target": {"floor": 15, "kind": "boss", "hpPct": 0.505, "bossPhaseShield": True},
+    })
+    add("H014 R 旧版水晶不额外减伤", "hooks", {
+        "heroId": "H014", "slot": "r", "level": 15, "skillLevel": 3,
+        "target": {"floor": 15, "kind": "boss", "pylonAlive": True},
+    })
 
     # 3. All 10 two-element reactions + neutral 1.15x + multi-hit ICD
     reaction_cases = [
@@ -75,20 +123,9 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
         })
 
     # 4. 当前 20 分钟模式仍保留的 hooks / 护盾 / 局外加成（旧圣殿水晶、机制祝福与 15F 锁血已移除）
-    add("H011 惊龙破空：40层韶光+双龙觉醒", "hooks", {
-        "heroId": "H011", "level": 15, "slot": "e", "skillLevel": 5, "equipTier": 5,
-        "blessings": ["b_h011_e"],
-        "heroState": {"incandescence": 40},
-        "target": {"floor": 15, "kind": "boss"},
-    })
     add("ON_DAMAGE_PRE: 精英元素盾 200 点吸收", "hooks", {
         "heroId": "H008", "level": 9, "slot": "q", "skillLevel": 4,
         "target": {"floor": 9, "kind": "elite", "eliteShield": 200},
-    })
-    add("H011 惊龙破空：Lv.3 时序裂隙双段", "hooks", {
-        "heroId": "H011", "level": 15, "slot": "e", "skillLevel": 5, "equipTier": 5,
-        "heroState": {"incandescence": 40},
-        "target": {"floor": 15, "kind": "boss"},
     })
     add("局外50次通关 + 5阶满装 + 秘法祝福", "hooks", {
         "heroId": "H009", "level": 15, "slot": "q", "skillLevel": 5, "equipTier": 5,
@@ -210,8 +247,6 @@ def run_hero_parity_matrix(
                 hs["dragonForm"] = True
             elif hid == "H008" and s == "q":
                 hs["qiStacks"] = 1
-            elif hid == "H011" and s == "e":
-                hs["incandescence"] = 30
             elif hid == "H012" and s == "e":
                 hs["swordForce"] = 6
             slot_reqs.append({
@@ -310,7 +345,7 @@ def collect_system_diagnostics(catalog: Dict[str, Any]) -> List[Dict[str, str]]:
         {
             "id": "DIAG-02",
             "severity": "info",
-            "title": "必爆技能 (H007 Q Lv.5 / H011 E Lv.5) 已联动额外暴伤加成",
+            "title": "必爆技能 (H007 Q Lv.5) 已联动额外暴伤加成",
             "location": "scripts/modules/spire_skills.lua:2500-2504,2531",
             "detail": "forceCrit=true 时，必爆倍率读取 (baseCritMult*100 + max(spellCritDmg, critDmg)) / 100，完整享受遗物与祝福暴伤词条。",
         },
@@ -326,7 +361,7 @@ def collect_system_diagnostics(catalog: Dict[str, Any]) -> List[Dict[str, str]]:
             "severity": "info",
             "title": "易伤 Debuff 互斥与破军碎甲独立乘算（已含 astral_vuln）",
             "location": "scripts/modules/spire_skills.lua:2037,2425,2508",
-            "detail": "hawke_vuln / dafeiyu_vuln / jinhsi_vuln / astral_vuln 通过 or 链取首个存在项（不叠加），随后再与 warlord_sunder 独立乘算。",
+            "detail": "hawke_vuln / dafeiyu_vuln / astral_vuln 通过 or 链取首个存在项（不叠加），随后再与 warlord_sunder 独立乘算。",
         },
         {
             "id": "DIAG-05",

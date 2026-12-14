@@ -106,14 +106,14 @@ Rooms.bossByAct = {
 
 ---三幕怪物物编池（全部采用主动进攻且非魔免的陆地怪物，禁 ugrm 石像形态、纯空军与 ninf 魔免地狱火）
 Rooms.mobPoolsByAct = {
-    [1] = { "ugho", "uske", "ucry", "nwlt", "nspb", "nska", "nogr" },
+    [1] = { "ugho", "uske", "ucry", "nwlt", "nspb", "nska", "nogr", "nWeb" },
     [2] = { "uabo", "ucry", "nsqt", "nwlt", "unec", "nsko", "nska" },
     [3] = { "nfgb", "nfel", "unec", "nsko", "uabo", "ndrf", "ucry" },
 }
 
 -- 同一怪物跨幕保持相同行为。远程沿用物编射程，轻骑抢位，重卫慢速压线。
 Rooms.mobRoles = {
-    nwlt = "hunter", nspb = "hunter", nfel = "hunter", ndrf = "hunter",
+    nwlt = "hunter", nspb = "hunter", nWeb = "hunter", nfel = "hunter", ndrf = "hunter",
     nogr = "guard", nsqt = "guard", uabo = "guard",
     ucry = "ranged", nska = "ranged", unec = "ranged",
 }

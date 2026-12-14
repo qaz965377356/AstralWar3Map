@@ -19,6 +19,8 @@ WATCH_GLOBS = (
     "scripts/core/attr_manager.lua",
     "scripts/core/buff_manager.lua",
     "scripts/modules/spire_skills.lua",
+    "scripts/modules/spire_wave_skills.lua",
+    "scripts/modules/spire_tactics.lua",
     "scripts/modules/spire_synergy.lua",
     "scripts/modules/spire_equip.lua",
     "scripts/modes/astral_spire.lua",

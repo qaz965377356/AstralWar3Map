@@ -70,6 +70,7 @@ function renderRelics() {
 function renderBlessings() {
   const heroId = el("heroId").value;
   const box = el("blessingPicker");
+  box.scrollTop = 0;
   const visible = CATALOG.blessings.filter((b) => !b.hero || b.hero === heroId);
   box.innerHTML = visible
     .map((b) => {
@@ -101,11 +102,17 @@ function renderHeroStateControls() {
   } else if (heroId === "H010") {
     html = `<label>灵感 Token (0~4)<input type="number" id="hsTokens" min="0" max="4" value="0" /></label>`;
   } else if (heroId === "H012") {
-    html = '<label>青溟剑势 (0~6)<input type="number" id="hsForce" min="0" max="6" value="6" /></label>';
-  } else if (heroId === "H011") {
     html = `
-      <label>韶光层数 (0~60)<input type="number" id="hsInc" min="0" max="60" value="30" /></label>
-      <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsIncarnation" /> 岁华浮空态</label>
+      <label>青溟剑势 (0~6)<input type="number" id="hsForce" min="0" max="6" value="6" /></label>
+      <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsMindRealm" /> 已入明心境</label>
+    `;
+  } else if (["H007", "H013", "H014", "H015"].includes(heroId)) {
+    const { opener, finisher } = CATALOG.heroes[heroId].combo;
+    const combo = `${opener.toUpperCase()} → ${finisher.toUpperCase()}`;
+    html = `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCombo" /> ${combo} 起手已中，仅算收招</label>`;
+    if (heroId !== "H007") html += `
+      <label>主目标距离<input type="number" id="hsDistance" min="1" max="1200" value="260" /></label>
+      <label>紧邻目标总数 (1~10)<input type="number" id="hsTargets" min="1" max="10" value="1" /></label>
     `;
   }
   box.innerHTML = html;
@@ -113,7 +120,19 @@ function renderHeroStateControls() {
 }
 
 function collectPayload() {
+  const hero = CATALOG.heroes[el("heroId").value];
+  const floor = CATALOG.floors[Number(el("floor").value) - 1];
+  const shield = el("bossPhaseShield");
+  shield.disabled = el("targetKind").value !== "boss" || !floor?.boss?.phaseShieldPct;
+  for (const option of el("slot").options) {
+    const skill = hero.skills[option.value];
+    if (!skill) continue;
+    const name = el("hsMindRealm")?.checked && skill.realmName ? skill.realmName : skill.name;
+    option.textContent = `${option.value.toUpperCase()} · ${name}`;
+  }
   const slot = el("slot").value;
+  const combo = el("hsCombo");
+  if (combo) combo.disabled = slot !== hero.combo.finisher;
   const maxSlv = slot === "r" ? 3 : 5;
   const slvInp = el("skillLevel");
   slvInp.max = String(maxSlv);
@@ -132,8 +151,8 @@ function collectPayload() {
     astralStacks: Number(el("hsAstral")?.value || 0),
     dafeiyuTokens: Number(el("hsTokens")?.value || 0),
     swordForce: Number(el("hsForce")?.value || 0),
-    incandescence: Number(el("hsInc")?.value || 0),
-    inIncarnation: Boolean(el("hsIncarnation")?.checked),
+    mindRealm: Boolean(el("hsMindRealm")?.checked),
+    comboReady: Boolean(combo?.checked && !combo.disabled),
     teamDmgAmp: el("teamDmgAmp").checked,
     heroHpPct: Number(el("heroHpPct").value) / 100,
   };
@@ -151,13 +170,17 @@ function collectPayload() {
       boots: Number(el("eqBoots").value),
     },
     relics: Array.from(SELECTED_RELICS),
-    blessings: Array.from(SELECTED_BLESSINGS),
+    blessings: CATALOG.blessings
+      .filter((b) => SELECTED_BLESSINGS.has(b.id) && (!b.hero || b.hero === hero.id))
+      .map((b) => b.id),
     meta: { clears: Number(el("clears").value), talentHpLv: 0 },
     heroState: hs,
     target: {
       floor: Number(el("floor").value),
       difficulty: Number(el("difficulty").value),
       kind: el("targetKind").value,
+      x: Number(el("hsDistance")?.value || 260),
+      targetCount: Number(el("hsTargets")?.value || 1),
       attachedElement: el("attachedElement").value,
       hpPct: Number(el("targetHpPct").value) / 100,
       hawkeVuln: el("hawkeVuln").checked ? 0.22 : 0,
@@ -165,7 +188,7 @@ function collectPayload() {
       dafeiyuMark: el("dafeiyuMark").checked ? 0.28 : 0,
       astralStarMark: el("astralStarMark").checked ? 0.28 : 0,
       bossStagger: el("bossStagger").checked,
-      pylonAlive: el("pylonAlive").checked,
+      bossPhaseShield: !shield.disabled && shield.checked,
     },
   };
 }
@@ -180,7 +203,6 @@ async function runCalc() {
   const data = await apiPost("/api/calc", payload);
   const f = data.formula;
   const cv = data.crossVerify;
-
   const synParts = Object.entries(f.synergyTiers || {})
     .filter(([, tier]) => tier > 0)
     .map(([sid, tier]) => `${CATALOG.synergies[sid].name}${tier}件`);
@@ -189,14 +211,16 @@ async function runCalc() {
   const vb = el("verifyBanner");
   vb.className = `verify-banner ${cv.matched ? "ok" : "fail"}`;
   vb.textContent = cv.matched
-    ? `Live-Lua 交叉验算通过 (0 漂移) | 非暴击: ${cv.noCritFormula} vs ${cv.noCritLua} | 暴击: ${cv.critFormula} vs ${cv.critLua} | 段数: ${cv.formulaHitCount}/${cv.luaHitCount}`
+    ? `Live-Lua 验算通过，最大差值 ${cv.maxDiff} | 非暴击 ${cv.noCritFormula} vs ${cv.noCritLua}（${cv.luaHitCount} 段） | 暴击 ${cv.critFormula} vs ${cv.critLua}（${cv.luaCritHitCount} 段）`
     : `验算差异: maxDiff=${cv.maxDiff} | attrDiffs=${JSON.stringify(cv.attrDiffs)} | hitDiffs=${JSON.stringify(cv.hitDiffs)}`;
 
   el("kpiRow").innerHTML = [
     ["非暴击总伤", f.noCritTotal.toFixed(1), `甲后 ${f.noCritPostArmor.toFixed(1)}`],
     ["暴击总伤", f.critTotal.toFixed(1), `甲后 ${f.critPostArmor.toFixed(1)}`],
     ["期望总伤 (EV)", f.expectedTotal.toFixed(1), `含护盾 ${f.shieldGranted.toFixed(0)}`],
-    ["护甲后期望 (EV)", f.expectedPostArmor.toFixed(1), `目标护甲 ${f.targetArmor.toFixed(0)} (${(f.targetArmorMit * 100).toFixed(1)}%)`],
+    CATALOG.combat.useCustomResist
+      ? ["目标双抗", `${f.targetPhysRes} / ${f.targetMagRes}%`, "物抗直减 / 魔抗比例"]
+      : ["护甲后期望 (EV)", f.expectedPostArmor.toFixed(1), `目标护甲 ${f.targetArmor.toFixed(0)} (${(f.targetArmorMit * 100).toFixed(1)}%)`],
     ["技能持续 DPS", f.skillDpsPostArmor.toFixed(1), `有效CD ${f.effectiveCd.toFixed(2)}s (CDR ${f.cdr.toFixed(0)}%)`],
   ].map(([label, val, sub]) => `<div class="kpi"><div class="label">${label}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`).join("");
 
@@ -212,7 +236,7 @@ async function runCalc() {
     .join("");
 
   el("waterfallTable").querySelector("tbody").innerHTML = f.waterfall
-    .map((w) => `<tr><td>${w.step}</td><td class="num">${w.factor}</td><td class="num"><b>${w.value.toFixed(1)}</b></td></tr>`)
+    .map((w, i) => `<tr><td>${w.step.replace(/^\d+\./, (i+1) + ".")}</td><td class="num">${w.factor}</td><td class="num"><b>${w.value.toFixed(1)}</b></td></tr>`)
     .join("");
 
   el("hitsTable").querySelector("tbody").innerHTML = f.hits
@@ -356,7 +380,7 @@ async function init() {
 
   ["isAI", "level", "slot", "skillLevel", "clears", "eqWeapon", "eqArmor", "eqTrinket", "eqBoots",
    "floor", "difficulty", "targetKind", "attachedElement", "targetHpPct", "heroHpPct",
-   "hawkeVuln", "warlordSunder", "dafeiyuMark", "astralStarMark", "teamDmgAmp", "bossStagger", "pylonAlive"]
+   "hawkeVuln", "warlordSunder", "dafeiyuMark", "astralStarMark", "teamDmgAmp", "bossStagger", "bossPhaseShield"]
     .forEach((id) => el(id).addEventListener("input", scheduleCalc));
 
   document.querySelectorAll(".btn-preset").forEach((b) => {
