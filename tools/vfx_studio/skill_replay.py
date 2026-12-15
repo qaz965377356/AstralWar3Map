@@ -381,10 +381,16 @@ class SkillReplayClient:
         dummy_mode: str = "single",
         duration: Optional[float] = None,
         dt: float = 0.05,
+        dragon_start: bool = False,
+        direct_ai: bool = False,
     ) -> Dict[str, Any]:
+        if dragon_start and hero_id != "H005":
+            raise ValueError("Only H005 can start in dragon form")
         req: Dict[str, Any] = {
             "cmd": "record_skill",
-            "native": self._native_fields(hero_id),
+            "native": self._native_fields("H006" if dragon_start else hero_id),
+            "dragonStart": dragon_start,
+            "directAI": direct_ai,
             "heroId": hero_id,
             "slot": slot.lower(),
             "targetX": float(target_x),

@@ -242,28 +242,14 @@ function dress(m,id,portrait) {
     const tex=m.Textures.push({Image:atlas,ReplaceableId:0,Flags:0})-1;
     solid.finish(tex); light.finish(tex);
 }
-// Rebuild only the dress batches containing the revised hand-held models.
-if (process.argv[2]==='--blades') {
-    for (const id of ['H001','H004','H005','H006']) {
-        const file=path.join(root,models[id]+'.mdx');
-        const raw=fs.readFileSync(file);
-        const m=wm.parseMDX(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
-        const next=load(path.join(root,models.H008+'.mdx'));
-        dress(next,id,false);
-        for (const i of [1,2]) {
-            const material=m.Materials[m.Geosets[i].MaterialID];
-            if (m.Textures[material.Layers[0].TextureID].Image!==atlas) throw Error(file);
-            m.Geosets[i]={...next.Geosets[i],MaterialID:m.Geosets[i].MaterialID,Anims:m.Geosets[i].Anims};
-        }
-        fs.writeFileSync(file,Buffer.from(wm.generateMDX(m)));
-    }
-}
+// The five founder forms now own their mesh, skin, motion and portrait together.
+if (process.argv[2]==='--blades') throw Error('Use build_founders.py for founder blades');
 for (const [id,name] of Object.entries(models)) {
-    if (id==='H007') continue; // Dedicated mesh and rig: build_kestrel.py
+    if (id<='H008') continue; // build_founders.py and build_kestrel.py
     if (process.argv[2] && id!==process.argv[2]) continue;
     for (const portrait of [false,true]) {
         const suffix=(portrait?'_Portrait':'')+'.mdx';
-        const src=id<'H007'?'H008':id;
+        const src=id;
         const m=load(path.join(root,models[src]+suffix));
         dress(m,id,portrait);
         if (!portrait) require('./spire_motion.cjs')(m,id,tint[id]);

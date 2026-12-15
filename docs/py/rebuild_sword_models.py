@@ -36,7 +36,7 @@ def main():
                   geosets=[dict(geo=parts[key],bone_id=0,material_id=0) for key in ("blade_core","blade_aura")])
         (folder/"Jinhsi.mdx").write_bytes(codec.compile_model(spec)[1])
         subprocess.run(["node",str(HERE/"legacy_blades.cjs"),tmp],check=True)
-    subprocess.run(["node",str(HERE/"spire_regalia.cjs"),"--blades"],check=True)
+    subprocess.run([sys.executable,str(HERE/"build_founders.py")],check=True)
 
 
 if __name__=="__main__":

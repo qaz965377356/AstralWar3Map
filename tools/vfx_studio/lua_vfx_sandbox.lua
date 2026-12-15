@@ -142,6 +142,8 @@ end
 local function recordSkill(req)
     local heroId = tostring(req.heroId or "H009")
     local native = req.native or {}
+    local directAI = req.directAI == true
+    local dragonStart = heroId == "H005" and req.dragonStart == true
     local slot = string.lower(tostring(req.slot or "r"))
     local targetX = tonumber(req.targetX) or 480.0
     local targetY = tonumber(req.targetY) or 220.0
@@ -798,7 +800,7 @@ local function recordSkill(req)
     casterUnit = makeUnit(0, heroId, 0, 0, {
         role = "caster",
         heroId = heroId,
-        modelPath = HERO_MODEL_BY_ID[heroId] or "",
+        modelPath = HERO_MODEL_BY_ID[dragonStart and "H006" or heroId] or "",
         facing = initYaw,
         hp = 2400,
         mana = 1800,
@@ -806,12 +808,19 @@ local function recordSkill(req)
     })
     Entity.register(casterUnit, { kind = "hero", pid = 0, scope = "replay", tags = { hero = true, ally = true } })
     if Entity.bindHero then Entity.bindHero(0, casterUnit) end
-    SpireSkills.registerUnit(casterUnit, { heroId = heroId, pid = 0, isAI = false })
+    -- Keep the registered skill owner H005 while the native unit swaps meshes.
+    BridgeMock.Unit.morphViaReverseBearForm = function(u, ability)
+        u.modelPath = HERO_MODEL_BY_ID[ability == "A039" and "H006" or "H005"]
+    end
+    SpireSkills.registerUnit(casterUnit, { heroId = heroId, pid = 0, isAI = directAI })
     if SpireSkills.syncLevelTo then SpireSkills.syncLevelTo(casterUnit, 10) end
     local cst = SpireSkills.getState(casterUnit)
     if cst then
         cst.skills.q = 3; cst.skills.w = 3; cst.skills.e = 3; cst.skills.r = 2
-        if heroId == "H005" then cst.skills.d = 1 end
+        if heroId == "H005" then
+            cst.skills.d = 1
+            cst.dragonForm = dragonStart
+        end
         cst.mana = cst.maxMana
     end
 
@@ -991,7 +1000,7 @@ local function recordSkill(req)
                 return true
             end
             local skill = Balance.heroes[heroId].skills[key]
-            if skill and skill.animation then
+            if not directAI and skill and skill.animation then
                 BridgeMock.Unit.setAnimation(casterUnit, skill.animation)
                 if native.ucpt then
                     casterUnit.animStart = simTime - native.ucpt  -- 对齐物编 ucpt 与原生 SPELL_EFFECT
@@ -1002,7 +1011,7 @@ local function recordSkill(req)
                 -- 只改变施法输入，同步锁点、角度和目标命中全部由真实技能决定。
                 x, y = targetX*.68 - targetY*.48, targetY*.68 + targetX*.48
             end
-            return SpireSkills.cast(casterUnit, key, { tx = x, ty = y, fromNative = true })
+            return SpireSkills.cast(casterUnit, key, { tx = x, ty = y, fromNative = not directAI })
         end, debug.traceback)
         inCastSync = false
         if not ok or result == false then
@@ -1070,7 +1079,8 @@ local function recordSkill(req)
             modelList[#modelList + 1] = mp
         end
     end
-    addModel(HERO_MODEL_BY_ID[heroId])
+    addModel(HERO_MODEL_BY_ID[dragonStart and "H006" or heroId])
+    addModel(casterUnit.modelPath)
     for i = 1, #effectsOrder do
         addModel(effectsById[effectsOrder[i]].modelPath)
     end

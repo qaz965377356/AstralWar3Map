@@ -30,6 +30,7 @@ class Part:
     portrait: bool = True
     full_detail: bool = False
     portrait_only: bool = False  # camera backdrop, excluded from unit and echoes
+    attack_flash: bool = False  # hide outside native contact on the two attack clips
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,14 @@ def plan_layers(parts, sequences, folder, prefix=""):
                     swaps.append((t, texture(p.alternate if alt else p.base)))
                 faded = name.startswith(("Decay", "Dissipate")) and t == b
                 alpha.append((t, int(visible and not faded)))
+            if p.attack_flash:
+                if p.form is not None or p.portrait:
+                    raise ValueError("Attack flash must be an independent unit-only layer")
+                alpha[-2:] = [(a, 0), (b, 0)]
+                if name.startswith("Attack"):
+                    if b-a <= 380:
+                        raise ValueError("Attack too short for contact flash")
+                    alpha[-1:-1] = [(a+170, 0), (a+220, .48), (a+285, 1), (a+380, 0)]
         if swaps:
             layer["texture_keys"] = swaps
         layers.append(layer)

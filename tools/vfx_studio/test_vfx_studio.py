@@ -453,11 +453,30 @@ class TestMdxParserAndColors(unittest.TestCase):
                 self.assertLess(np.ptp(xyz[:,width_axis])/length,.235)
                 self.assertLess(np.ptp(xyz[xyz[:,2]==0,width_axis]),.01)
         lotus = load("SwordImmortal")
-        for i in (1,5,6,7,8,9):
-            v = vertices(lotus["geosets"][i])
-            grip_to_tip = np.linalg.norm(v[40]-v[:8].mean(axis=0))+5.25
-            widths = [np.linalg.norm(v[a]-v[b]) for a,b in ((26,29),(23,27),(30,32),(34,36))]
-            self.assertTrue(.05 < widths[0]/grip_to_tip < .075)
+        # The optimizer reorders vertices. Measure each sword in its own bind frame.
+        swords = [b for b in lotus["bones"] if b["name"].startswith(("MainSword","FlySword"))]
+        self.assertEqual(len(swords), 6)
+        for bone in swords:
+            points = []
+            for g in lotus["geosets"]:
+                groups = np.frombuffer(g["_vgroupsBytes"], np.uint8)
+                for i, ids in enumerate(g["matrixGroups"]):
+                    if list(ids) == [bone["objectId"]]:
+                        # Enamel island 4 carries the steel, separate from the hilt.
+                        uv = np.frombuffer(g["_uvsBytes"], "<f4").reshape(-1, 2)
+                        steel = (uv[:,0] < .25) & (uv[:,1] > .25) & (uv[:,1] < .5)
+                        points.extend(vertices(g)[(groups == i) & steel])
+            local = np.array(points) - bone["pivot"]
+            tip = local[np.linalg.norm(local,axis=1).argmax()]
+            length = np.linalg.norm(tip)
+            self.assertGreater(length, 50)
+            depth = local @ (tip / length)
+            widths = []
+            for dist in (9, .42*length, .72*length, .89*length):
+                ring = local[abs(depth-dist) < .05]
+                self.assertGreaterEqual(len(ring), 4)
+                widths.append(np.linalg.norm(ring[:,None]-ring,axis=2).max())
+            self.assertTrue(.05 < widths[0]/length < .075)
             self.assertTrue(all(a>b for a,b in zip(widths,widths[1:])))
         rune = vertices(load("CommonRuneSword")["geosets"][0])
         self.assertLess(np.ptp(rune[rune[:,2]>23,1]),9)
@@ -968,6 +987,43 @@ class TestMdxParserAndColors(unittest.TestCase):
                     if lo <= edge+.01:
                         edge = max(edge,hi)
                 self.assertGreaterEqual(edge,550,(side,offset))
+
+    def test_founder_rigs_and_foot_contact(self) -> None:
+        from software_eval import skin_geoset
+        from founders_sculpt import FORMS
+        from add_astral_maiden_obj import parse_w3u, W3U_PATH
+        roster = {u["cust"]: {k:v for k,_,v,_ in u["mods"]}
+                  for u in parse_w3u(W3U_PATH.read_bytes())[1][1]}
+        cages = set()
+        for h, form in FORMS.items():
+            obj = roster[f"H{h:03d}"]
+            path = obj["umdl"].replace(chr(92), "/")
+            self.assertEqual(path, f"{form.folder}/models/{form.name}.mdx")
+            self.assertAlmostEqual(obj["ucpt"], .22)
+            self.assertAlmostEqual(obj["udp1"], .285)
+            m = parse_mdx_file(RESOURCE_DIR/path, RESOURCE_DIR)
+            cages.add(m["geosets"][0]["_vertsBytes"])
+            self.assertTrue(4500 <= m["stats"]["triangles"] <= 6500)
+            self.assertTrue(24 <= len(m["bones"]) <= 40)
+            self.assertFalse(m["boundsErrors"])
+            self.assertTrue(all(t["path"].startswith(form.folder+chr(92)) for t in m["textures"]))
+            anchors = {a["name"]:m["nodesById"][a["parentId"]]["name"] for a in m["attachments"]}
+            self.assertEqual(anchors["Weapon Ref"], {4:"HandL",6:"Head"}.get(h,"MainSword"))
+            self.assertEqual(anchors["Origin Ref"], "Root")
+            for b in m["bones"]:
+                if b["name"] not in ("FootL","FootR"): continue
+                side = 1 if b["name"] == "FootL" else -1
+                walk = next(s for s in m["seqs"] if s["name"] == "Walk")
+                a, z = walk["start"], walk["end"]
+                for dt in range(-50,51,10):
+                    t = a+((dt+(0 if side>0 else (z-a)//2))%(z-a))
+                    mats = eval_node_matrices(m,t,(a,z))
+                    sole = mats[b["objectId"]] @ [0,side*form.stride,0,1]
+                    self.assertAlmostEqual(sole[0]+dt*obj["umvs"]/obj["usca"]/1000,0,delta=.45)
+                    self.assertAlmostEqual(sole[2],0,delta=.3)
+                    np.testing.assert_allclose(mats[0],np.eye(4),atol=1e-5)
+                    self.assertGreater(skin_geoset(m["geosets"][3],mats)[0][:,2].min(),-.3)
+        self.assertEqual(len(cages),len(FORMS))
 
     def test_combat_poses_at_native_contact_time(self) -> None:
         for stem in ("RiftMarshal", "SunBastion", "EmberHeir", "WyrmAscendant", "WindKestrel",
@@ -1662,6 +1718,35 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 if slot=="e":
                     self.assertAlmostEqual(caster(18)["animAgeSec"],.67)
                 self.assertEqual(rec["audit"]["errors"],0)
+        finally:
+            client.close()
+
+    def test_founder_native_and_ai_handoffs(self):
+        client = SkillReplayClient()
+        try:
+            with self.assertRaises(ValueError):
+                client.record_skill("H004", "q", dragon_start=True)
+            for h in (1, 4, 5, 6, 7, 8):
+                for ai in (False, True):
+                    for slot in ("qwerd" if h in (5,6) else "qwer"):
+                        rec = client.record_skill(
+                            f"H00{5 if h==6 else h}", slot, target_x=220, target_y=0,
+                            dummy_mode="pack", terrain_mode="slope", duration=8,
+                            dragon_start=h==6, direct_ai=ai)
+                        self.assertTrue(rec["castOk"], (h, ai, slot, rec["errors"]))
+                        self.assertFalse(rec["errors"] or rec["audit"]["errors"])
+                        self.assertFalse(rec["telemetry"]["leakedEffects"])
+                        unit = next(u for u in rec["frames"][0]["units"] if u["role"]=="caster")
+                        if h in (5, 6):
+                            dragon = (h==6) != (slot=="d")
+                            form = "WyrmAscendant" if dragon else "EmberHeir"
+                            self.assertTrue(unit["modelPath"].endswith(form+".mdx"))
+                        # AI D returns immediately after morph, with no cast animation.
+                        if slot=="d" and ai:
+                            self.assertEqual(unit["anim"], "stand")
+                        else:
+                            self.assertEqual(len(rec["telemetry"]["animEvents"]), 1)
+                            self.assertEqual(unit["animAgeSec"], 0 if ai else .22)
         finally:
             client.close()
 
