@@ -16,6 +16,7 @@
 
 - [叶瞬光角色预览](docs/art/shunguang/hero.png) · [QWER 分镜](docs/art/shunguang/QWER.png) · [原速回放](docs/art/shunguang/QWER.mp4) · [E、R 俯视与侧视慢放](docs/art/shunguang/ER-angles.mp4)
 - [剑仙、破军三版同机位对照](docs/art/sword_wave/ThreeVersions.png) · [剑招动态对比](docs/art/sword_wave/SwordWave.mp4)
+- 大肥鱼 H010 W「思维漩涡」 · [改造前后分镜](docs/art/fire_vortex/WhaleMaelstrom.png) · [原速与慢放](docs/art/fire_vortex/WhaleMaelstrom.mp4) · [收束、喷发与退潮的制作步骤](docs/特效与模型制作规范.md#漩涡聚拢与贴地外爆)
 - [特效选型、局部重建与验收](docs/特效与模型制作规范.md) · [新英雄接入步骤](docs/通用框架规范与新图工作流.md)
 
 ## 常用验证与打包命令

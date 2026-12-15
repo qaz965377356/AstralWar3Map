@@ -5,6 +5,7 @@ description: >-
   MDX800 VFX models, BLP1 VFX textures, laser beams, ground impact eruptions, shockwave ripples,
   slashes, or elemental effects, or when diagnosing why in-game DX9 VFX look dimmer or washed out
   compared to offscreen renders.
+  Includes vortex timing and slope checks for 漩涡、聚怪、水柱、退潮.
 ---
 
 # War3 1.27a / KKWE VFX (MDX800 + BLP1) Craft Workflow
@@ -36,6 +37,14 @@ Read the target, area, direction and hit times in `spire_skills.lua` or `spire_e
 - A planted giant sword supplies its own vertical silhouette. Keep its point fixed at contact and spread a low wake around it. A forward cut can carry an upright arc with the ground wake attached to its foot. Keep short sweeps near the target and jumps centred on the landing.
 - Use `python docs/py/sword_wave.py` for the three impact and slash models. Use `python docs/py/build_shunguang.py` for H012, including the hero. Check the wider scope of `rebuild_sword_models.py` before running it.
 - Compare normal speed first, then scrub contact frames in side and combat views. Keep target, camera and terrain fixed between versions. Run `lua tests/spire_sword_wave_spec.lua` and `python tools/vfx_studio/test_vfx_studio.py -k sword` for the relevant regressions. Verify that real combo cues occur once and that regular casts stay readable.
+
+## Separate vortex pull, lift and release
+
+For vortex and pull effects, compare [the two casts](../../../docs/art/fire_vortex/FireVortex.jpg) with [漩涡聚拢与贴地外爆](../../../docs/特效与模型制作规范.md#漩涡聚拢与贴地外爆). Anchor the dark footprint at the target. Tighten the low spiral arms independently while the upper plume still turns. For an outward blast, switch to radial streaks and let the centre darken while the broken rim keeps expanding. Scrub the last wide spiral, tightest base, flash and fading rim.
+
+Match the actual displacement and hit times. H010 W pulls immediately and shows a geyser at 0.42 s. Avoid suggesting knockback. Rebuild its independent [WhaleMaelstrom](../../../docs/py/whale_maelstrom.py) and check [the slope replay](../../../docs/art/fire_vortex/WhaleMaelstrom.png). R retains WhaleVortexRing and WhaleGeyserPlume.
+
+Follow the [existing skill workflow](../../../docs/通用框架规范与新图工作流.md#用参考录像翻新已有技能). Save a baseline before editing, keep the camera and targets fixed, and compare unit positions in both replays. Check the uphill edge in WebGL on bright grass even when the offline sheet looks clean. For H010 run `lua tests/dafeiyu_assets_spec.lua` and `python3 tools/vfx_studio/test_vfx_studio.py -k dafeiyu`, then replay both W and R.
 
 ## Step-by-Step Authoring & Verification
 
