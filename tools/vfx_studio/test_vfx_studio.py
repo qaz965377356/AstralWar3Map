@@ -723,6 +723,42 @@ class TestMdxParserAndColors(unittest.TestCase):
                 np.testing.assert_allclose(frames[0][i],frames[2][i],atol=1e-4)
                 self.assertFalse(np.allclose(frames[0][i],frames[1][i]))
 
+    def test_dafeiyu_maelstrom_pull_crest_and_fade(self):
+        from software_eval import sample_scalar
+
+        m = parse_mdx_file(RESOURCE_DIR / "dafeiyu/models/WhaleMaelstrom.mdx", RESOURCE_DIR)
+        birth = m["seqs"][0]
+        self.assertEqual((birth["name"], birth["end"], birth["nonLooping"]), ("Birth", 1320, True))
+        self.assertEqual(set(m["stats"]["filterModes"]), {"2", "4"})
+        span = (0, birth["end"])
+        nodes = {b["name"]: b["objectId"] for b in m["bones"]}
+
+        def scale(name, ms, axis=0):
+            mat = eval_node_matrices(m, ms, span)[nodes[name]]
+            return np.linalg.norm(mat[:3, axis])
+
+        self.assertAlmostEqual(scale("Root", 395), 1)
+        self.assertGreater(scale("Undertow", 125), .95)
+        self.assertLess(scale("Undertow", 395), .35)
+        self.assertLess(scale("Crown", 420, 2), .4)
+        self.assertGreater(scale("Crown", 600, 2), .95)
+        self.assertLess(scale("BreakingWave", 420), .2)
+        self.assertGreater(scale("BreakingWave", 835), .95)
+
+        tracks = {a["geosetId"]: a["kgao"] for a in m["geosetAnims"]}
+        def peak(name, ms):
+            return max(sample_scalar(tracks[g["id"]], ms, 1, [], span)
+                       for g in m["geosets"] if g["matrixGroups"] == [[nodes[name]]])
+        self.assertEqual(peak("BreakingWave", 419), 0)
+        self.assertEqual(peak("Undertow", 650), 0)
+        self.assertGreater(peak("BreakingWave", 790), .7)
+        for track in tracks.values():
+            self.assertEqual(sample_scalar(track, birth["end"], 1, [], span), 0)
+        for emitter in m["emitters"]:
+            keys = emitter["tracks"]["KP2E"]["keys"]
+            last = max(i for i, key in enumerate(keys) if key["v"] > 0)
+            self.assertLessEqual(keys[last+1]["t"] + 1000*emitter["lifespan"], birth["end"])
+
     def test_dafeiyu_fluke_clearance_and_jet_length(self) -> None:
         from software_eval import skin_geoset
         folder = RESOURCE_DIR / "dafeiyu/models"

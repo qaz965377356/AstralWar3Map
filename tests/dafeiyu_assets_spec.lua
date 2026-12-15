@@ -60,14 +60,23 @@ end
 local _, q = cast("q", {actualReach=720})
 assert(#q("HydroJet") == 1 and #q("TideSplash") == 1 and #q("SpiritUlt") == 0)
 assert(math.abs(q("HydroJet")[1].scale.scaleX * 620 - 720) < .001)
-local w, count = cast("w", {})
-assert(#count("VortexRing") == 1 and #count("GeyserPlume") == 0)
-w.step(.43)
-assert(#count("GeyserPlume") == 1 and #count("SpiritUlt") == 0)
+for _, radius in ipairs({330, 528}) do
+    local w, count = cast("w", radius == 330 and {} or {actualRadius = radius})
+    local fx = assert(count("Maelstrom")[1], "W must start at the pull")
+    assert(fx.x == 480 and fx.y == 0 and fx.opts.core)
+    assert(math.abs(fx.scale * 190 - radius) < .001 and fx.dur >= 1.32)
+    w.step(.43)
+    assert(#count("Maelstrom") == 1 and #count("SpiritUlt") == 0)
+    assert(#count("VortexRing") == 0 and #count("GeyserPlume") == 0)
+    for _, other in ipairs(w.B.Effect._timed) do
+        assert(other.path ~= [[common\models\TideSeal.mdx]], "old seal obscures the breaking wave")
+    end
+end
 local _, e = cast("e", {fromX=480, fromY=0})
 assert(#e("TideSplash") == 1 and #e("HydroJet") == 0)
 local _, jump = cast("e", {fromX=0, fromY=0})
 assert(#jump("TideSplash") == 2 and #jump("HydroJet") == 1)
 local _, r = cast("r", {})
 assert(#r("SpiritUlt") == 1 and #r("VortexRing") == 1 and #r("HydroJet") == 0)
+assert(#r("Maelstrom") == 0 and #q("Maelstrom") == 0 and #e("Maelstrom") == 0)
 print("PASS  dafeiyu_assets_spec: portrait, icons, water effects and timing")

@@ -63,7 +63,7 @@ local VFX = {
     dfBolt        = [[dafeiyu\models\WhaleBubbleBolt.mdx]],
     dfJet         = [[dafeiyu\models\WhaleHydroJet.mdx]],
     dfVortex      = [[dafeiyu\models\WhaleVortexRing.mdx]],
-    dfGeyser      = [[dafeiyu\models\WhaleGeyserPlume.mdx]],
+    dfMaelstrom   = [[dafeiyu\models\WhaleMaelstrom.mdx]],
     dfSplash      = [[dafeiyu\models\WhaleTideSplash.mdx]],
     dfSpiritUlt   = [[dafeiyu\models\WhaleSpiritUlt.mdx]],
     -- War3 原生经典配合特效（霍克 H004 与 4 英雄辅效）
@@ -856,11 +856,10 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
     elseif slot == "w" then
         local wRad = opts.actualRadius or 330
         sfx(SFX.frost, tx, ty, 0.05)
-        timed(VFX.dfVortex, tx, ty, 1.15, wRad / 190.0, true)
+        -- W 独立的 1320 ms Birth 在 420 ms 喷发。R 仍用持续旋转的召唤阵。
+        timed(VFX.dfMaelstrom, tx, ty, 1.37, wRad / 190.0, true)
         after(0.42, function()
             sfx(SFX.shockwave, tx, ty, 0.05)
-            timed(VFX.dfGeyser, tx, ty, 0.95, wRad / 235.0, true)
-            timed(VFX.tideSeal, tx, ty, 0.86, wRad / 185)
         end)
     elseif slot == "e" then
         local eRad = opts.actualRadius or 180

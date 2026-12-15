@@ -1217,6 +1217,7 @@ def render_skill_storyboard(
     # Pick the actual contacts rather than five evenly spaced idle frames.
     highlights = {
         ("H007", "wq"): (.04, .25, .49, .66, .82),
+        ("H010", "w"): (.10, .40, .50, .65, .85, 1.15),
         ("H012", "re"): (.40, 1.0, 1.90, 2.07, 2.35),
         ("H013", "wq"): (.07, .30, .59, .68, .87),
         ("H013", "r"): (.18, .72, .86, 1.08, 1.22),
@@ -1268,6 +1269,8 @@ def render_skill_storyboard(
         direction = math.atan2(tgt["y"], tgt["x"])
         cx, cy = 404 * math.cos(direction), 404 * math.sin(direction)
         span = max(span, 1170.)
+    elif kit == ("H010", "w"):
+        cx, cy, span = float(tgt["x"]), float(tgt["y"]), 980.
     elif kit == ("H013", "r"):
         cx, cy, span = 0., 0., 1220.
     elif kit[0] == "H014" and kit[1] in ("w", "r", "qwr", "qre"):
