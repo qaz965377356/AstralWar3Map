@@ -29,6 +29,7 @@ class Part:
     mode: str = "Transparent"
     portrait: bool = True
     full_detail: bool = False
+    portrait_only: bool = False  # camera backdrop, excluded from unit and echoes
 
 
 @dataclass(frozen=True)
@@ -166,7 +167,8 @@ class HeroPipeline:
         parts = [
             p
             for p in plan.parts
-            if hero or (not p.form and (not portrait or p.portrait))
+            if (portrait or not p.portrait_only)
+            and (hero or (not p.form and (not portrait or p.portrait)))
         ]
         if not hero:
             parts = [

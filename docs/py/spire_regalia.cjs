@@ -259,10 +259,11 @@ if (process.argv[2]==='--blades') {
     }
 }
 for (const [id,name] of Object.entries(models)) {
+    if (id==='H007') continue; // Dedicated mesh and rig: build_kestrel.py
     if (process.argv[2] && id!==process.argv[2]) continue;
     for (const portrait of [false,true]) {
         const suffix=(portrait?'_Portrait':'')+'.mdx';
-        const src=id==='H007'?'H009':id<'H007'?'H008':id;
+        const src=id<'H007'?'H008':id;
         const m=load(path.join(root,models[src]+suffix));
         dress(m,id,portrait);
         if (!portrait) require('./spire_motion.cjs')(m,id,tint[id]);

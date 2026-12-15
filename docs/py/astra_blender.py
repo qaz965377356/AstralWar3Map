@@ -54,7 +54,7 @@ for g in data["geosets"]:
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(verts,[],faces)
     mesh.update()
-    ob = bpy.data.objects.new(name,mesh)
+    ob = bpy.data.objects.new(g.get("name",name),mesh)
     collection.objects.link(ob)
     ob.parent = rig
     ob.modifiers.new(rig_name,"ARMATURE").object = rig
@@ -102,7 +102,15 @@ for g in data["geosets"]:
                 key.interpolation = "CONSTANT"
         colour = mix.outputs[0]
     tree.links.new(colour,shader.inputs[0])
-    tree.links.new(shader.outputs[0],tree.nodes.new("ShaderNodeOutputMaterial").inputs[0])
+    surface = shader.outputs[0]
+    if layer_info.get("glow"):
+        mat.blend_method = "BLEND"
+        mix = tree.nodes.new("ShaderNodeMixShader")
+        tree.links.new(tex.outputs["Alpha"],mix.inputs[0])
+        tree.links.new(tree.nodes.new("ShaderNodeBsdfTransparent").outputs[0],mix.inputs[1])
+        tree.links.new(surface,mix.inputs[2])
+        surface = mix.outputs[0]
+    tree.links.new(surface,tree.nodes.new("ShaderNodeOutputMaterial").inputs[0])
     mesh.materials.append(mat)
 scene.frame_set(1)
 bpy.ops.object.camera_add(location=(245,-62,93))
