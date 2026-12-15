@@ -1253,6 +1253,8 @@ def render_skill_storyboard(
     highlights = {
 
         ("H007", "wq"): (.04, .25, .49, .66, .82),
+        ("H009", "q"): (.00, .08, .15, .24, .36, .56),
+        ("H009", "r"): (.05, .40, 1.25, 3.90, 4.60, 4.90),
         ("H010", "w"): (.10, .40, .50, .65, .85, 1.15),
         ("H012", "re"): (.40, 1.0, 1.90, 2.07, 2.35),
         ("H013", "wq"): (.07, .30, .59, .68, .87),
@@ -1311,6 +1313,11 @@ def render_skill_storyboard(
         span = max(span, 1170.)
     elif kit[0] == "H007" and kit[1] in ("w","r"):
         cx, cy, span = tgt["x"]*.74, tgt["y"]*.74, 1310.
+    elif kit == ("H009", "q"):
+        direction = math.atan2(tgt["y"], tgt["x"])
+        cx, cy, span = 320*math.cos(direction), 320*math.sin(direction), 980.
+    elif kit == ("H009", "r"):
+        cx, cy, span = 62., 0., 1270.
     elif kit == ("H010", "w"):
         cx, cy, span = float(tgt["x"]), float(tgt["y"]), 980.
     elif kit == ("H013", "r"):

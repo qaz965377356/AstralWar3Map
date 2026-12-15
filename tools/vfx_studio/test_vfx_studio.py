@@ -1168,6 +1168,141 @@ class TestVoidRail(unittest.TestCase):
         self.assertIn("PRE2_SHORT_TAIL", bad_codes)
 
 
+class TestLumina(unittest.TestCase):
+    def test_head_proportions_match_unit_and_portrait(self):
+        # Bind geometry, independent of zoom, pose and halo. Avoid a wide portrait-only variant.
+        meshes = []
+        for suffix in ("", "_Portrait"):
+            m = parse_mdx_file(RESOURCE_DIR / f"astral/models/AstralMaiden{suffix}.mdx")
+            face, hair = [np.frombuffer(g["_vertsBytes"], "<f4").reshape(-1, 3)
+                          for g in m["geosets"][:2]]
+            top = hair[:, 2].max()
+            ratio = top / (top - face[:, 2].min())
+            self.assertAlmostEqual(ratio, 7, delta=.12)
+            self.assertAlmostEqual(np.ptp(face[:, 1]), 10.15, delta=.22)
+            self.assertLess(np.ptp(hair[hair[:, 2] > 101, 1]), 15)
+            meshes.append(face)
+        np.testing.assert_allclose(meshes[0], meshes[1], atol=1e-5)
+
+    def test_crown_and_grip_follow_native_contacts(self):
+        from software_eval import skin_geoset
+
+        unit = parse_mdx_file(RESOURCE_DIR / "astral/models/AstralMaiden.mdx")
+        portrait = parse_mdx_file(RESOURCE_DIR / "astral/models/AstralMaiden_Portrait.mdx")
+        self.assertEqual(len(unit["attachments"]), 7)
+        self.assertTrue(unit["collisions"])
+        self.assertEqual(len(unit["bones"]), 27)
+        self.assertLessEqual(unit["stats"]["triangles"], 6500)
+        self.assertFalse(any("LuminaSky" in tex["path"] for tex in unit["textures"]))
+        self.assertTrue(any("LuminaSky" in tex["path"] for tex in portrait["textures"]))
+        self.assertTrue(portrait["cameras"])
+        ids = {b["name"]: b["objectId"] for b in unit["bones"]}
+        clips = {s["name"]: (s["start"],s["end"]) for s in unit["seqs"]}
+
+        def pose(name, t):
+            a,b = clips[name]
+            return eval_node_matrices(unit, a+t, (a,b))
+
+        for t in range(0,1901,50):
+            head = pose("Spell Channel",t)[ids["Head"]]
+            gem = (head @ np.array([8.45,0,126/1.15,1]))[:3]*1.15
+            np.testing.assert_allclose(gem, [9.7175,0,126], atol=.25)
+        for name in ("Attack - 1","Attack - 2"):
+            grip = pose(name,220)[ids["Focus"]]
+            point = (grip @ np.array([9,-28,66,1]))[:3]*1.15
+            self.assertLess(np.linalg.norm(point-[40,0,92]), 7.)
+        # Both support phases stay on the ground and do not drift with unit motion.
+        for first in (0,200):
+            for t in range(first,first+71,10):
+                legs = skin_geoset(unit["geosets"][6],pose("Walk",t))[0]
+                self.assertAlmostEqual(float(legs[:,2].min()),0,delta=.23)
+
+    def test_prism_has_real_links_and_no_false_contacts(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        for mode,hits,links in (("pack",2,1),("single",1,0),("none",0,0)):
+            rec = client.record_skill("H009","q",terrain_mode="slope",dummy_mode=mode)
+            self.assertEqual(rec["audit"]["errors"],0)
+            self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"],2)
+            self.assertEqual(rec["telemetry"]["leakedEffects"],[])
+            self.assertEqual(len(rec["telemetry"]["hitEvents"]),hits)
+            frame = rec["frames"][0]
+            self.assertAlmostEqual(frame["units"][0]["modelScale"],1.15)
+            self.assertAlmostEqual(frame["units"][0]["animAgeSec"],.22)
+            paths = [Path(e["modelPath"]).stem for e in frame["effects"]]
+            self.assertEqual(paths.count("LuminaPrism"),1)
+            self.assertEqual(paths.count("LuminaLink"),links)
+            self.assertEqual(paths.count("LuminaSpark"),2*links)
+            self.assertNotIn("AstralPrismLance",paths)
+            ids = [e["id"] for e in frame["effects"] if "Lumina" in e["modelPath"]]
+            self.assertFalse(any(fx["id"] in ids for f in rec["frames"] if f["t"] > .65
+                                 for fx in f["effects"]))
+
+
+class TestAstralCrown(unittest.TestCase):
+    def test_models_match_builder_and_handle_lifetimes(self):
+        import astral_crown
+        import mdx800_codec
+        from software_eval import sample_scalar
+
+        cache = BlpCache(RESOURCE_DIR)
+        for path, spec, _ in astral_crown.specs():
+            raw = (RESOURCE_DIR / path).read_bytes()
+            # Python 3.9 和 3.12 的浮点舍入会令法线末位不同，按几何和动画验收。
+            expected = parse_mdx_bytes(mdx800_codec.compile_model(spec)[1], path)
+            model = parse_mdx_bytes(raw, path)
+            self.assertEqual(len(model["geosets"]), len(expected["geosets"]))
+            for current, built in zip(model["geosets"], expected["geosets"]):
+                np.testing.assert_allclose(current["verts"], built["verts"], atol=1e-4)
+                np.testing.assert_array_equal(current["indices"], built["indices"])
+            for key in ("seqs", "materials", "geosetAnims", "texAnims", "bones", "emitters"):
+                self.assertEqual(model[key], expected[key], path)
+            audit = audit_parsed_model(model, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+            self.assertEqual((audit["errors"], audit["warnings"]), (0, 0), audit["issues"])
+            self.assertEqual(set(model["stats"]["filterModes"]), {"2", "4"})
+            if path.endswith("BeamRay.mdx"):
+                self.assertEqual((model["stats"]["geomMin"][0], model["stats"]["geomMax"][0]), (0, 760))
+                self.assertTrue(model["texAnims"][0]["ktat"])
+                # Immediate first hit, sustained spine, flash off before Stand.
+                tracks = [g["kgao"] for g in model["geosetAnims"]]
+                def alpha(track, ms):
+                    return sample_scalar(track, ms, 1, [], (0, 1800))
+                self.assertTrue(any(alpha(t, 0) > .8 and alpha(t, 70) > .8 and alpha(t, 190) == 0
+                                    for t in tracks))
+                for t in tracks:
+                    self.assertAlmostEqual(alpha(t, 200), alpha(t, 1800))
+            budget = {"AstralBeamWake": 420, "AstralSupernova": 950}.get(spec["name"])
+            if budget:
+                end = model["seqs"][0]["end"]
+                self.assertLessEqual(end, budget)
+                for em in model["emitters"]:
+                    keys = em["tracks"]["KP2E"]["keys"]
+                    self.assertEqual(keys[-1]["t"] - keys[-2]["t"], 1)
+                    self.assertLessEqual(keys[-1]["t"] + 1000*em["lifespan"], end)
+                    self.assertEqual(keys[-1]["v"], 0)
+
+    def test_sweep_and_nova_on_slope(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        rec = client.record_skill("H009", "r", terrain_mode="slope", dummy_mode="pack")
+        self.assertEqual(rec["audit"]["errors"], 0)
+        self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+        self.assertEqual(rec["telemetry"]["leakedEffects"], [])
+        frames = rec["frames"]
+        self.assertEqual([frames[i]["units"][0]["flyHeight"] for i in (0, 4, 8)], [0, 110, 220])
+        self.assertEqual(frames[-1]["units"][0]["flyHeight"], 0)
+        self.assertEqual(len(rec["telemetry"]["hitEvents"]), 27)
+        for model in ("AstralBeamRay", "AstralBeamImpact", "AstralCrownHalo", "AstralSupernova"):
+            samples = [(f["t"], fx["id"]) for f in frames for fx in f["effects"]
+                       if fx["modelPath"].endswith(model + ".mdx")]
+            self.assertEqual(len({i for _, i in samples}), 1, model)
+            if model == "AstralSupernova":
+                self.assertGreaterEqual(samples[0][0], 4.5)
+            else:
+                self.assertEqual(samples[0][0], 0)
+                self.assertLessEqual(samples[-1][0], 4.5)
+
+
 class TestDx9BlendingAndAudit(unittest.TestCase):
     def test_dx9_blend_additive_vs_addalpha_pixel_math(self) -> None:
         dst = np.array([[0.10, 0.10, 0.10]], dtype=np.float32)

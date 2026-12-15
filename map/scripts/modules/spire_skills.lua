@@ -25,8 +25,8 @@ local _beamSeq = 0
 local ASTRAL_BEAM_RAY_MDX = [[astral\models\AstralBeamRay.mdx]]
 local ASTRAL_BEAM_IMP_MDX = [[astral\models\AstralBeamImpact.mdx]]
 local ASTRAL_BEAM_WAKE_MDX = [[astral\models\AstralBeamWake.mdx]]
-local ASTRAL_RING_MDX = [[astral\models\AstralGravityRing.mdx]]
-local SHOCK_RING_MDX = [[common\models\VfxShockwaveRing.mdx]]
+local ASTRAL_HALO_MDX = [[astral\models\AstralCrownHalo.mdx]]
+local ASTRAL_NOVA_MDX = [[astral\models\AstralSupernova.mdx]]
 local DAFEIU_VORTEX_MDX = [[dafeiyu\models\WhaleVortexRing.mdx]]
 local DAFEIU_GEYSER_MDX = [[dafeiyu\models\WhaleGeyserPlume.mdx]]
 local DAFEIU_SPLASH_MDX = [[dafeiyu\models\WhaleTideSplash.mdx]]
@@ -229,6 +229,9 @@ local function stopAstralBeam(unit, instantLand)
     _astralBeams[unit] = nil
     if ch.timer and ch.timer.cancel then
         pcall(ch.timer.cancel)
+    end
+    if ch.visualTimer and ch.visualTimer.cancel then
+        pcall(ch.visualTimer.cancel)
     end
     safeDestroyFx(ch.beamFx)
     safeDestroyFx(ch.impactFx)
@@ -1974,7 +1977,7 @@ function SpireSkills.cast(unit, slot, opts)
                 end
             end
         elseif slot == "r" then
-            -- R《天穹极光·星冠扫射》：升空至高度 220，从额心星冠单句柄 3D 光波持续扫射周边敌人 4.0~5.0 秒！
+            -- R《天穹极光·星冠扫射》：升空至高度 220，从额心星冠单句柄 3D 光波持续扫射周边敌人 4.0~5.5 秒！
             stopAstralBeam(unit, true)
             local BEAM_BASE_LEN = 760.0   -- 与 AstralBeamRay.mdx 沿 +X 轴实际几何长度 0..760 严格一致
             local LIFT_HEIGHT = 220.0
@@ -2026,20 +2029,19 @@ function SpireSkills.cast(unit, slot, opts)
             end
             if Bridge.Unit.setFacing then pcall(Bridge.Unit.setFacing, unit, curYaw) end
 
-            local rad0 = math.rad(curYaw)
-            local srcX0 = hx0 + math.cos(rad0) * HEAD_FWD_OFFSET
-            local srcY0 = hy0 + math.sin(rad0) * HEAD_FWD_OFFSET
-            local hitX0 = hx0 + math.cos(rad0) * curHitDist
-            local hitY0 = hy0 + math.sin(rad0) * curHitDist
-            local terSrc0 = getTerZ(srcX0, srcY0)
-            local terHit0 = getTerZ(hitX0, hitY0)
-            local srcZ0 = terSrc0 + HEAD_Z_OFFSET
-            local hitZ0 = terHit0 + IMPACT_Z_OFFSET
-            local hDist0 = math.max(80, math.sqrt((hitX0 - srcX0) * (hitX0 - srcX0) + (hitY0 - srcY0) * (hitY0 - srcY0)))
-            local dropZ0 = math.max(10, srcZ0 - hitZ0)
-            local dist3D0 = math.sqrt(hDist0 * hDist0 + dropZ0 * dropZ0)
-            local initPitch = math.deg(math.atan(dropZ0, hDist0))
-            local initScaleX = math.max(0.22, math.min(1.25, dist3D0 / BEAM_BASE_LEN))
+            -- 仅表现读取地形。上坡目标可高于起点，保留有符号俯仰和实际长度。
+            local function beamPose(cx, cy, flyZ)
+                local rad = math.rad(curYaw)
+                local dx, dy = math.cos(rad), math.sin(rad)
+                local sx, sy = cx + dx * HEAD_FWD_OFFSET, cy + dy * HEAD_FWD_OFFSET
+                local ex, ey = cx + dx * curHitDist, cy + dy * curHitDist
+                local sz = getTerZ(sx, sy) + flyZ + HEAD_Z_OFFSET
+                local ez = getTerZ(ex, ey) + IMPACT_Z_OFFSET
+                local distance, drop = curHitDist - HEAD_FWD_OFFSET, sz - ez
+                return sx, sy, sz, ex, ey, ez, math.deg(math.atan(drop, distance)),
+                    math.sqrt(distance * distance + drop * drop) / BEAM_BASE_LEN
+            end
+            local srcX0, srcY0, srcZ0, hitX0, hitY0, hitZ0, initPitch, initScaleX = beamPose(hx0, hy0, 0)
 
             local beamFx = Bridge.Effect and type(Bridge.Effect.create) == "function"
                 and Bridge.Effect.create(ASTRAL_BEAM_RAY_MDX, srcX0, srcY0, {
@@ -2052,7 +2054,7 @@ function SpireSkills.cast(unit, slot, opts)
                     z = hitZ0, scale = slv >= 2 and 1.45 or 1.30, core = true,
                 }) or nil
             local auraFx = Bridge.Effect and type(Bridge.Effect.create) == "function"
-                and Bridge.Effect.create(ASTRAL_RING_MDX, hx0, hy0, { z = terSrc0 + 14, scale = 1.28, core = true }) or nil
+                and Bridge.Effect.create(ASTRAL_HALO_MDX, hx0, hy0, { z = getTerZ(hx0, hy0) + 14, scale = 1.0, core = true }) or nil
 
             -- 总伤害按 0.20s 节拍平分并随持续时间放大（4.0s = 20 段，每段高频清爽）
             local totalTicks = math.max(1, math.floor(sweepDur / 0.20 + 0.5))
@@ -2127,14 +2129,54 @@ function SpireSkills.cast(unit, slot, opts)
             _astralBeams[unit] = ch
 
             if Bridge.Timer and type(Bridge.Timer.every) == "function" then
+                -- 表现只读取当前朝向和射程。独立刷新，避免改变原 30ms 索敌步长和命中顺序。
+                local frame = 0
+                ch.visualTimer = Bridge.Timer.every(0.05, function()
+                    if _astralBeams[unit] ~= ch or not Bridge.Unit.isAlive(unit) then
+                        return false
+                    end
+                    frame = frame + 1
+                    -- A058 的 0.15s 原生后摇结束后，0.20s 恢复展翼，此后每 1.90s 保活。
+                    if frame >= 4 and (frame - 4) % 38 == 0 and Bridge.Unit.setAnimation then
+                        pcall(Bridge.Unit.setAnimation, unit, "spell channel")
+                    end
+
+                    local cx, cy = Bridge.Unit.getXY(unit)
+                    cx, cy = cx or hx0, cy or hy0
+                    local flyZ = math.min(LIFT_HEIGHT, frame * 0.05 * LIFT_RATE)
+
+                    local srcX, srcY, srcWorldZ, hitX, hitY, hitWorldZ, pitchDeg, scaleX = beamPose(cx, cy, flyZ)
+                    if beamFx and Bridge.Effect then
+                        if type(Bridge.Effect.move) == "function" then
+                            Bridge.Effect.move(beamFx, srcX, srcY, srcWorldZ)
+                        end
+                        if type(Bridge.Effect.setTransform) == "function" then
+                            Bridge.Effect.setTransform(beamFx, curYaw, pitchDeg, scaleX, beamThick, beamThick)
+                        end
+                    end
+                    if impactFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
+                        Bridge.Effect.move(impactFx, hitX, hitY, hitWorldZ)
+                    end
+                    if auraFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
+                        Bridge.Effect.move(auraFx, cx, cy, getTerZ(cx, cy) + 14)
+                    end
+                    -- 每 0.15s 留下一枚短扫痕，0.42s 内最多三枚共存。
+                    if frame % 3 == 0 then
+                        if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+                            Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.42, {
+                                scale = slv >= 2 and 0.88 or 0.76,
+                                yawDeg = curYaw,
+                                z = hitWorldZ,
+                            }, { core = true })
+                        end
+                    end
+                end)
+
                 local dt = 0.03
                 local elapsed = 0
                 local lockIdx = 1
                 local lockElapsed = 0
-                local wakeAccum = 0
                 local dmgAccum = 0
-                local animAccum = 0
-                local animFirstDone = false
                 local distLerp = 1.0 - (0.70 ^ (dt / 0.05))
 
                 ch.timer = Bridge.Timer.every(dt, function()
@@ -2147,31 +2189,11 @@ function SpireSkills.cast(unit, slot, opts)
                     end
                     elapsed = elapsed + dt
                     lockElapsed = lockElapsed + dt
-                    wakeAccum = wakeAccum + dt
                     dmgAccum = dmgAccum + dt
                     st.beamRemain = math.max(0, sweepDur - elapsed)
 
-                    -- A058 原生 ANcl 跟随时间 0.15s 结束后引擎会切回 Stand，于 0.21s 及每 1.90s 保活展翼吟唱动画！
-                    if not animFirstDone and elapsed >= 0.19 then
-                        animFirstDone = true
-                        animAccum = 0
-                        if Bridge.Unit.setAnimation then
-                            pcall(Bridge.Unit.setAnimation, unit, "spell channel")
-                        end
-                    elseif animFirstDone then
-                        animAccum = animAccum + dt
-                        if animAccum >= 1.90 then
-                            animAccum = animAccum - 1.90
-                            if Bridge.Unit.setAnimation then
-                                pcall(Bridge.Unit.setAnimation, unit, "spell channel")
-                            end
-                        end
-                    end
-
                     local cx, cy = Bridge.Unit.getXY(unit)
                     cx, cy = cx or hx0, cy or hy0
-                    local flyZ = math.min(LIFT_HEIGHT, elapsed * LIFT_RATE)
-
                     -- 确定性选择周边活敌并在敌群间连续顺滑横扫（无敌时 360° 巡航扫射）
                     local near = sortedEnemies(casterOwner, cx, cy, beamRange, enemyPool)
                     local desiredYaw = (curYaw + 110 * dt) % 360
@@ -2204,46 +2226,9 @@ function SpireSkills.cast(unit, slot, opts)
                     curHitDist = curHitDist + (targetDist - curHitDist) * distLerp
 
                     local rad = math.rad(curYaw)
-                    local srcX = cx + math.cos(rad) * HEAD_FWD_OFFSET
-                    local srcY = cy + math.sin(rad) * HEAD_FWD_OFFSET
                     local hitX = cx + math.cos(rad) * curHitDist
                     local hitY = cy + math.sin(rad) * curHitDist
-                    local terSrcZ = getTerZ(srcX, srcY)
-                    local terHitZ = getTerZ(hitX, hitY)
-                    local srcWorldZ = terSrcZ + flyZ + HEAD_Z_OFFSET
-                    local hitWorldZ = terHitZ + IMPACT_Z_OFFSET
-                    local horizDist = math.max(80, math.sqrt((hitX - srcX) * (hitX - srcX) + (hitY - srcY) * (hitY - srcY)))
-                    local dropZ = math.max(10, srcWorldZ - hitWorldZ)
-                    local dist3D = math.sqrt(horizDist * horizDist + dropZ * dropZ)
-                    local pitchDeg = math.deg(math.atan(dropZ, horizDist))
-                    local scaleX = math.max(0.22, math.min(1.25, dist3D / BEAM_BASE_LEN))
-
                     if Bridge.Unit.setFacing then pcall(Bridge.Unit.setFacing, unit, curYaw) end
-                    if beamFx and Bridge.Effect then
-                        if type(Bridge.Effect.move) == "function" then
-                            Bridge.Effect.move(beamFx, srcX, srcY, srcWorldZ)
-                        end
-                        if type(Bridge.Effect.setTransform) == "function" then
-                            Bridge.Effect.setTransform(beamFx, curYaw, pitchDeg, scaleX, beamThick, beamThick)
-                        end
-                    end
-                    if impactFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
-                        Bridge.Effect.move(impactFx, hitX, hitY, hitWorldZ)
-                    end
-                    if auraFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
-                        Bridge.Effect.move(auraFx, cx, cy, terSrcZ + 14)
-                    end
-                    -- 每 0.15s 在地面扫射轨迹留下一道高能等离子波动与扩张冲击波（同时最多 4~5 个句柄，参考图级地面波动！）
-                    if wakeAccum >= 0.15 - 1e-4 then
-                        wakeAccum = wakeAccum - 0.15
-                        if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                            Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.42, {
-                                scale = slv >= 2 and 0.88 or 0.76,
-                                yawDeg = curYaw,
-                                z = hitWorldZ,
-                            }, { core = true })
-                        end
-                    end
 
                     -- 每 0.20s 确定性伤害与星辉刷新
                     if dmgAccum >= 0.20 - 1e-4 then
@@ -2264,8 +2249,9 @@ function SpireSkills.cast(unit, slot, opts)
                                 })
                             end
                             if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                                Bridge.Effect.timed(SHOCK_RING_MDX, cx, cy, 0.85, 1.85, { core = true })
-                                Bridge.Effect.timed(ASTRAL_RING_MDX, cx, cy, 0.95, 1.75, { core = true })
+                                Bridge.Effect.timed(ASTRAL_NOVA_MDX, cx, cy, 0.95, {
+                                    z = getTerZ(cx, cy) + 14, scale = 1.0,
+                                }, { core = true })
                             end
                         end
                         stopAstralBeam(unit, false)

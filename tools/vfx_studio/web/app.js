@@ -232,6 +232,18 @@ function fitCameraToArena(tx, ty, preset = "combat") {
     return;
   }
   const points = (rec?.telemetry.castAreas || []).flatMap(a => areaOutlines(rec.heroId, a)).flat();
+  if (rec?.heroId === "H009" && rec.slot === "r") {
+    // Frame the entire caster-centred nova and all recorded sweep endpoints.
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12;
+      points.push([460 * Math.cos(a), 460 * Math.sin(a), 48]);
+    }
+    points.push([0, 0, 390]);
+    for (const frame of rec.frames) {
+      const impact = frame.effects.find(fx => fx.modelPath.endsWith("AstralBeamImpact.mdx"));
+      if (impact) points.push([impact.x, impact.y, impact.z]);
+    }
+  }
   if (points.length) {
     // Fit the recorded hit areas, including the ends of crosses and long corridors.
     // No information from trial models is used here, so A/B always shares one camera.
