@@ -1568,6 +1568,8 @@ function SpireSkills.cast(unit, slot, opts)
     -- 英雄特化机制与 Lv.3 / Lv.5 质变突破
     local extraMult = 1.0
     local elem = scfg.element
+    -- 只透传表现所需的本次结算快照，导演不重选目标或复算伤害。
+    local pulled, healedAllies, stunned, heartRatio
     local giantSword = false
     local forceCrit = false
     local dmgType = "magic"
@@ -1631,6 +1633,7 @@ function SpireSkills.cast(unit, slot, opts)
                 -- Lv.3 砸地聚怪：将命中的非 Boss 怪物拉近落点
                 if slv >= 3 and not (Entity.hasTag and Entity.hasTag(tgt, "boss")) and Bridge.Unit.setXY then
                     local ex, ey = Bridge.Unit.getXY(tgt)
+                    pulled = true
                     Bridge.Unit.setXY(tgt, tx + ((ex or tx) - tx) * 0.35, ty + ((ey or ty) - ty) * 0.35)
                 end
             end
@@ -1685,6 +1688,10 @@ function SpireSkills.cast(unit, slot, opts)
                     local hAmt = math.floor(amax * healPct * math.min(1.6, healScale) * selfMod)
                     Bridge.Unit.setHp(a, math.min(amax, acur + hAmt))
                     totalHealed = totalHealed + hAmt
+                    if slot == "w" and a ~= unit and acur < amax and hAmt > 0 then
+                        healedAllies = healedAllies or {}
+                        if #healedAllies < 3 then healedAllies[#healedAllies+1] = a end
+                    end
                     local ast = _states[a]
                     if ast then
                         local shAmt = math.floor(amax * shPct * math.min(1.4, healScale) * selfMod)
@@ -1796,6 +1803,7 @@ function SpireSkills.cast(unit, slot, opts)
             local dur = scfg.dur or 5.0
             local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 600)
             local hpPct = math.max(0, math.min(1, (Bridge.Unit.getHp(unit) or maxHp) / maxHp))
+            heartRatio = hpPct
             local aspdB = math.floor((scfg.aspdPct or 30) * (0.6 + hpPct * 0.8))
             local ampB = math.floor((scfg.skillAmpPct or 24) * (1.4 - hpPct * 0.6) * SpireSkills.getSkillMultiplier(unit, "e"))
             shieldGranted = applyShield(st, math.floor(maxHp * 0.14), dur)
@@ -2616,6 +2624,10 @@ function SpireSkills.cast(unit, slot, opts)
                 if not Entity.hasTag(linked[i], "boss") then
                     BuffManager.apply(linked[i], { key = "combo_" .. st.heroId,
                         duration = st.heroId == "H004" and 0.8 or 1.0, pausesUnit = true })
+                    if st.heroId == "H004" then
+                        stunned = stunned or {}
+                        if #stunned < 3 then stunned[#stunned+1] = linked[i] end
+                    end
                 end
             end
         elseif st.heroId == "H010" or (st.heroId == "H005" and not st.dragonForm) then
@@ -2704,7 +2716,8 @@ function SpireSkills.cast(unit, slot, opts)
 
     if totalDealt > 0 then Wave.onSkillHit(st, passiveToken) end
     local highlights
-    if slot == hcfg.combo.opener and st.combo and (st.skills[hcfg.combo.finisher] or 0) > 0 then
+    if (slot == hcfg.combo.opener and st.combo and (st.skills[hcfg.combo.finisher] or 0) > 0)
+        or (st.heroId == "H004" and slot == "e") then
         highlights = {}
         for i = 1, #targets do
             if Bridge.Unit.isAlive(targets[i]) then
@@ -2716,6 +2729,11 @@ function SpireSkills.cast(unit, slot, opts)
     SpireSkills.syncHeroSpec(unit)
     EventBus.emit("ON_SPELL_CAST", {
         highlights = highlights,
+        pulled = pulled,
+        healedAllies = healedAllies,
+        stunned = stunned,
+        heartRatio = heartRatio,
+        twin = st.heroId == "H008" and slot == "w" and st.flags.si_w_twin_blades or nil,
         unit = unit,
         caster = unit,
         heroId = st.heroId,

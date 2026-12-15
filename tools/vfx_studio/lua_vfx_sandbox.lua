@@ -771,6 +771,12 @@ local function recordSkill(req)
             flyingLight = evt.flyingLight,
             combo = evt.combo,
             highlights = evt.highlights,
+            pulled = evt.pulled,
+            healedAllies = evt.healedAllies,
+            stunned = evt.stunned,
+            heartRatio = evt.heartRatio,
+            twin = evt.twin,
+            healed = evt.healed,
             level = evt.level,
         })
     end, 20)

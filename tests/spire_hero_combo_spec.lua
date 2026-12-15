@@ -35,6 +35,98 @@ local function arena(id)
     return w, skills, hero, st, enemy, cast
 end
 
+-- 真实施法事件驱动导演，检查挂点、目标过滤和形态分支。
+local function watch(w)
+    local director = w.load("modules.spire_vfx_director")
+    local events = {}
+    local function note(path, u, socket, opts)
+        local name = path:match("([^\\]+)%.mdx$")
+        if not name then return end
+        events[name] = events[name] or {}
+        table.insert(events[name], {unit=u, socket=socket, opts=opts})
+    end
+    w.B.Effect.onUnit = function(path, u, socket, _, opts) note(path, u, socket, opts) end
+    local create = w.B.Effect.create
+    w.B.Effect.create = function(path, x, y, opts)
+        note(path, nil, nil, opts)
+        return create(path, x, y, opts)
+    end
+    w.load("core.event_bus").on("ON_SPELL_CAST", function(evt)
+        director.playHeroSkill(evt.heroId, evt.slot, evt.tx, evt.ty, evt)
+    end, 20)
+    return events, function(name)
+        for _, fx in ipairs(w.B.Effect._timed) do
+            if fx.path:find(name .. ".mdx", 1, true) then return fx end
+        end
+    end
+end
+
+for _, level in ipairs({1,3}) do
+    local w, _, hero, st, enemy, cast = arena("H001")
+    local seen, find = watch(w)
+    st.skills.e, st.skills.w = level, level
+    local u = enemy(190,0)
+    cast("e", {u})
+    assert(seen.BloodPlate and not seen.Mend)
+    assert((find("RiftSeal") ~= nil) == (level == 3))
+    cast("w", {u})
+    assert(find(level == 3 and "Collapse" or "Fissures"))
+    cast("q", {u})
+    assert(find("Fault") and seen.Mend[1].unit == hero)
+end
+do
+    local w, api, hero, _, enemy, cast = arena("H004")
+    local seen, find = watch(w)
+    local mob, boss, outside = enemy(180,0), enemy(200,0), enemy(421,0)
+    w.load("core.entity").register(boss, {tags = {boss = true}})
+    cast("e", {mob, boss, outside})
+    assert(#seen.Fracture == 2)
+    cast("q", {mob, boss})
+    assert(seen.Glint[1].socket == "weapon" and find("BashAegisSeal"))
+    assert(#seen.Daze == 1 and seen.Daze[1].unit == mob)
+    local ally = w.B.Unit.create(0,"H001",50,0,0)
+    local full = w.B.Unit.create(0,"H001",80,0,0)
+    ally.hp, full.hp = 10, full.maxHp
+    assert(api.cast(hero, "w", {allies={hero, ally, full}, enemies={}}))
+    assert(#seen.Mend == 1 and seen.Mend[1].unit == ally)
+end
+for _, dragon in ipairs({true,false}) do
+    local w, _, _, st, enemy, cast = arena("H005")
+    local seen, find = watch(w)
+    st.dragonForm = dragon
+    local u = enemy(210,0)
+    cast("q", {u})
+    assert(seen.Kindle[1].socket == "weapon")
+    if dragon then
+        local beam = assert(find("Breath")).scale
+        assert(beam.scaleX == 1 and beam.scaleY == 1 and not find("EmberSeal"))
+    else
+        assert(find("EmberSeal") and find("Talon") and not find("Breath"))
+    end
+    cast("w", {u})
+    assert((seen.Recharge ~= nil) == not dragon)
+end
+for _, twin in ipairs({true,false}) do
+    local w, _, hero, st, enemy, cast = arena("H008")
+    local seen = watch(w)
+    st.flags.si_w_twin_blades = twin
+    hero.hp = math.floor(hero.maxHp * (twin and .9 or .2))
+    cast("e", {})
+    assert((seen.Tempo[1].opts.scale > seen.Resolve[1].opts.scale) == twin)
+    cast("w", {enemy(200,0)})
+    assert((seen.Twin ~= nil) == twin)
+    w.step(2.8)
+    assert(w.B.Effect._active == 0)
+end
+do
+    local w, _, _, _, enemy, cast = arena("H007")
+    local seen, find = watch(w)
+    cast("w", {enemy(200,0),enemy(220,0),enemy(250,0)})
+    assert(#seen.Rime == 3 and find("GaleSeal"))
+    cast("q", {})
+    assert(not find("GaleCoda"))
+end
+
 for _, id in ipairs(cfg.skillHeroOrder) do
     local rule = cfg.heroes[id].combo
     local w, skills, hero, st, enemy, cast = arena(id)

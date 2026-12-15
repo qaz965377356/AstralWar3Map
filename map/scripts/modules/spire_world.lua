@@ -699,6 +699,12 @@ function SpireWorld.init(opts)
             flyingLight = evt.flyingLight,
             combo = evt.combo,
             highlights = evt.highlights,
+            pulled = evt.pulled,
+            healedAllies = evt.healedAllies,
+            stunned = evt.stunned,
+            heartRatio = evt.heartRatio,
+            twin = evt.twin,
+            healed = evt.healed,
             level = evt.level,
         })
         if evt.isAI and evt.skillName then
