@@ -1,0 +1,2022 @@
+{
+  "runs": {
+    "H001:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 320,
+          "slot": "e",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 13,
+      "hits": [
+        {
+          "amount": 360,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 360,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 360,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 360,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 13,
+      "warnings": 0
+    },
+    "H001:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 340,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 10,
+      "hits": [
+        {
+          "amount": 330,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 330,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 330,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 330,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 10,
+      "warnings": 0
+    },
+    "H001:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 380,
+          "slot": "r",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 12,
+      "hits": [
+        {
+          "amount": 884,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 884,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 884,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 884,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 11,
+      "warnings": 0
+    },
+    "H001:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 300,
+          "slot": "w",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 6,
+      "hits": [
+        {
+          "amount": 376,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 376,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 203.3928371,
+          "y": 37.0271633
+        },
+        {
+          "amount": 376,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 201.8034276,
+          "y": -33.66859814
+        },
+        {
+          "amount": 376,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 168.1628264,
+          "y": 56.22625872
+        }
+      ],
+      "leaks": [],
+      "peak": 6,
+      "warnings": 0
+    },
+    "H004:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 420,
+          "slot": "e",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 6,
+      "hits": [
+        {
+          "amount": 222,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 222,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 222,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 222,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 6,
+      "warnings": 0
+    },
+    "H004:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 290,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 10,
+      "hits": [
+        {
+          "amount": 207,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 207,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 207,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 207,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 10,
+      "warnings": 0
+    },
+    "H004:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 560,
+          "slot": "r",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 15,
+      "hits": [
+        {
+          "amount": 511,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 511,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 511,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 511,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 14,
+      "warnings": 0
+    },
+    "H004:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 340,
+          "slot": "w",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 4,
+      "hits": [
+        {
+          "amount": 226,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 226,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 226,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 226,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 4,
+      "warnings": 0
+    },
+    "H005:d": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "slot": "d",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 4,
+      "hits": [],
+      "leaks": [],
+      "peak": 4,
+      "warnings": 0
+    },
+    "H005:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 380,
+          "slot": "e",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 4,
+      "hits": [
+        {
+          "amount": 236,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 236,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 236,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 236,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 4,
+      "warnings": 0
+    },
+    "H005:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 330,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 14,
+      "hits": [
+        {
+          "amount": 274,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 274,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 274,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 274,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 14,
+      "warnings": 0
+    },
+    "H005:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 440,
+          "slot": "r",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 17,
+      "hits": [
+        {
+          "amount": 816,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 816,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 816,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 816,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 17,
+      "warnings": 0
+    },
+    "H005:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 310,
+          "slot": "w",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 11,
+      "hits": [
+        {
+          "amount": 305,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 305,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 305,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 305,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 11,
+      "warnings": 0
+    },
+    "H007:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 320,
+          "slot": "e",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 16,
+      "hits": [
+        {
+          "amount": 200,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 200,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 200,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        }
+      ],
+      "leaks": [],
+      "peak": 16,
+      "warnings": 0
+    },
+    "H007:ea": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 320,
+          "slot": "e",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "halfWidth": 68,
+          "phase": "impact",
+          "reach": 1000,
+          "remaining": 4,
+          "slot": "a",
+          "time": 1.1,
+          "x": 220,
+          "y": 0,
+          "yaw": 0
+        }
+      ],
+      "created": 23,
+      "hits": [
+        {
+          "amount": 200,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 200,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 290,
+          "y": 0
+        },
+        {
+          "amount": 200,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 104.27625,
+          "target": "dummy_3",
+          "time": 1.1,
+          "x": 290,
+          "y": 0
+        },
+        {
+          "amount": 90.675,
+          "target": "dummy_2",
+          "time": 1.1,
+          "x": 840,
+          "y": 0
+        }
+      ],
+      "leaks": [],
+      "peak": 16,
+      "warnings": 0
+    },
+    "H007:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "halfWidth": 92,
+          "phase": "cast",
+          "radius": 260,
+          "reach": 920,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0,
+          "yaw": 0
+        }
+      ],
+      "created": 3,
+      "hits": [
+        {
+          "amount": 318,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 318,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 318,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 318,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 3,
+      "warnings": 0
+    },
+    "H007:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 420,
+          "slot": "r",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 8,
+      "hits": [
+        {
+          "amount": 783,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 783,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 783,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 783,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 7,
+      "warnings": 0
+    },
+    "H007:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 340,
+          "slot": "w",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 15,
+      "hits": [
+        {
+          "amount": 328,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 328,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 328,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 328,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 15,
+      "warnings": 0
+    },
+    "H007:wq": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 340,
+          "slot": "w",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "halfWidth": 92,
+          "phase": "cast",
+          "radius": 260,
+          "reach": 920,
+          "slot": "q",
+          "time": 0.6,
+          "x": 220,
+          "y": 0,
+          "yaw": 0
+        }
+      ],
+      "created": 26,
+      "hits": [
+        {
+          "amount": 328,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 328,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 328,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 328,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 493.35,
+          "target": "dummy_1",
+          "time": 0.6,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 493.35,
+          "target": "dummy_2",
+          "time": 0.6,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 493.35,
+          "target": "dummy_3",
+          "time": 0.6,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 493.35,
+          "target": "dummy_4",
+          "time": 0.6,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 18,
+      "warnings": 0
+    },
+    "H008:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "slot": "e",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 3,
+      "hits": [],
+      "leaks": [],
+      "peak": 3,
+      "warnings": 0
+    },
+    "H008:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 320,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 8,
+      "hits": [
+        {
+          "amount": 257,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 257,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 257,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 257,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 8,
+      "warnings": 0
+    },
+    "H008:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 430,
+          "slot": "r",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 22,
+      "hits": [
+        {
+          "amount": 771,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 771,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 771,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 771,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 18,
+      "warnings": 0
+    },
+    "H008:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 300,
+          "slot": "w",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 19,
+      "hits": [
+        {
+          "amount": 287,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 287,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 287,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 287,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 18,
+      "warnings": 0
+    },
+    "H009:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 260,
+          "slot": "e",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 14,
+      "hits": [
+        {
+          "amount": 221,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 221,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 221,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 221,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 14,
+      "warnings": 0
+    },
+    "H009:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "halfWidth": 135,
+          "phase": "cast",
+          "reach": 680,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0,
+          "yaw": 0
+        }
+      ],
+      "created": 15,
+      "hits": [
+        {
+          "amount": 303,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 303,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 303,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 303,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 15,
+      "warnings": 0
+    },
+    "H009:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 680,
+          "slot": "r",
+          "time": 0,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "created": 43,
+      "hits": [
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 0.25,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 0.25,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 0.25,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 0.45,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 0.45,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 0.45,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 0.6,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 0.6,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 0.6,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 0.85,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 0.85,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 0.85,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 1.05,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 1.05,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 1.05,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 1.2,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 1.2,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 1.2,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 1.2,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 1.45,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 1.45,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 1.65,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 1.65,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 1.8,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 1.8,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 1.8,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 2.05,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 2.05,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 2.05,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 2.25,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 2.25,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 2.4,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 2.4,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 2.4,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 2.65,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 2.65,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 2.65,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 2.85,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 2.85,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 2.85,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 3,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 3,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 3,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 3.25,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 3.25,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 3.25,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 3.45,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 3.45,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 3.45,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 3.6,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 3.6,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 3.6,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 3.85,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 3.85,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 4.05,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 4.05,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 4.2,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 4.2,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_3",
+          "time": 4.2,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 87,
+          "target": "dummy_1",
+          "time": 4.45,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 87,
+          "target": "dummy_2",
+          "time": 4.45,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 87,
+          "target": "dummy_4",
+          "time": 4.45,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 15,
+      "warnings": 0
+    },
+    "H009:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 400,
+          "slot": "w",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 10,
+      "hits": [
+        {
+          "amount": 351,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 351,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 206.7142697,
+          "y": 29.62173064
+        },
+        {
+          "amount": 351,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 205.4427421,
+          "y": -26.93487851
+        },
+        {
+          "amount": 351,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 178.5302611,
+          "y": 44.98100698
+        }
+      ],
+      "leaks": [],
+      "peak": 10,
+      "warnings": 0
+    },
+    "H010:e": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 280,
+          "slot": "e",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 13,
+      "hits": [
+        {
+          "amount": 228,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 228,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 228,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 228,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 13,
+      "warnings": 0
+    },
+    "H010:q": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "halfWidth": 145,
+          "phase": "cast",
+          "reach": 720,
+          "slot": "q",
+          "time": 0,
+          "x": 220,
+          "y": 0,
+          "yaw": 0
+        }
+      ],
+      "created": 15,
+      "hits": [
+        {
+          "amount": 298,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 298,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 298,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 298,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        }
+      ],
+      "leaks": [],
+      "peak": 15,
+      "warnings": 0
+    },
+    "H010:r": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 549,
+          "slot": "r",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 17,
+      "hits": [
+        {
+          "amount": 239,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 239,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 172.5509633,
+          "y": 105.7918951
+        },
+        {
+          "amount": 239,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 168.0097932,
+          "y": -96.19599469
+        },
+        {
+          "amount": 239,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 71.8937896,
+          "y": 160.6464535
+        },
+        {
+          "amount": 239,
+          "target": "dummy_1",
+          "time": 0.8,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 239,
+          "target": "dummy_2",
+          "time": 0.8,
+          "x": 198.6479335,
+          "y": 47.60635281
+        },
+        {
+          "amount": 239,
+          "target": "dummy_3",
+          "time": 0.8,
+          "x": 196.6044069,
+          "y": -43.28819761
+        },
+        {
+          "amount": 239,
+          "target": "dummy_4",
+          "time": 0.8,
+          "x": 153.3522053,
+          "y": 72.29090407
+        },
+        {
+          "amount": 239,
+          "target": "dummy_1",
+          "time": 1.6,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 239,
+          "target": "dummy_2",
+          "time": 1.6,
+          "x": 198.6479335,
+          "y": 47.60635281
+        },
+        {
+          "amount": 239,
+          "target": "dummy_3",
+          "time": 1.6,
+          "x": 196.6044069,
+          "y": -43.28819761
+        },
+        {
+          "amount": 239,
+          "target": "dummy_4",
+          "time": 1.6,
+          "x": 153.3522053,
+          "y": 72.29090407
+        },
+        {
+          "amount": 310,
+          "target": "dummy_1",
+          "time": 2.35,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 310,
+          "target": "dummy_2",
+          "time": 2.35,
+          "x": 198.6479335,
+          "y": 47.60635281
+        },
+        {
+          "amount": 310,
+          "target": "dummy_3",
+          "time": 2.35,
+          "x": 196.6044069,
+          "y": -43.28819761
+        },
+        {
+          "amount": 310,
+          "target": "dummy_4",
+          "time": 2.35,
+          "x": 153.3522053,
+          "y": 72.29090407
+        }
+      ],
+      "leaks": [],
+      "peak": 15,
+      "warnings": 0
+    },
+    "H010:w": {
+      "areas": [
+        {
+          "fromX": 0,
+          "fromY": 0,
+          "phase": "cast",
+          "radius": 412.5,
+          "slot": "w",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        }
+      ],
+      "created": 9,
+      "hits": [
+        {
+          "amount": 360,
+          "target": "dummy_1",
+          "time": 0,
+          "x": 220,
+          "y": 0
+        },
+        {
+          "amount": 360,
+          "target": "dummy_2",
+          "time": 0,
+          "x": 204.8163082,
+          "y": 33.85340644
+        },
+        {
+          "amount": 360,
+          "target": "dummy_3",
+          "time": 0,
+          "x": 203.3631338,
+          "y": -30.7827183
+        },
+        {
+          "amount": 360,
+          "target": "dummy_4",
+          "time": 0,
+          "x": 172.6060127,
+          "y": 51.40686512
+        }
+      ],
+      "leaks": [],
+      "peak": 9,
+      "warnings": 0
+    }
+  },
+  "sha256": {
+    "aegis/models/SunBastion.mdx": "207d11849c747a7c57a6256f8284d77a170df45fc79fd7faa39364eb6cd57431",
+    "aegis/models/SunBastion_Portrait.mdx": "53694de6d1267df7a0a7a54d584d864c1c96ae82f71b984b23450cda2e380df3",
+    "astral/models/AstralMaiden.mdx": "27d9c45fb82348cb1d05f3012cd6f818f830031d5f8217f3871aefed099eb27b",
+    "astral/models/AstralMaiden_Portrait.mdx": "d20a596e9b6fbe402735151381845b03a1e4b4220bd3f220d9139ebcc1c40ba7",
+    "dafeiyu/models/DeepSeekWhale.mdx": "2af803ac54b79c7134c8124777fb9bed55424af8ee1e8f8fcde701c00873d983",
+    "dafeiyu/models/DeepSeekWhale_Portrait.mdx": "40cde8433857e82dfd4b053d090aeb04e9404b2a3809c084023f5b53f0fdd1c3",
+    "dragonknight/models/EmberHeir.mdx": "23e8b0ff199ce3139ec11eade11954c9d3c09ad54d182a119eb9014bceb572fa",
+    "dragonknight/models/EmberHeir_Portrait.mdx": "ac5c99b1d1f82324c30d26ef190db41768a0078dbd6ec00ef50b25cc904fac67",
+    "dragonknight/models/WyrmAscendant.mdx": "a0eaf01b72eb1a902ab5a9bea5eb80a3569b34d7e2ca63803bde10e5a8f3d16a",
+    "dragonknight/models/WyrmAscendant_Portrait.mdx": "1574bd2a4cdd7bf8c33310a9f2d1b0fe8d478e6bec593b098760ead0bf7e0aca",
+    "ranger/models/WindKestrel.mdx": "33d1715c1727045e799ce8b8b9f5356efcd6ca71714357e0f3d92a14affbd27e",
+    "ranger/models/WindKestrel_Portrait.mdx": "1ee06b86e6bb2665016fbd0d2267a2da1ef6e1a8054af235d731c8240bd77c74",
+    "swordimmortal/models/SwordImmortal.mdx": "bb64c5a167f2f08d90c8710d788a53364145994c75dae825d1c8c60261d7cb10",
+    "swordimmortal/models/SwordImmortal_Portrait.mdx": "704de79af19a9a42d41bc1758a77245f0811f91a2c9adc6ac97e04bc4b27e5d2",
+    "warlord/models/RiftMarshal.mdx": "722f903e57cb5f533bb2eb92a802cfd64f587aa0acc787a407911423ffdd7ac0",
+    "warlord/models/RiftMarshal_Portrait.mdx": "2a694157688752c8a76096e2208cdb3cc2de4b2d448279e35ccb92d4747e10ea"
+  }
+}
