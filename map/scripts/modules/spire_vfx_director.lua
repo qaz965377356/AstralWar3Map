@@ -11,7 +11,6 @@ local VFX = {
     -- 通用
     emberPath = [[common\models\EmberPath.mdx]],
     galePath = [[common\models\GalePath.mdx]],
-    prismPath = [[common\models\PrismPath.mdx]],
     tidePath = [[common\models\TidePath.mdx]],
     riftSeal = [[common\models\RiftSeal.mdx]],
     aegisSeal = [[common\models\AegisSeal.mdx]],
@@ -59,6 +58,10 @@ local VFX = {
     -- 星穹圣女·露米娜 H009
     asBeamRay     = [[astral\models\AstralBeamRay.mdx]],
     asBeamImp     = [[astral\models\AstralBeamImpact.mdx]],
+    asLane        = [[astral\models\LuminaLane.mdx]],
+    asPrism       = [[astral\models\LuminaPrism.mdx]],
+    asLink        = [[astral\models\LuminaLink.mdx]],
+    asSpark       = [[astral\models\LuminaSpark.mdx]],
     asLance       = [[astral\models\AstralPrismLance.mdx]],
     asRing        = [[astral\models\AstralGravityRing.mdx]],
     asBolt        = [[astral\models\AstralBolt.mdx]],
@@ -777,19 +780,28 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
         sfx(SFX.arrow, hx, hy, 0.05)
         yaw = opts.castYaw or yaw
         local reach = opts.actualReach or 680
-        pathFx(VFX.prismPath, hx, hy, yaw, reach, opts.actualHalfW or 135)
-        timed(VFX.asLance, hx, hy, 0.68, {scaleX = reach/555, scaleY = 1, scaleZ = 1,
-            yawDeg = yaw, z = terZ(hx, hy) + 66})
-        for _, link in ipairs(opts.links or {}) do
+        -- 首击瞬发，地面两缘覆盖完整判定。攻击动作 220ms 的星盘位于身前约 40 码。
+        pathFx(VFX.asLane, hx, hy, yaw, reach, opts.actualHalfW or 135, {length = 600, duration = .54})
+        local function ray(model, x, y, z, ex, ey, ez, length, duration)
+            local dx, dy, dz = ex-x, ey-y, z-ez
+            local d = math.sqrt(dx*dx + dy*dy)
+            if d < 1 then return end
+            timed(model, x, y, duration, {
+                scaleX = math.sqrt(d*d+dz*dz)/length, scaleY = 1, scaleZ = 1,
+                yawDeg = angleDeg(x,y,ex,ey), pitchDeg = math.deg(math.atan(dz,d)),
+                z = z, pathEnd = {ex, ey, ez},
+            }, true)
+        end
+        local sx, sy = polar(hx, hy, math.min(40,reach*.5), yaw)
+        local tipX, tipY = polar(hx, hy, reach, yaw)
+        ray(VFX.asPrism, sx, sy, terZ(hx,hy)+92, tipX, tipY, terZ(tipX,tipY)+58, 640, .63)
+        -- 仅在真实折射节点绽放一次；同位目标仍有接触闪光，不创建零长度光束。
+        for i, link in ipairs(opts.links or {}) do
             local x,y,ex,ey = table.unpack(link)
-            local d = math.sqrt((ex-x)^2+(ey-y)^2)
-            local dz = terZ(x,y)-terZ(ex,ey)
-            if d > 1 then
-                timed(VFX.asLance, x, y, 0.58, {scaleX = math.sqrt(d*d+dz*dz)/555,
-                    scaleY = .62, scaleZ = .62, yawDeg = angleDeg(x,y,ex,ey),
-                    pathEnd = {ex, ey, terZ(ex,ey)+58}, pitchDeg = math.deg(math.atan(dz,d)), z = terZ(x,y)+58}, true)
-            end
-            timed(VFX.starfallHit, ex, ey, 0.42, 0.75, false)
+            local z, ez = terZ(x,y)+58, terZ(ex,ey)+58
+            if i == 1 then timed(VFX.asSpark, x, y, .41, {z=z}, true) end
+            ray(VFX.asLink, x, y, z, ex, ey, ez, 400, .44)
+            timed(VFX.asSpark, ex, ey, .41, {z=ez}, true)
         end
     elseif slot == "w" then
         sfx(SFX.holy, tx, ty, 0.05)
@@ -823,10 +835,9 @@ local function playAstralMaiden(caster, slot, tx, ty, opts)
         onUnit(VFX.divineShield, caster, "origin", 3.2)
         floatText("|cff7ceeff光翼瞬步！|r", tx, ty, "7ceeff")
     elseif slot == "r" then
-        -- 持续 4.0~5.0s 单句柄 3D 光波主体由 SpireSkills 实时驱动，此处播放升空号角与提示
+        -- 星冠阵自带升空起势，三枚持续特效由 SpireSkills 驱动。
         sfx(SFX.holy, hx, hy, 0.05)
         sfx(SFX.cataclysm, hx, hy, 0.05)
-        timed(VFX.prismSeal, hx, hy, 0.86, 1.25)
         floatText("|cffffd24a天穹极光·星冠扫射！|r", hx, hy, "ffd24a")
     end
 end
@@ -1113,9 +1124,9 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     if model and hit then
         timed(model, hit.x, hit.y, 0.84, { scale = heroId == "H007" and .76 or 1.18, yawDeg = opts.castYaw or 0 })
         floatText("|cffffdf91" .. hit.name .. " ×" .. hit.count .. "|r", hit.x, hit.y, "ffdf91")
-    elseif model and slot == "r" and heroId ~= "H001" and heroId ~= "H008" then
+    elseif model and slot == "r" and heroId ~= "H001" and heroId ~= "H008" and heroId ~= "H009" then
         local x, y = tx, ty
-        if heroId == "H004" or heroId == "H009" then x, y = getUnitXY(caster, tx, ty) end
+        if heroId == "H004" then x, y = getUnitXY(caster, tx, ty) end
         timed(model, x, y, 0.84, { scale = 1.62, yawDeg = opts.castYaw or 0 })
     elseif model and (slot == "e" or slot == "d") then
         local x, y = getUnitXY(caster, tx, ty)

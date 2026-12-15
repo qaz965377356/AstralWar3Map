@@ -625,7 +625,7 @@ local function recordSkill(req)
             setAlternate = function(u, enabled) if u then u.alternate = enabled end end,
             setFlyHeight = function(u, h, rate)
                 if not u then return end
-                if u.heroId == "H012" and (rate or 0) > 0 then
+                if (u.heroId == "H012" or u.heroId == "H009") and (rate or 0) > 0 then
                     u.flight = { start = simTime, z = u.flyHeight or 0, target = h, speed = rate }
                 else
                     u.flight, u.flyHeight = nil, h or 0
@@ -811,6 +811,8 @@ local function recordSkill(req)
     local cst = SpireSkills.getState(casterUnit)
     if cst then
         cst.skills.q = 3; cst.skills.w = 3; cst.skills.e = 3; cst.skills.r = 2
+        -- 展示圣女三级扫射结束后的以自身为中心的超新星。
+        if heroId == "H009" and slot == "r" then cst.skills.r = 3 end
         if heroId == "H005" then cst.skills.d = 1 end
         cst.mana = cst.maxMana
     end

@@ -548,18 +548,36 @@ do
     end
     local ringPool = { eEast, eNorth, eWest }
 
-    -- Q 星芒折射（即使满 860 码施法，折射锚点也钳制在主矛内，且两道折射矛均标 core=true 不被同格去重吞掉）
+    -- Q 远选仍按 680 码穿透。额外光束和星芒由真实折射链驱动。
     w.B.Effect._timed = {}
     local okQ, resQ = SpireSkills.cast(hero, "q", { tx = hx + 860, ty = hy, enemies = ringPool })
-    assert(okQ and resQ.dealt > 0 and resQ.targetsHit >= 2, "H009 Q pierces and refracts to multiple targets")
+    assert(okQ and resQ.dealt > 0 and resQ.targetsHit == 3)
     eq(st.astralStacks, 1, "H009 passive stacks to 1 after Q")
-    local qLances = {}
+    local main, links, sparks = 0, 0, 0
     for _, t in ipairs(w.B.Effect._timed) do
-        if t.path == [[astral\models\AstralPrismLance.mdx]] then qLances[#qLances + 1] = t end
+        local o = t.scaleOrOpts
+        if t.path == [[astral\models\LuminaPrism.mdx]] then
+            main = main+1
+            assert(t.core and t.x == hx+40 and o.z == 92 and o.pathEnd[1] == hx+680)
+            assert(math.abs(o.scaleX*640 - math.sqrt(640^2+34^2)) < .01)
+        elseif t.path == [[astral\models\LuminaLink.mdx]] then
+            links = links+1
+            assert(t.core and o.pathEnd[3] == 58 and t.dur == .44)
+        elseif t.path == [[astral\models\LuminaSpark.mdx]] then
+            sparks = sparks+1
+            assert(t.core)
+        end
     end
-    eq(#qLances, 3, "H009 Q spawns 1 main lance + 2 refraction lances")
-    assert(qLances[2].core == true and qLances[3].core == true, "both Q refraction lances marked core=true to bypass cell dedup")
-    assert(math.abs(qLances[2].x - hx) <= 550, "Q refraction anchor clamped inside main lance reach")
+    eq(main,1)
+    eq(links,2)
+    eq(sparks,3)
+    w.B.Effect._timed = {}
+    st.cooldowns.q = 0
+    assert(SpireSkills.cast(hero,"q",{tx=hx+680,ty=hy,enemies={}}))
+    for _, t in ipairs(w.B.Effect._timed) do
+        assert(not t.path:find("LuminaLink",1,true) and not t.path:find("LuminaSpark",1,true),
+               "empty casts never invent bounces or contact bursts")
+    end
 
     local distBeforeW = math.abs(eNorth.x - eEast.x) + math.abs(eNorth.y - eEast.y)
     local okW, resW = SpireSkills.cast(hero, "w", { tx = eEast.x, ty = eEast.y, enemies = ringPool })
@@ -610,14 +628,18 @@ do
     assert(beamFx.pitch > 15 and beamFx.pitch < 60, "frame-0 beam pitches downward toward first enemy")
     assert(math.abs(beamFx.scaleY - 1.0) < 0.01 and math.abs(beamFx.scaleZ - 1.0) < 0.01, "beam keeps constant cross-section thickness")
 
-    -- 找到新注册的 0.03s 高刷扫射定时器并模拟推进 138 帧（4.14s > 4.0s），每帧验算三维光束尖端与地面爆点重合度
+    -- 分别按 30ms 玩法、50ms 表现推进，在共同的 10ms 时轴检查三维落点。
+    eq(w.B.Effect._handles[3].path, [[astral\models\AstralCrownHalo.mdx]], "R has its own constellation")
+    local visualTimer = w.timers[#w.timers - 1]
+    eq(visualTimer.dt, 0.05, "H009 R visual refresh")
     local beamTimer = w.timers[#w.timers]
     assert(#w.timers > timersBefore and math.abs(beamTimer.dt - 0.03) < 1e-6, "H009 R registers single 0.03s beam sweep timer")
     local hpBeforeSweep = { eEast.hp, eNorth.hp, eWest.hp }
     local maxBeamZ, maxTipErr = 0, 0
-    for _ = 1, 138 do
-        if not beamTimer.cancelled then
-            beamTimer.fn()
+    for i = 1, 410 do
+        if i % 3 == 0 and not beamTimer.cancelled then beamTimer.fn() end
+        if i % 5 == 0 and not visualTimer.cancelled then
+            visualTimer.fn()
             if beamFx.alive then
                 if beamFx.z > maxBeamZ then maxBeamZ = beamFx.z end
                 assert(beamFx.pitch > 10 and beamFx.pitch < 78, "beam pitch stays strictly downward")
@@ -632,34 +654,66 @@ do
         end
     end
     assert(math.abs(maxBeamZ - 346) < 1.0, "beam origin ascends smoothly to 220 + 126 = 346")
-    assert(maxTipErr < 2.0, "3D beam tip lands accurately inside ground impactFx across all 133 frames, err=" .. tostring(maxTipErr))
+    assert(maxTipErr < 2.0, "3D beam tip lands accurately inside ground impactFx across all visual frames, err=" .. tostring(maxTipErr))
     local channelAnims = 0
     for _, a in ipairs(hero.animLog) do
         if a == "spell channel" then channelAnims = channelAnims + 1 end
     end
     assert(channelAnims >= 3, "spell channel animation re-asserted after ANcl follow-through to keep wings unfurled")
     eq(w.B.Effect._created, 3, "zero extra effect handles spawned across entire 4.0s sweep")
-    assert(w.B.Effect._transforms >= 120, "beam updated 3D yaw/pitch smoothly every 0.03s")
+    eq(w.B.Effect._transforms, 80, "one 3D transform per 50ms visual frame")
+    assert(visualTimer.cancelled and beamTimer.cancelled, "both timers stop on landing")
     assert(eEast.hp < hpBeforeSweep[1] and eNorth.hp < hpBeforeSweep[2] and eWest.hp < hpBeforeSweep[3],
         "head beam swept around and damaged all 3 surrounding enemies (E/N/W)")
     local wakeCount = 0
     for _, t in ipairs(w.B.Effect._timed) do
-        if t.path == [[astral\models\AstralBeamWake.mdx]] then wakeCount = wakeCount + 1 end
+        assert(t.path ~= [[astral\models\AstralSupernova.mdx]], "rank 1 never casts supernova")
+        if t.path == [[astral\models\AstralBeamWake.mdx]] then
+            eq(t.dur, 0.42)
+            wakeCount = wakeCount + 1
+        end
     end
-    assert(wakeCount >= 20, "H009 R spawns sweeping ground plasma wave wakes every 0.15s, got=" .. tostring(wakeCount))
+    eq(wakeCount, 26, "one wake every 0.15s")
     assert(not SpireSkills.isBeaming(hero), "H009 R completes cleanly after 4.0s")
     eq(hero.flyHeight, 0, "H009 lands back to height 0 after sweep")
     eq(w.B.Effect._active, 0, "all 3 beam handles destroyed with zero leaks")
     eq(AttrManager.getSource(0, "spire_astral_ult"), nil, "airborne DR removed after landing")
 
     -- 反例：大招进行中切房/强制清理，必须立刻落地并销毁全部句柄
+    st.skills.r = 3
     st.cooldowns.r = 0
     st.mana = st.maxMana
     assert(SpireSkills.cast(hero, "r", { tx = eEast.x, ty = eEast.y, enemies = ringPool }))
     assert(SpireSkills.isBeaming(hero) and hero.flyHeight == 220 and w.B.Effect._active == 3)
+    local render, logic = w.timers[#w.timers-1], w.timers[#w.timers]
     SpireSkills.clearActiveChannels()
+    assert(render.cancelled and logic.cancelled and render.fn() == false and logic.fn() == false)
+    for _, t in ipairs(w.B.Effect._timed) do
+        assert(t.path ~= [[astral\models\AstralSupernova.mdx]], "interruption cancels the rank 3 nova")
+    end
     assert(not SpireSkills.isBeaming(hero) and hero.flyHeight == 0 and w.B.Effect._active == 0,
         "clearActiveChannels safely lands hero and cleans all handles mid-beam")
+    -- 近目标位于高坡时，初帧可向上。校验极短斜距不被最小缩放拉过头。
+    st.cooldowns.r, st.mana = 0, st.maxMana
+    w.B.Effect.getTerrainZ = function(x, y) return x > hx + 90 and 157 or 20 end
+    eEast.x, eEast.y, eEast.hp = hx + 140, hy, 99999
+    assert(SpireSkills.cast(hero, "r", { tx = eEast.x, ty = hy, enemies = {eEast} }))
+    local ray = w.B.Effect._handles[#w.B.Effect._handles - 2]
+    assert(ray.pitch < 0 and math.abs(ray.scaleX * 760 - math.sqrt(126^2 + 21^2)) < .01)
+    render, logic = w.timers[#w.timers-1], w.timers[#w.timers]
+    for i = 1, 460 do
+        if i % 3 == 0 and not logic.cancelled then logic.fn() end
+        if i % 5 == 0 and not render.cancelled then render.fn() end
+    end
+    local novas = 0
+    for _, t in ipairs(w.B.Effect._timed) do
+        if t.path == [[astral\models\AstralSupernova.mdx]] then
+            novas = novas + 1
+            assert(t.x == hx and t.y == hy and t.scaleOrOpts.z == 34 and t.core and t.dur == 0.95)
+        end
+    end
+    eq(novas, 1, "rank 3 nova bursts once at the caster, never the beam tip")
+    assert(render.cancelled and logic.cancelled and w.B.Effect._active == 0)
     eq(#w.errors, 0, w.errors[1])
 end
 

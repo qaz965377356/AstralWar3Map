@@ -452,10 +452,11 @@ do
     local director = w.load("modules.spire_vfx_director")
     for _, test in ipairs({
         {"H001","w","Rift"}, {"H004","q","Aegis"}, {"H005","e","Ember"}, {"H007","w","Gale"},
-        {"H008","q","Lotus"}, {"H009","r","Prism"}, {"H010","e","Tide"},
+        {"H008","q","Lotus"}, {"H009","w","Prism"}, {"H010","e","Tide"},
     }) do
         w.bursts = {}
         director.playHeroSkill(test[1],test[2],180,0,{ caster = { x = 0, y = 0 } })
+        if test[1] == "H009" then w.afterTimers[#w.afterTimers].fn() end
         local paths = table.concat(w.bursts,",")
         assert(paths:find(test[3].."Seal.mdx",1,true), test[1])
         assert(not paths:find("TelegraphCircle",1,true), "no hostile marker for ally casts")
@@ -465,6 +466,15 @@ do
         local _, count = table.concat(w.bursts,","):gsub(test[3].."Coda%.mdx", "")
         eq(count, 1, "one signature per combo, independent of target count")
     end
+    -- R 的升空阵由持续句柄负责，只有连招另播一次 PrismCoda。
+    w.bursts = {}
+    local cast = {caster = {x=0,y=0}}
+    director.playHeroSkill("H009","r",180,0,cast)
+    eq(#w.bursts, 0, "no duplicate seal or combo on normal R")
+    cast.combo = {name="连招",x=150,y=10,count=3}
+    director.playHeroSkill("H009","r",180,0,cast)
+    eq(#w.bursts, 1, "one H009 R combo")
+    assert(w.bursts[1]:find("PrismCoda.mdx",1,true))
     director.clearAll()
 end
 
