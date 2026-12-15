@@ -150,11 +150,13 @@ local function makeWorld()
                 return e
             end,
             move = function(e, x, y, z)
-                assert(z == nil, "boomerang move must NOT pass hardcoded absolute z")
+                e.z = z
                 e.x, e.y = x, y
                 w.fxMoves[#w.fxMoves + 1] = { kind = "move", x = x, y = y, e = e }
             end,
             setYaw = noop,
+            getTerrainZ = function(x, y) return x*.2 - y*.3 end,
+            setTransform = function(e,yaw,pitch) e.yaw,e.pitch = yaw,pitch end,
             destroy = function() w.effectsDestroyed = w.effectsDestroyed + 1 end,
             attach = function(path) w.effectsCreated = w.effectsCreated + 1; return { path = path } end,
             burst = noop,
@@ -362,30 +364,26 @@ do
     for i = 1, #wSi.spellHandlers do
         wSi.spellHandlers[i](siHero, "A047", targetX, targetY, nil)
     end
-    assert(#wSi.fxMoves >= 1 and wSi.fxMoves[1].kind == "create", "SwordImmortal W spawned boomerang effect")
-    eq(wSi.fxMoves[1].x, -300, "W boomerang starts at hero X")
-    eq(wSi.fxMoves[1].y, -200, "W boomerang starts at hero Y")
-    local boomTimer = wSi.everyTimers[#wSi.everyTimers]
-    assert(boomTimer ~= nil, "W boomerang 0.04s flight timer registered")
-    local reachedTarget = false
-    for step = 1, 60 do
-        if step == 20 then
-            siHero.x, siHero.y = -100, -50
-        end
-        if not boomTimer.cancelled then
-            local res = boomTimer.fn()
-            if res == false then boomTimer.cancelled = true end
-        end
-        local last = wSi.fxMoves[#wSi.fxMoves]
-        if last and math.abs(last.x - targetX) < 30 and math.abs(last.y - targetY) < 30 then
-            reachedTarget = true
-        end
-    end
-    assert(reachedTarget, "W boomerang reached target point before returning")
-    assert(boomTimer.cancelled, "W boomerang returned to moved hero and cleanly ended")
-    local finalPos = wSi.fxMoves[#wSi.fxMoves]
-    assert(math.abs(finalPos.x - (-100)) < 110 and math.abs(finalPos.y - (-50)) < 110,
-        "W boomerang tracked and returned to hero's live position")
+    local st = wSi.load("modules.spire_skills").getState(siHero)
+    local pair = st.lotus
+    assert(pair[1].away and pair[2].away, "native Q then W launches exactly two blades")
+    local gold = pair[2]
+    assert(gold.fx.model:find("DawnJian.mdx",1,true))
+    eq(gold.x,-348,"W leaves from behind the caster")
+    eq(gold.y,-249,"W leaves from the second shoulder")
+    eq(gold.recall.dt,3,"independent 3s recall")
+    for i=1,8 do pair.timer.fn() end
+    gold.strike.fn()
+    assert(math.abs(gold.fx.x-gold.tx)<1 and math.abs(gold.fx.y-gold.ty)<1)
+    siHero.x,siHero.y = -100,-50
+    for i=9,100 do pair.timer.fn() end
+    gold.recall.fn()
+    eq(gold.fx.x,-148,"new shoulder X")
+    assert(math.abs(gold.fx.y+99)<3 and not gold.away and pair[1].away)
+    assert(math.abs(gold.fx.z-(gold.fx.x*.2-gold.fx.y*.3)-113)<6,"terrain-relative bob")
+    assert(gold.fx.pitch < -50,"tip up at rest")
+    ModeSi.finishMatch("victory")
+    eq(wSi.effectsCreated, wSi.effectsDestroyed, "swords retired at match end")
 
     -- 校验怪物池绝不包含 ugrm（石像形态不可攻击）
     local RoomsCfg = wSi.load("config.spire_rooms_cfg")

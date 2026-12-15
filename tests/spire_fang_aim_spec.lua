@@ -83,7 +83,11 @@ local function setup(slope,hid)
         end
         return visible
     end
-    assert(#handles==14 and not w.current())
+    -- The passive owns two world-space models in addition to the 14 local guides.
+    if hid == "H008" then
+        assert(handles[15] == w.st.lotus[1].fx and handles[16] == w.st.lotus[2].fx)
+    end
+    assert(#handles==(hid=="H008" and 16 or 14) and not w.current())
     return w
 end
 

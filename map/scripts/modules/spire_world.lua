@@ -33,16 +33,6 @@ local VFX = {
     potionShop   = [[common\models\CommonPotionShop.mdx]],
     relicAltar   = [[common\models\CommonRelicAltar.mdx]],
     -- 5 位首发英雄专属 3D 特效（均已导入 map/resource）
-    siRain       = [[swordimmortal\models\SwordImmortalRain.mdx]],
-    siGiant      = [[swordimmortal\models\SwordImmortalGiantSword.mdx]],
-    siFire       = [[swordimmortal\models\SwordImmortalBoomerangFire.mdx]],
-    siThunder    = [[swordimmortal\models\SwordImmortalBoomerangThunder.mdx]],
-    siQi         = [[swordimmortal\models\SwordImmortalQiBolt.mdx]],
-    siUlt        = [[swordimmortal\models\SwordImmortalMyriadUlt.mdx]],
-    siThunderClap = [[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]],
-    siWarStomp    = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
-    siMonsoon     = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
-    siFireExplode = [[Abilities\Spells\Human\FlameStrike\FlameStrikeEmbers.mdx]],
     wlCleave     = [[warlord\models\WarlordCleaveArc.mdx]],
     wlQuake      = [[warlord\models\WarlordQuakeRing.mdx]],
     wlBlood      = [[warlord\models\WarlordBloodAura.mdx]],
@@ -702,7 +692,6 @@ function SpireWorld.init(opts)
             pulled = evt.pulled,
             healedAllies = evt.healedAllies,
             stunned = evt.stunned,
-            heartRatio = evt.heartRatio,
             twin = evt.twin,
             healed = evt.healed,
             level = evt.level,
@@ -721,6 +710,7 @@ function SpireWorld.init(opts)
         end
     end, 15)
 
+    EventBus.on("ON_LOTUS_STRIKE", VfxDirector.playLotusStrike, 15)
     EventBus.on("ON_SWORD_FIELD_STEP", VfxDirector.playSwordFieldStep, 15)
     EventBus.on("ON_RANGER_PIERCE", VfxDirector.playRangerPierce, 15)
     EventBus.on("ON_WAVE_STEP", VfxDirector.playWaveStep, 15)

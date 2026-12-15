@@ -76,6 +76,10 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
     add("H007 E 贯穿普攻主目标", "auto_attack", {"heroId": "H007", "level": 10, "slot": "auto",
         "heroState": {"windArrow": True}, "target": {"floor": 10, "kind": "boss"}})
     add("H007 E 逐风步(分裂箭+teamDmgAmp)", "hero_mechanics", {"heroId": "H007", "level": 9, "slot": "e", "skillLevel": 3, "blessings": ["b_h007_e"], "target": {"floor": 9}})
+    for slot, duration in (("q", .23), ("q", .24), ("e", 3.01), ("r", .45), ("r", 1.05)):
+        add(f"H008 {slot.upper()} 追击与剑阵至 {duration}s", "hero_mechanics", {
+            "heroId": "H008", "level": 10, "slot": slot, "skillLevel": 2, "simDuration": duration,
+            "target": {"floor": 10, "kind": "boss"}})
     add("H008 Q 太虚巨剑(qi=1->2)+一剑破虚", "hero_mechanics", {"heroId": "H008", "level": 10, "slot": "q", "skillLevel": 5, "blessings": ["b_h008_q"], "heroState": {"qiStacks": 1}, "target": {"floor": 10}})
     add("H008 W 太极双刃(双段+离火)", "hero_mechanics", {"heroId": "H008", "level": 10, "slot": "w", "skillLevel": 4, "blessings": ["b_h008_w"], "target": {"floor": 10}})
     add("H009 Q 4层星辉爆发+万花折射", "hero_mechanics", {"heroId": "H009", "level": 12, "slot": "q", "skillLevel": 5, "blessings": ["b_h009_q"], "heroState": {"astralStacks": 4}, "target": {"floor": 12}})
@@ -238,7 +242,7 @@ def run_hero_parity_matrix(
         for s in ("q", "w", "e", "r"):
             scfg = hcfg["skills"].get(s)
             unlock_lv = int(catalog["skillProgression"]["unlockLevels"].get(s, 1))
-            if scfg and (scfg.get("baseDmg") or 0) > 0 and level >= unlock_lv:
+            if scfg and ((scfg.get("baseDmg") or 0) > 0 or hcfg.get("flyingSwords")) and level >= unlock_lv:
                 slots_to_eval.append(s)
 
         # Evaluate each slot with both Formula & Lua

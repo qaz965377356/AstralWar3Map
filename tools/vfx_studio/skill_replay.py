@@ -155,7 +155,11 @@ def audit_skill_replay(
         fxs = fr.get("effects", [])
         impacts = [e for e in fxs if "impact" in str(e.get("modelPath", "")).lower()]
         for e in fxs:
-            if e.get("pitchDeg") is None:
+            # A free projectile can turn before it reaches a target. Its full matrix
+            # is checked above, but it has no beam endpoint to hold between hits.
+            if e.get("pitchDeg") is None or (
+                (e.get("groundPlane") or e.get("movingProjectile")) and e.get("pathEnd") is None
+            ):
                 continue
             # One-shot ground paths and chained hits have their own endpoints.
             # A pitched transform alone does not make a path a channel.

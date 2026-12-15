@@ -96,7 +96,7 @@ function renderHeroStateControls() {
   if (heroId === "H005") {
     html = `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsDragon" checked /> 龙形态 (dragonForm)</label>`;
   } else if (heroId === "H008") {
-    html = `<label>青莲剑意 qiStacks (0~1)<input type="number" id="hsQi" min="0" max="1" value="1" /></label>`;
+    html = `<label>一剑开莲 Q 进度 (0~1)<input type="number" id="hsQi" min="0" max="1" value="1" /></label>`;
   } else if (heroId === "H009") {
     html = `<label>星辉层数 astralStacks (0~4)<input type="number" id="hsAstral" min="0" max="4" value="0" /></label>`;
   } else if (heroId === "H010") {

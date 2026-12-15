@@ -607,34 +607,19 @@ local function renderSpec(d)
             or ct("c5d0e0", stacks > 0 and "普攻直线贯穿" or "逐风步强化普攻"))
     elseif widgetType == "swordimmortal" then
         local st = Entity.getHeroSpec(d.pid, "swordimmortal") or {}
-        local rainStacks = st.rainStacks or 0
-        local rainThreshold = st.rainThreshold or 2
-        local giantReady = st.giantReady == true or rainStacks >= rainThreshold
-        local nextElem = st.nextElement or "thunder"
-        local qiStacks = st.qiStacks or 0
-        local maxQi = st.maxQi or 5
-        local bonusPct = st.skillAtkBonusPct or 25
-        local aspdPct = st.aspdPct or 0
-        local spdBonus = st.spdBonus or 0
-        local shieldRemain = st.shieldRemain or 0
-        Bridge.UI.setTexture(_specIcon, giantReady
-            and [[swordimmortal\icons\BTNSwordImmortalQ.blp]]
-            or [[swordimmortal\icons\PASBTNSwordImmortalPassive.blp]])
-        _specBar.setFillTex(giantReady and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
-        _specBar.setRatio(maxQi > 0 and (qiStacks / maxQi) or 0)
+        local ready = st.ready or 0
+        local function blade(label, sec, color)
+            return ct(color, label .. ((sec or 0) > 0 and string.format("%.1fs", math.max(.1,sec)) or "就绪"))
+        end
+        Bridge.UI.setTexture(_specIcon, [[swordimmortal\icons\PASBTNSwordImmortalPassive.blp]])
+        _specBar.setFillTex(ready == 2 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(ready / 2)
         setShow(_specBar.root, true)
-        setPips(true, rainStacks, rainThreshold)
-        Bridge.UI.setText(_tagText, giantReady
-            and ct("f0d39b", "太虚巨剑就绪")
-            or ct("94cbe4", string.format("剑雨 %d/%d", rainStacks, rainThreshold)))
-        local elemPart = nextElem == "thunder" and ct("93c5fd", "天雷") or ct("f2b58d", "离火")
-        local shieldPart = shieldRemain > 0 and (" " .. ct("8cd5bc", string.format("盾%d", math.floor(shieldRemain + 0.5)))) or ""
-        Bridge.UI.setText(_specText,
-            elemPart
-            .. " " .. ct("f0d39b", string.format("速+%d%% 技+%d%%",
-                math.floor(aspdPct + 0.5), math.floor(bonusPct + 0.5)))
-            .. " " .. ct("8cd5bc", string.format("意%d/%d", math.floor(qiStacks + 0.5), math.floor(maxQi + 0.5)))
-            .. shieldPart)
+        setPips(true, ready, 2)
+        Bridge.UI.setText(_tagText, ct("8cd5bc", string.format("飞剑 %d/2", ready)))
+        local nextSkill = st.giantReady and ct("f0d39b"," 巨剑") or st.nextElement == "twin" and ct("ffdb8e"," 雷火")
+            or st.nextElement == "fire" and ct("f2b58d"," 离火") or ct("93c5fd"," 天雷")
+        Bridge.UI.setText(_specText, blade("青",st.azure,"87ebdb") .. " " .. blade("金",st.dawn,"ffdb8e") .. nextSkill)
     elseif widgetType == "astral" then
         local st = Entity.getHeroSpec(d.pid, "astral") or {}
         local stacks = st.stacks or 0

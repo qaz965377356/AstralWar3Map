@@ -522,6 +522,12 @@ def _skill_phases(
     combo = bool(hs.get("comboReady"))
     x, y = float(target.get("x", 260)), float(target.get("y", 0))
     distance = math.hypot(x, y)
+    if hero_id == "H008":
+        if distance > skill["castRange"] + skill.get("radius", 0):
+            return []
+        if slot == "r":
+            return [(p["time"], p["ratio"], f"R 万剑归宗 · 第{i}击")
+                    for i, p in enumerate(skill["phases"], 1)]
     if hero_id == "H007" and slot == "q" and combo:
         return [(0.0, 1 + skill["markBonus"], "Q 碎霜")]
     if hero_id == "H012":
@@ -812,7 +818,16 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                     elem = (scfg.get("elements") or ["thunder"])[0]
             elif slot == "e":
                 max_hp = max(100.0, float(totals.get("hp") or 600.0))
-                shield_granted = float(lua_floor(max_hp * 0.14))
+                shield_granted = float(lua_floor(max_hp * scfg["shieldPct"]))
+            flying = hcfg["flyingSwords"]
+            reach = flying["seekRadius"] if slot == "e" else scfg["castRange"] + scfg["radius"]
+            if math.hypot(float(target_cfg.get("x", 260)), float(target_cfg.get("y", 0))) <= reach:
+                raw = _compute_skill_damage(catalog, hcfg, totals, slot, skill_lv, flying["baseDmg"], 1.0, is_ai, team_dmg_amp)
+                hit_specs.append({
+                    "label": "双剑随心 · 追击", "time": flying["hitTime"], "baseRaw": float(raw),
+                    "damageType": "magic", "element": "none", "isSecondary": True,
+                    "forceCrit": False, "critChance": 0.0, "critMult": 1.0,
+                })
 
         elif hero_id == "H009":
             stk = max(0, min(4, int(hs.get("astralStacks") or 0)))
@@ -1078,7 +1093,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                     final_amt = lua_floor(final_amt * (1.0 + s_bonus))
                 hit_specs.insert(index, dict(main_spec, label=label, time=t, baseRaw=float(final_amt)))
 
-            if hero_id == "H008" and slot == "w" and flags.get("si_w_twin_blades"):
+            if hits and hero_id == "H008" and slot == "w" and flags.get("si_w_twin_blades"):
                 hit_specs.append({
                     "label": "W 太极双刃离火派生",
                     "time": 0.0,

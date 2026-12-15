@@ -107,15 +107,17 @@ for _, dragon in ipairs({true,false}) do
     assert((seen.Recharge ~= nil) == not dragon)
 end
 for _, twin in ipairs({true,false}) do
-    local w, _, hero, st, enemy, cast = arena("H008")
-    local seen = watch(w)
+    local w, skills, hero, st, enemy, cast = arena("H008")
+    local seen, find = watch(w)
     st.flags.si_w_twin_blades = twin
-    hero.hp = math.floor(hero.maxHp * (twin and .9 or .2))
-    cast("e", {})
-    assert((seen.Tempo[1].opts.scale > seen.Resolve[1].opts.scale) == twin)
+    local result = cast("e", {})
+    assert(seen.LotusGuard[1].unit == hero and seen.LotusGuard[1].socket == "origin")
+    assert(result.shield == math.floor(hero.maxHp * .16))
     cast("w", {enemy(200,0)})
-    assert((seen.Twin ~= nil) == twin)
+    assert(find(twin and "LotusTwin" or "LotusStorm"))
     w.step(2.8)
+    assert(w.B.Effect._active == 2 and st.lotus[1].away and st.lotus[2].away)
+    skills.unregisterUnit(hero)
     assert(w.B.Effect._active == 0)
 end
 do

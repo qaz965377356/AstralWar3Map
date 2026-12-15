@@ -57,6 +57,9 @@ GLYPHS = {"H001":"slash quake drop cleave","H004":"shield tower roar sun",
           "H010":"jet whirlpool fluke whale","H011":"crescent lift lance moon"}
 
 def glyph(hero, slot):
+    if hero == "H008":
+        from qingxuan_objects import glyph as lotus_glyph
+        return lotus_glyph(slot)
     from PIL import ImageFilter
     import numpy as np
     color = np.array(ImageColor.getrgb("#"+COLORS[hero]))

@@ -455,7 +455,17 @@ class TestMdxParserAndColors(unittest.TestCase):
         lotus = load("SwordImmortal")
         # The optimizer reorders vertices. Measure each sword in its own bind frame.
         swords = [b for b in lotus["bones"] if b["name"].startswith(("MainSword","FlySword"))]
-        self.assertEqual(len(swords), 6)
+        # The only baked blade is the one in the hand. Both escorts are real,
+        # independently transformed MDX meshes and must disappear when fired.
+        self.assertEqual([b["name"] for b in swords], ["MainSword"])
+        for escort in ("AzureJian", "DawnJian"):
+            m = load(escort)
+            steel = vertices(m["geosets"][0])
+            self.assertGreater(len(steel),100)
+            self.assertGreaterEqual(np.ptp(steel[:,0]),93)
+            self.assertGreater(np.ptp(steel[:,1]),6)
+            self.assertGreater(np.ptp(steel[:,2]),24)
+            self.assertEqual(m["seqs"][0]["name"], "Stand")
         for bone in swords:
             points = []
             for g in lotus["geosets"]:

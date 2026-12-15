@@ -90,6 +90,7 @@ end
 local chains = {
     H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 },
         {slot = "ea", name = "逐风步 → 贯穿普攻", defaultDuration = 2.1} },
+    H008 = {{ slot = "wqer", name = "并蒂 → 御风 → 万剑归宗 → 双剑归位", defaultDuration = 4.35, interval = .60 }},
     H012 = {
         { slot = "qwe", name = "照影 → 满势剑阵", defaultDuration = 2.5 },
         { slot = "re", name = "逐云惊霆 → 境内飞光", defaultDuration = 3.6, interval = 1.85 },
@@ -121,6 +122,7 @@ local function listSkills()
                         element = sc.element or "",
                         defaultDuration = (hid == "H009" and sl == "r") and 5.6
                             or ((hid == "H010" and sl == "r") and 4.2)
+                            or (hid == "H008" and 3.35)
                             or (hid == "H012" and ({q=1,w=1,e=1.3,r=2.1})[sl])
                             or DEFAULT_SLOT_DURATION[sl] or 3.0,
                     }
@@ -153,6 +155,7 @@ local function recordSkill(req)
     if dt < 0.015 then dt = 0.015 end
     local defaultDur = (heroId == "H009" and slot == "r") and 5.6
         or ((heroId == "H010" and slot == "r") and 4.2)
+        or (heroId == "H008" and 3.35)
         or (heroId == "H012" and ({q=1,w=1,e=1.3,r=2.1})[slot])
         or DEFAULT_SLOT_DURATION[slot] or 3.0
     local chain
@@ -461,7 +464,13 @@ local function recordSkill(req)
         local isCore = type(opts) == "table" and opts.core ~= false or true
         if not checkDedup(modelPath, isCore, x, y) then return nil end
         local e = RealXgEffect.create(modelPath, x, y, opts)
-        if type(e) == "table" then e._creating = false; e._curBatch = nil end
+        if type(e) == "table" then
+            e._creating, e._curBatch = false, nil
+            if type(opts) == "table" then
+                e.pathEnd, e.groundPlane = opts.pathEnd, opts.groundPlane
+                e.movingProjectile = opts.movingProjectile
+            end
+        end
         return e
     end
 
@@ -774,13 +783,20 @@ local function recordSkill(req)
             pulled = evt.pulled,
             healedAllies = evt.healedAllies,
             stunned = evt.stunned,
-            heartRatio = evt.heartRatio,
             twin = evt.twin,
             healed = evt.healed,
             level = evt.level,
         })
     end, 20)
 
+    EventBus.on("ON_LOTUS_STRIKE", function(evt)
+        if evt.kind == "field" then
+            telemetry.castAreas[#telemetry.castAreas+1] = {
+                time=roundN(simTime),slot="r",phase="lotus"..evt.phase,x=evt.x,y=evt.y,radius=evt.radius,
+            }
+        end
+        Director.playLotusStrike(evt)
+    end, 20)
     EventBus.on("ON_SWORD_FIELD_STEP", Director.playSwordFieldStep, 20)
     EventBus.on("ON_RANGER_PIERCE", Director.playRangerPierce, 20)
     EventBus.on("ON_RANGER_PIERCE", function(evt)
@@ -917,7 +933,7 @@ local function recordSkill(req)
                     size = roundN(e.size or 1.0, 3),
                     speed = roundN(e.speed or 1.0, 3),
                     mat4 = makeMat4ColMajor(e),
-                    pathEnd = e.pathEnd,
+                    pathEnd = e.pathEnd, movingProjectile = e.movingProjectile,
                     pitchDeg = e.lastPitchDeg ~= nil and roundN(e.lastPitchDeg, 2) or nil,
                     yawDeg = e.lastYawDeg ~= nil and roundN(e.lastYawDeg, 2) or nil,
                     scaleX = e.lastScaleX ~= nil and roundN(e.lastScaleX, 3) or nil,
@@ -1065,6 +1081,8 @@ local function recordSkill(req)
         if BuffManager.tick then pcall(BuffManager.tick, dt) end
     end
 
+    -- Back swords live as long as the hero. Exercise actual teardown before counting leaks.
+    if heroId == "H008" then SpireSkills.unregisterUnit(casterUnit) end
     local leakedEffects = {}
     for i = 1, #effectsOrder do
         local e = effectsById[effectsOrder[i]]

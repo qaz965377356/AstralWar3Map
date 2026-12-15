@@ -237,7 +237,9 @@ Balance.heroes = {
         roleLabel = "剑气法战",
         combatStyle = "melee",
         styleLabel = "近战",
-        tag = "敏捷 · 御剑控场 · 逆血爆发",
+        tag = "敏捷 · 双剑追击 · 聚敌落剑",
+        flyingSwords = { id = "A050", name = "双剑随心", baseDmg = 46, hitTime = 0.24, returnTime = 3, seekRadius = 850,
+            tip = "身后常驻两把灵剑。每次施法遣出一剑追击选点附近的敌人，额外造成 46 基础法术伤害。每剑独立计时，离身 3 秒归位。无剑时仍可施法。" },
         evoPassive = {
             id = "evo_h008",
             name = "青莲剑意诀",
@@ -256,10 +258,12 @@ Balance.heroes = {
         aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
         combo = { opener = "w", finisher = "q", name = "并蒂", tip = "直接召下巨剑" },
         skills = {
-            q = { id = "A046", castRange = 850, animation = "attack", name = "青莲剑雨", icon = [[common\icons\BTNH008Q.blp]], cd = 5.2, mp = 26, baseDmg = 86, radius = 320, giantSwordBonus = 0.55, tip = "叠满 2 层后，召下太虚巨剑" },
-            w = { id = "A047", castRange = 900, animation = "spell slam", name = "剑雷火", icon = [[common\icons\BTNH008W.blp]], cd = 6.8, mp = 32, baseDmg = 96, radius = 300, elements = { "thunder", "fire" }, tip = "投剑击中目标区域，雷火交替生效" },
-            e = { id = "A048", castRange = 0, animation = "spell", name = "青莲剑心", icon = [[common\icons\BTNH008E.blp]], cd = 11.0, mp = 24, aspdPct = 30, skillAmpPct = 24, dur = 5.0, tip = "生命充足时提速，生命较低时提高技能伤害" },
-            r = { id = "A049", castRange = 850, animation = "spell channel", name = "万剑归宗", icon = [[common\icons\BTNH008R.blp]], cd = 27.0, mp = 75, baseDmg = 270, radius = 430, element = "thunder", tip = "四轮剑阵接连落下，最后以巨剑收势" },
+            q = { id = "A046", castRange = 850, animation = "attack", name = "一剑开莲", icon = [[common\icons\BTNH008Q.blp]], cd = 5.2, mp = 26, baseDmg = 86, radius = 320, giantSwordBonus = 0.55, tip = "在选点斩开青莲。每第 2 次施放改为巨剑，伤害提高 55%" },
+            w = { id = "A047", castRange = 900, animation = "spell slam", name = "两仪引潮", icon = [[common\icons\BTNH008W.blp]], cd = 6.8, mp = 32, baseDmg = 96, radius = 300, pullRatio = .65, elements = { "thunder", "fire" }, tip = "以雷火交替的剑旋聚拢敌人，首领只受伤害。接 Q 可直接落下巨剑" },
+            e = { id = "A048", castRange = 0, animation = "spell", name = "御风还真", icon = [[common\icons\BTNH008E.blp]], cd = 11.0, mp = 24, aspdPct = 30, speed = 45, shieldPct = .16, refund = 12, dur = 5, tip = "获得 16% 最大生命护盾、30% 攻速和 45 移速，持续 5 秒。飞剑自动追击近敌，期间每剑归位回复 12 法力" },
+            r = { id = "A049", castRange = 850, animation = "spell channel", name = "万剑归宗", icon = [[common\icons\BTNH008R.blp]], cd = 27.0, mp = 75, baseDmg = 310, radius = 430, element = "thunder",
+                phases = { { time = 0, ratio = .22 }, { time = .45, ratio = .26 }, { time = 1.05, ratio = .52 } },
+                tip = "锁定地面，两轮剑阵后巨剑镇落。三次分别造成 22%、26%、52% 伤害，施法后可自由移动" },
         },
     },
     H009 = {

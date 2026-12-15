@@ -25,10 +25,16 @@ local VFX = {
     fireBurst     = [[common\models\VfxSpellFireBurst.mdx]],
     -- 青莲剑仙 H008
     siRain        = [[swordimmortal\models\SwordImmortalRain.mdx]],
-    siGiant       = [[swordimmortal\models\SwordImmortalGiantSword.mdx]],
-    siFire        = [[swordimmortal\models\SwordImmortalBoomerangFire.mdx]],
-    siThunder     = [[swordimmortal\models\SwordImmortalBoomerangThunder.mdx]],
-    siQi          = [[swordimmortal\models\SwordImmortalQiBolt.mdx]],
+    lotusSlash    = [[swordimmortal\models\QingLotusSeal.mdx]],
+    lotusStorm    = [[swordimmortal\models\LotusStorm.mdx]],
+    lotusEmber    = [[swordimmortal\models\LotusEmber.mdx]],
+    lotusTwin     = [[swordimmortal\models\LotusTwin.mdx]],
+    lotusGuard    = [[swordimmortal\models\LotusGuard.mdx]],
+    lotusBreaker  = [[swordimmortal\models\LotusBreaker.mdx]],
+    lotusDescent  = [[swordimmortal\models\LotusDescent.mdx]],
+    lotusCourt    = [[swordimmortal\models\LotusCourt.mdx]],
+    lotusVerdict  = [[swordimmortal\models\LotusVerdict.mdx]],
+    lotusContact  = [[swordimmortal\models\LotusContact.mdx]],
     -- 斗神·破军 H001
     wlChargePrev  = [[warlord\models\WarlordChargePreview.mdx]],
     heavyCleave   = [[common\models\VfxSlashHeavyCleave.mdx]],
@@ -345,171 +351,48 @@ end
 -- ============================================================================
 -- 1. 青莲剑仙·清玄 (H008)
 -- ============================================================================
+local function lotusImpact(tx, ty, radius, yaw)
+    timed(VFX.lotusVerdict, tx, ty, .85, {scale=radius/430, yawDeg=yaw}, true)
+    sfx(SFX.slam,tx,ty,.09)
+end
+
+-- 后两拍只在真实伤害时钟到点后播放。转身、移动不会带走已锁定的剑阵。
+function Director.playLotusStrike(evt)
+    if evt.kind == "hit" or evt.kind == "back" then
+        local hit = evt.kind == "hit"
+        timed(VFX.lotusContact, evt.x, evt.y, .4, {scale=hit and 1 or .5,
+            z=(Bridge.Effect.getTerrainZ and Bridge.Effect.getTerrainZ(evt.x,evt.y) or 0) + (hit and 0 or 74),
+            yawDeg=evt.index*90}, true)
+        if hit then sfx(SFX.slice,evt.x,evt.y,.12) end
+    elseif evt.phase == 2 then
+        timed(VFX.lotusDescent, evt.x, evt.y, .64, {scale=evt.radius/430, yawDeg=0}, true)
+        sfx(SFX.shockwave,evt.x,evt.y,.1)
+    elseif evt.phase == 3 then
+        lotusImpact(evt.x,evt.y,evt.radius,0)
+    end
+end
+
 local function playSwordImmortal(caster, slot, tx, ty, opts)
-    opts = opts or {}
+    local hx,hy = getUnitXY(caster,tx,ty)
+    local yaw = resolveVisualYaw(caster,hx,hy,tx,ty,opts)
     if slot == "q" then
-        local isGiant = opts.giantSword == true
-        sfx(SFX.shockwave, tx, ty, 0.06)
-        floatText(isGiant and "|cffffe15f太虚巨剑！|r" or "|cff78fadc青莲剑雨|r", tx, ty, isGiant and "ffe15f" or "78fadc")
-        if isGiant then
-            timed(founder("LotusAxis"), tx, ty, .60, (opts.actualRadius or 320) / 185)
-            -- Keep the radial lotus and blade centred on the target at every cast angle.
-            timed(VFX.siGiant, tx, ty, 0.88, { scale = (opts.actualRadius or 320) / 355, yawDeg = 0 }, true)
-            after(0.24, function()
-                sfx(SFX.slam, tx, ty, 0.05)
-                sfx(SFX.quake, tx, ty, 0.05)
-            end)
-            return
-        end
-        timed(founder("LotusSeal"), tx, ty, .60, (opts.actualRadius or 320) / 185)
-        for wi, delay in ipairs({ 0.0, 0.20, 0.40 }) do
-            after(delay, function()
-                local baseDeg = (wi - 1) * 55
-                for k = 1, 2 do
-                    local deg = baseDeg + (k - 1) * 180
-                    local ox, oy = polar(tx, ty, (k == 1) and 55 or 145, deg)
-                    timed(VFX.siRain, ox, oy, 0.62, { scale = (k == 1) and 1.08 or 0.96, yawDeg = deg + 90 })
-                end
-                if wi == 3 then timed(VFX.siQi, tx, ty, 0.56, 0.82) end
-            end)
+        if opts.giantSword then
+            timed(VFX.lotusBreaker,tx,ty,.71,{scale=(opts.actualRadius or 320)/320,yawDeg=yaw},true)
+            sfx(SFX.slam,tx,ty,.09)
+        else
+            timed(VFX.lotusSlash,tx,ty,.66,{scale=(opts.actualRadius or 320)/320,yawDeg=yaw},true)
+            sfx(SFX.cleave,tx,ty,.09)
         end
     elseif slot == "w" then
-        -- 单剑与觉醒双剑共用移动句柄，模型自带离地高度。
-        local isFire = (opts.element == "fire")
-        local model = opts.twin and founder("Twin") or isFire and VFX.siFire or VFX.siThunder
-        local hx, hy = getUnitXY(caster, tx, ty)
-        local endX, endY = tx, ty
-        timed(founder("LotusSeal"), tx, ty, .60, (opts.actualRadius or 300) / 185)
-        local startDeg = angleDeg(hx, hy, endX, endY)
-        local boomScale = opts.twin and 1 or 1.05
-
-        sfx(isFire and SFX.fireLaunch or SFX.slice, hx, hy, 0.05)
-        floatText(opts.twin and "|cffffde82剑雷火 · 双刃！|r" or isFire and "|cffff9b55剑雷火 · 离火!|r" or "|cff87b9ff剑雷火 · 天雷!|r", hx, hy, isFire and "ff9b55" or "87b9ff")
-
-        local function spawnWake(wx, wy, yawDeg)
-            timed(founder(isFire and "Coal" or "Arc"), wx, wy, .30, { yawDeg = yawDeg }, false)
-        end
-
-        local fx = Bridge.Effect and type(Bridge.Effect.create) == "function"
-            and Bridge.Effect.create(model, hx, hy, { scale = boomScale, yawDeg = startDeg }) or nil
-        if fx and type(Bridge.Effect.move) == "function" and Bridge.Timer and type(Bridge.Timer.every) == "function" then
-            _handles[fx] = nextSeq()
-            local dt, wakePeriod = 0.03, 0.15
-            local curX, curY = hx, hy
-            local phase = "out"
-            local hoverElapsed, hoverStage, totalElapsed, wakeAccum = 0, 0, 0, 0
-            local th = nil
-            th = Bridge.Timer.every(dt, function()
-                totalElapsed = totalElapsed + dt
-                -- 悬停时清空拖尾计时，避免折返第一帧集中补发。
-                wakeAccum = phase == "hover" and 0 or wakeAccum + dt
-                if Match.isOver() or totalElapsed > 2.60 then
-                    if th then _timers[th] = nil end
-                    safeDestroy(fx)
-                    if th and th.cancel then th.cancel() end
-                    return false
-                end
-                if phase == "out" then
-                    local odx, ody = endX - curX, endY - curY
-                    local remain = math.sqrt(odx * odx + ody * ody)
-                    local step = 1100 * dt
-                    local flyDeg = angleDeg(curX, curY, endX, endY)
-                    if remain <= step + 12 then
-                        curX, curY = endX, endY
-                        phase = "hover"
-                        Bridge.Effect.move(fx, curX, curY)
-                        timed(founder(isFire and "Coal" or "Arc"), curX, curY, .30, {yawDeg = startDeg}, true)
-                    else
-                        curX = curX + (odx / remain) * step
-                        curY = curY + (ody / remain) * step
-                        Bridge.Effect.move(fx, curX, curY)
-                        if type(Bridge.Effect.setYaw) == "function" then
-                            Bridge.Effect.setYaw(fx, flyDeg, boomScale)
-                        end
-                        if wakeAccum >= wakePeriod - 1e-4 then
-                            wakeAccum = wakeAccum - wakePeriod
-                            spawnWake(curX, curY, flyDeg)
-                        end
-                    end
-                elseif phase == "hover" then
-                    hoverElapsed = hoverElapsed + dt
-                    if hoverStage == 0 and hoverElapsed >= 0.12 then
-                        hoverStage = 1
-                        timed(founder((isFire or opts.twin) and "Talon" or "Static"), curX, curY, .55, .95)
-                        sfx(SFX.fireHit, curX, curY, 0.05)
-                    end
-                    if hoverElapsed >= 0.45 then
-                        phase = "return"
-                    end
-                else
-                    local rx, ry = hx, hy
-                    if caster and Bridge.Unit.isAlive(caster) then
-                        rx, ry = getUnitXY(caster, hx, hy)
-                    end
-                    local bdx, bdy = rx - curX, ry - curY
-                    local remain = math.sqrt(bdx * bdx + bdy * bdy)
-                    local step = 1280 * dt
-                    local backDeg = angleDeg(curX, curY, rx, ry)
-                    if remain <= step + 40 then
-                        if th then _timers[th] = nil end
-                        safeDestroy(fx)
-                        if th and th.cancel then th.cancel() end
-                        return false
-                    else
-                        curX = curX + (bdx / remain) * step
-                        curY = curY + (bdy / remain) * step
-                        Bridge.Effect.move(fx, curX, curY)
-                        if type(Bridge.Effect.setYaw) == "function" then
-                            Bridge.Effect.setYaw(fx, backDeg, boomScale)
-                        end
-                        if wakeAccum >= wakePeriod - 1e-4 then
-                            wakeAccum = wakeAccum - wakePeriod
-                            spawnWake(curX, curY, backDeg)
-                        end
-                    end
-                end
-            end)
-            if th then _timers[th] = nextSeq() end
-        else
-            timed(model, endX, endY, 0.95, { scale = boomScale, yawDeg = startDeg }, true)
-            timed(isFire and VFX.fireBurst or VFX.monsoon, endX, endY, 0.70, 1.05, true)
-        end
+        local path = opts.twin and VFX.lotusTwin or opts.element == "fire" and VFX.lotusEmber or VFX.lotusStorm
+        timed(path,tx,ty,.69,{scale=(opts.actualRadius or 300)/300,yawDeg=yaw},true)
+        sfx(SFX.shockwave,tx,ty,.1)
     elseif slot == "e" then
-        local ratio = opts.heartRatio or 1
-        onUnit(founder("Tempo"), caster, "origin", .74, {scale = .58 + .65*ratio})
-        onUnit(founder("Resolve"), caster, "origin", .74, {scale = 1.23 - .65*ratio})
-        floatText("|cff78fadc青莲剑心|r", tx, ty, "78fadc")
+        onUnit(VFX.lotusGuard,caster,"origin",Balance.heroes.H008.skills.e.dur,{core=true})
+        sfx(SFX.holy,hx,hy,.1)
     elseif slot == "r" then
-        local waveScale = (opts.actualRadius or 430) / 355
-        sfx(SFX.holy, tx, ty, 0.05)
-        sfx(SFX.cataclysm, tx, ty, 0.05)
-        floatText("|cffffd24a万剑归宗！|r", tx, ty, "ffd24a")
-        timed(founder("LotusAxis"), tx, ty, .60, (opts.actualRadius or 430)/185)
-
-        local waveDelays = { 0.14, 0.36, 0.58, 0.80 }
-        for wi = 1, 4 do
-            after(waveDelays[wi], function()
-                sfx(SFX.slice, tx, ty, 0.04)
-                local baseYaw = (wi - 1) * 38
-                local ringR = (wi % 2 == 1) and 135 or 205
-                for k = 1, 3 do
-                    local ang = baseYaw + k * 120 + (wi * 18)
-                    local ox, oy = polar(tx, ty, ringR, ang)
-                    timed(VFX.siRain, ox, oy, 0.42, { scale = 0.81, yawDeg = ang }, false)
-                end
-            end)
-        end
-
-        after(1.02, function()
-            sfx(SFX.slice, tx, ty, 0.05)
-            timed(VFX.siGiant, tx, ty, 0.96, { scale = waveScale, yawDeg = 0 }, true)
-        end)
-        after(1.26, function()
-            sfx(SFX.slam, tx, ty, 0.05)
-            if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
-                pcall(Bridge.Player.shakeAll, 10, 14, 0.30)
-            end
-        end)
+        timed(VFX.lotusCourt,tx,ty,.6,{scale=(opts.actualRadius or 430)/430,yawDeg=0},true)
+        sfx(SFX.slice,tx,ty,.1)
     end
 end
 
@@ -1105,7 +988,9 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     end
     local hit = opts.combo
     if model and hit then
-        timed(model, hit.x, hit.y, 0.84, { scale = heroId == "H007" and .76 or 1.18, yawDeg = opts.castYaw or 0 })
+        if not (heroId == "H008" and opts.giantSword) then
+            timed(model, hit.x, hit.y, 0.84, { scale = heroId == "H007" and .76 or 1.18, yawDeg = opts.castYaw or 0 })
+        end
         floatText("|cffffdf91" .. hit.name .. " ×" .. hit.count .. "|r", hit.x, hit.y, "ffdf91")
     elseif model and slot == "r" and heroId == "H010" then
         timed(model, tx, ty, 0.84, { scale = 1.62, yawDeg = opts.castYaw or 0 })

@@ -18,32 +18,29 @@ local function play(id, slot, opts, x, y)
     return w, find, director
 end
 
-local giant = "SwordImmortalGiantSword"
+local giant = "LotusVerdict"
 do
     local w, find = play("H008", "q", {giantSword=true, actualRadius=372})
-    w.step(1)
-    local fx = assert(find(giant))
-    assert(fx.opts.core and fx.scale.yawDeg == 0 and math.abs(fx.scale.scale * 355 - 372) < .001)
+    local fx = assert(find("LotusBreaker"))
+    assert(fx.opts.core and fx.scale.yawDeg == 90 and math.abs(fx.scale.scale * 320 - 372) < .001)
     assert(not find("SwordImmortalRain") and not find("VfxShockwaveRing") and not find("ThunderClapCaster"))
-    local ordinary, normal = play("H008", "q", {})
+    local ordinary, normal = play("H008", "q", {actualRadius=341})
+    assert(math.abs(normal("QingLotusSeal").scale.scale*320-341)<.001)
     ordinary.step(1)
-    assert(not normal(giant) and normal("SwordImmortalQiBolt"))
+    assert(not normal(giant) and not normal("SwordImmortalQiBolt"))
 end
 
 do
     local opts = {actualRadius=430}
-    local w, find = play("H008", "r", opts)
+    local w, find, director = play("H008", "r", opts)
     opts.caster.x = 400
-    w.step(1.01)
-    assert(not find(giant))
-    w.step(.02)
+    assert(find("LotusCourt").scale.scale == 1)
+    w.step(2)
+    assert(not find(giant), "no independent presentation timer can create the final hit")
+    director.playLotusStrike({kind="field",phase=3,x=0,y=300,radius=430})
     local fx = assert(find(giant))
-    assert(fx.scale.yawDeg == 0 and math.abs(fx.scale.scale * 355 - 430) < .001)
+    assert(fx.scale.yawDeg == 0 and fx.scale.scale == 1 and fx.x==0 and fx.y==300)
     assert(not find("VfxSlashCross") and not find("LotusCoda") and not find("LotusSeal"))
-    local queue, canceled, director = play("H008", "r", {})
-    director.clearAll()
-    queue.step(2)
-    assert(not canceled(giant))
 end
 
 do

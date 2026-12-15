@@ -10,7 +10,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/vfx_studio"))
-from founders_sculpt import FORMS, SIDES, FAN, sculpt, paint
+from founders_sculpt import FORMS, SIDES, sculpt, paint
 from hero_asset_pipeline import HeroPipeline, HeroPlan, Part
 from hero_mdx_finalize import portrait_camera
 from hero_rig_retarget import Rig, calibrate
@@ -35,8 +35,7 @@ def skeleton(h):
         y = s * (w + 3)
         add("Train" + k, "Head", f.head)
         add("Arm" + k, "Chest", (x, y, a))
-        if h != 8:
-            add("Pad" + k, "Chest", (x, y, a))
+        add("Pad" + k, "Chest", (x, y, a))
         add("LowerArm" + k, "Arm" + k, (x, y, a - 16))
         add("Hand" + k, "LowerArm" + k, (x, y, a - 34))
         add("Thigh" + k, "Pelvis", (0, s * r * 0.59, f.hip))
@@ -51,9 +50,6 @@ def skeleton(h):
         add("Jaw", "Head", (28, 0, 78))
     else:
         add("MainSword", "HandR", (0, -w - 3, a - 34))
-    if h == 8:
-        for i, p in enumerate(FAN):
-            add("FlySword" + str(i), "Chest", p[:3])
     return joints, ids
 
 
@@ -217,13 +213,18 @@ def motion(h, rig, ids):
                         t, [0, 120, 220, 285, 350, 590, dur], [0, -8, -21, 18, 26, 0, 0]
                     )
                 if h == 8:
-                    blade += 11
+                    # Rest with the tip low and the off-hand held out in a seal.
+                    blade += 42 - 32 * hit - 18 * wind
+                    if s > 0:
+                        elbow += 42 * (1 - hit)
+                        spread += 9
+                        angles["ArmL"] = (spread, -lift, -14 * (1 - hit))
+                        angles["LowerArmL"] = (0, -elbow, 0)
                 if h == 4:
                     blade -= 7
                 wrist = lift + elbow - pitch + (blade if s < 0 and h != 6 else 0)
                 angles["Hand" + k] = (-s * spread * 0.65, wrist, 0)
-                if h != 8:
-                    angles["Pad" + k] = (s * spread * 0.42, -lift * 0.21, 0)
+                angles["Pad" + k] = (s * spread * 0.42, -lift * 0.21, 0)
                 angles["Train" + k] = (
                     s * (2 * breath + 4 * wind),
                     4 * breath + 6 * hit + fall * (67 if h == 1 else -22)
@@ -259,15 +260,10 @@ def motion(h, rig, ids):
                     Tail=(0, 4 * breath + 9 * hit, 12 * breath),
                     Tip=(0, 5 * breath, 16 * cos(phase)),
                 )
-            if h == 8:
-                for i, p in enumerate(FAN):
-                    angles["FlySword" + str(i)] = (
-                        -np.sign(p[-1]) * (4 * breath + 12 * hit),
-                        18 * hit,
-                        0,
-                    )
             if h != 6:
                 angles["MainSword"] = (back * 12 * hit, 0, 0)
+                if h == 8:
+                    angles["MainSword"] = (28 + back * 39 * hit, 0, -31 * (1 - hit))
             for key, value in angles.items():
                 rig.bones[ids[key]]["rot"].append((start + t, *value))
             # Keep the root/Origin and selection sphere fixed while the knees flex.
@@ -325,7 +321,7 @@ def build(h, folder):
         portrait_cut=z - 25,
         collision=((0, 0, f.hip), 43),
         camera=portrait_camera(
-            (x + 62, -67, z + 17) if h == 6 else (x + 83, -17, z + 6),
+            (x + 62, -67, z + 17) if h == 6 else (x + 80, -28, z + 5) if h == 8 else (x + 83, -17, z + 6),
             (x + 7, 0, z + 3),
             0.62 if h == 6 else 0.58,
         ),

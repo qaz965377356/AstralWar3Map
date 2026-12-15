@@ -84,7 +84,7 @@ FORMS = {
         8,
         9,
         315,
-        "152036 e9fff8 123853 f6c071 fff9dc 18c4ad 8cfff4 268b99",
+        "101832 ebfffe 173855 e9ae55 fffde2 00b59f 9effff 118f92",
     ),
 }
 SIDES = ((1, "L"), (-1, "R"))
@@ -129,6 +129,9 @@ def paint(h, folder):
             tile[(np.arange(128)[:, None] * 61 + np.arange(128) * 31) % 537 == 2] = (
                 colors[4]
             )
+        if h == 8:
+            from qingxuan_sculpt import silk
+            tile = silk(i, u, v, tile)
         y, x = 128 * (i // 4), 128 * (i % 4)
         canvas[y : y + 128, x : x + 128] = tile
     atlas = Image.fromarray(canvas.clip(0, 255).astype("uint8"))
@@ -140,40 +143,8 @@ def paint(h, folder):
     )
     images = {"Enamel": atlas, "Ember": glow}
     if h == 8:
-        # Painted front hemisphere. Hairline and temples are separate curved locks.
-        y, x = np.mgrid[-1:1:512j, -1:1:512j]
-        skin = np.array([255, 226, 203]) - np.abs(x[..., None]) ** 3 * [55, 80, 75]
-        skin -= np.exp(-35 * ((abs(x) - 0.57) ** 2 + (y - 0.23) ** 2))[..., None] * [
-            0,
-            33,
-            18,
-        ]
-        face = Image.fromarray(skin.astype("uint8"))
-        pen = ImageDraw.Draw(face)
-        for s in (1, -1):
-
-            def poly(points, color):
-                pen.polygon([(256 + s * a, b) for a, b in points], color)
-
-            def oval(a, b, w, r, color):
-                cx = 256 + s * a
-                pen.ellipse((cx - w, b - r, cx + w, b + r), color)
-
-            poly([(34, 223), (131, 189), (180, 194), (129, 202), (43, 232)], "#32243a")
-            poly([(37, 267), (83, 244), (155, 238), (134, 276), (77, 283)], "#fffdf0")
-            oval(93, 260, 24, 24, "#122136")
-            oval(93, 264, 18, 17, "#198e88")
-            oval(93, 255, 11, 16, "#151831")
-            oval(102, 273, 6, 4, "#98fff4")
-            oval(82, 253, 6, 6, "white")
-            poly(
-                [(35, 269), (65, 245), (155, 233), (174, 225), (143, 252), (85, 251)],
-                "#1c1830",
-            )
-            poly([(131, 279), (156, 257), (145, 273)], "#522036")
-        pen.line([(246, 335), (258, 343), (268, 336)], "#cb8875", 4)
-        pen.line([(214, 384), (254, 387), (292, 380)], "#9e564e", 5)
-        images["JadeFace"] = face
+        from qingxuan_sculpt import portrait
+        images["JadeFace"] = portrait()
     files = {}
     for k, im in images.items():
         files[k] = folder / (k + ".blp")
@@ -591,62 +562,8 @@ def crown(c, h, f):
                 )
             ]
         )
-        band(
-            8,
-            [
-                (-2, 0, 13, 0.25, 0.25),
-                (-2, 0, 12, 6, 6),
-                (-2, 0, 9, 9, 9),
-                (-3, 0, 5, 10, 10),
-                (-4, 0, 0, 9, 9.5),
-                (-4, 0, -6, 7, 8),
-                (-5, 0, -11, 5, 5),
-            ],
-            20,
-        )
-        band(
-            8,
-            [
-                (-7, 0, 23, 1, 1),
-                (-7, 0, 21, 5, 5),
-                (-7, 0, 17, 6, 5),
-                (-6, 0, 11, 4, 4),
-            ],
-        )
-        band(3, [(-6, 0, 16, 6, 5), (-6, 0, 14, 7, 6), (-5, 0, 12, 6, 5)])
-        for s, k in SIDES:
-            for i in range(3):
-                y = s * (4 + i * 2)
-                band(
-                    8,
-                    [
-                        (-1, 0, 12, 3, 3),
-                        (5, y * 0.68, 9, 2.7, 3.6),
-                        (8 - i, y, 6, 2, 3),
-                        (8 - i * 1.2, y + s * 1.5, 3, 1.5, 2),
-                        (7 - i * 1.4, y + s * 2, -2 - i * 5, 0.2, 0.2),
-                    ],
-                    8,
-                )
-            plume(
-                8,
-                "Train" + k,
-                [
-                    (-5, s * 3, 12, 2, 1),
-                    (-12, s * 6, 7, 4, 3),
-                    (-15, s * 7, -12, 5, 4),
-                    (-16, s * 8, -34, 4, 3),
-                    (-23, s * 12, -53, 2, 2),
-                    (-28, s * 16, -56, 0.08, 0.12),
-                ],
-            )
-            plume(
-                5,
-                "Head",
-                [(1, 0, 12, 1, 1), (-1, s * 9, 14, 1.5, 1), (-5, s * 16, 18, 0.1, 0.1)],
-                (0, 0, 1),
-            )
-        c.gem("Crown", "Head", x + 8.5, 0, z + 6, 1.8)
+        from qingxuan_sculpt import hair
+        hair(c, x, z)
         return
     band(
         0,
@@ -1019,7 +936,7 @@ def arms(c, h, f):
             )
         c.gem("Steel", "HandL", *shield(0, 0, 11), 4.3)
     length = {1: 70, 4: 46, 5: 62, 8: 68}[h]
-    width = {1: 7, 4: 4, 5: 5, 8: 2.1}[h]
+    width = {1: 7, 4: 4, 5: 5, 8: 2.50}[h]
 
     def blade(bone, L, w):
         c.sweep(
@@ -1070,26 +987,22 @@ def arms(c, h, f):
 
     blade("MainSword", length, width)
     if h == 8:
-        # Five independently keyed swords, asymmetric negative space above the bun.
-        for i in range(5):
-            steel = c.parts["Steel"]
-            start = len(steel.vertices)
-            blade("FlySword" + str(i), 54, 1.68)
-            x0, y0, z0, angle = FAN[i]
-            a = angle * pi / 180
-            for j in range(start, len(steel.vertices)):
-                u, v, t = np.array(steel.vertices[j]) - [0, y, z]
-                steel.vertices[j] = (
-                    x0 - v,
-                    y0 + u * sin(a) + t * cos(a),
-                    z0 + u * cos(a) - t * sin(a),
-                )
+        c.sweep("Steel",3,"MainSword",[(-16,y,z,.12,.1),(-12,y,z,3.2,2.4),(-9,y,z,1.8,1.8)])
+        for s in (-1,1):
+            c.sweep("Steel",7,"MainSword",[(5,y,z+s*1,2.4,2.4),(8,y,z+s*4,2,1.6),
+                (15,y,z+s*7,.2,.13)],(0,0,1),6)
+            c.sweep("Steel",3,"MainSword",[(5,y,z+s*1,1.72,1.73),(3,y,z+s*5,1.3,1),
+                (-1,y,z+s*9,.1,.07)],(0,0,1),5)
 
 
 def sculpt(h, ids, detail=1):
     f = FORMS[h]
     c = Cage(ids, detail)
-    body(c, h, f)
+    if h == 8:
+        from qingxuan_sculpt import robes
+        robes(c, f)
+    else:
+        body(c, h, f)
     crown(c, h, f)
     if h in (5, 6):
         wings(c, h, f)
@@ -1136,13 +1049,3 @@ def sculpt(h, ids, detail=1):
         ]
     )
     return c.parts
-
-
-# Back array in bind space. Local +X is the longitudinal sword axis.
-FAN = [
-    (-16, -14, 65, -62),
-    (-19, -17, 61, -39),
-    (-22, -18, 56, -16),
-    (-16, 14, 63, 56),
-    (-21, 17, 57, 25),
-]

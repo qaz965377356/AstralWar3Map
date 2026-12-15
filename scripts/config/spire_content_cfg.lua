@@ -148,8 +148,8 @@ Content.blessings = {
     { id = "b_h007_e", hero = "H007", title = "【觉醒】猎手本能", rarity = 4, flag = "ranger_e_reset", attrs = { crit = 14 }, desc = "E 灵风步期间技能暴击率 +20%，W 箭雨伤害 +25%" },
 
     -- H008 青莲剑仙专属
-    { id = "b_h008_q", hero = "H008", title = "【觉醒】一剑破虚", rarity = 4, flag = "si_q_instant_giant", attrs = { spellAmp = 22 }, desc = "Q 青莲剑雨每次释放必定召唤太虚巨剑，伤害 +32%" },
-    { id = "b_h008_w", hero = "H008", title = "【觉醒】太极剑轮", rarity = 4, flag = "si_w_twin_blades", attrs = { aspd = 20 }, desc = "W 剑雷火同时释放雷/火双剑，直接触发过载元素聚爆" },
+    { id = "b_h008_q", hero = "H008", title = "【觉醒】一剑破虚", rarity = 4, flag = "si_q_instant_giant", attrs = { spellAmp = 22 }, desc = "Q 一剑开莲每次都召唤巨剑，巨剑伤害再提高 15%" },
+    { id = "b_h008_w", hero = "H008", title = "【觉醒】太极剑轮", rarity = 4, flag = "si_w_twin_blades", attrs = { aspd = 20 }, desc = "W 两仪引潮同时释放雷火双旋，追加离火伤害触发过载" },
 
     -- H009 星穹圣女·露米娜专属
     { id = "b_h009_q", hero = "H009", title = "【觉醒】万花折射", rarity = 4, flag = "astral_q_prism", attrs = { spellAmp = 22 }, desc = "Q 星芒折射光束翻倍且对主目标触发二次折射，伤害 +30%" },

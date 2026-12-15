@@ -13,6 +13,7 @@ local ElementSystem = require "core.element_system"
 local Match = require "core.match_state"
 local Balance = require "config.spire_balance_cfg"
 local Wave = require "modules.spire_wave_skills"
+local Lotus = require "modules.spire_lotus"
 
 local SpireSkills = {}
 
@@ -350,13 +351,14 @@ function SpireSkills.clearActiveChannels()
     for u, st in pairs(_states) do
         st.combo = nil
         st.castSequence = (st.castSequence or 0) + 1
-        if st.waveJobs or st.heroId == "H012" or st.heroId == "H007" then
+        if st.lotus or st.waveJobs or st.heroId == "H012" or st.heroId == "H007" then
             remUnits[#remUnits + 1] = { u = u, id = Bridge.Unit.handleId(u) or 0 }
         end
     end
     table.sort(remUnits, function(a, b) return a.id < b.id end)
     for i = 1, #remUnits do
         local u = remUnits[i].u
+        Lotus.clear(_states[u])
         Wave.clear(_states[u])
         clearWind(u, _states[u])
         if _states[u].heroId == "H012" then clearSwordFields(u, _states[u]) end
@@ -491,18 +493,7 @@ function SpireSkills.syncHeroSpec(unit)
         spec.mindRealm = st.mindRealm
         spec.bonus = st.swordForce * (st.flags.sg_return and 16 or 12)
     elseif st.heroId == "H008" then
-        local threshold = st.flags.si_q_instant_giant and 1 or 2
-        local spec = Entity.ensureHeroSpec(pid, "swordimmortal", {})
-        spec.rainStacks = st.qiStacks or 0
-        spec.rainThreshold = threshold
-        spec.giantReady = (st.qiStacks or 0) >= (threshold - 1)
-        spec.nextElement = (st.swordElementIdx == 2) and "fire" or "thunder"
-        spec.qiStacks = math.min(5, (st.qiStacks or 0) + math.floor(st.level / 3))
-        spec.maxQi = 5
-        spec.aspdPct = math.floor(hpPct * 35)
-        spec.spdBonus = math.floor(hpPct * 45)
-        spec.skillAtkBonusPct = math.floor((1.0 - hpPct) * 45 + 15)
-        spec.shieldRemain = math.floor(st.shield or 0)
+        Lotus.read(st, Entity.ensureHeroSpec(pid, "swordimmortal", {}))
     elseif st.heroId == "H001" then
         local lostTiers = math.min(8, math.floor((1.0 - hpPct) * 10))
         local spec = Entity.ensureHeroSpec(pid, "warlord", {})
@@ -783,6 +774,7 @@ function SpireSkills.registerUnit(unit, opts)
         aspdCache = 0,
         _aspdTouched = false,
     }
+    Lotus.clear(_states[unit])
     _states[unit] = st
     -- 兼容仍带旧物编的地图，预留技能连旧被动一起移除。
     if hcfg.reservedSkills and Bridge.Unit.removeAbility then
@@ -804,11 +796,13 @@ function SpireSkills.registerUnit(unit, opts)
     end
     SpireSkills.syncHeroBaseStats(unit)
     Bridge.Unit.setHp(unit, st.maxHpCache or hcfg.base.hp)
+    Lotus.start(st)
     SpireSkills.syncHeroSpec(unit)
     return st
 end
 
 function SpireSkills.unregisterUnit(unit, opts)
+    Lotus.clear(_states[unit])
     Wave.clear(_states[unit])
     clearWind(unit, _states[unit])
     clearSwordFields(unit, _states[unit])
@@ -1151,6 +1145,8 @@ function SpireSkills.onUnitDeath(unit)
     local st = _states[unit]
     if not st then return end
     st.combo = nil
+    Lotus.clear(st)
+    if st.heroId == "H008" then SpireSkills.syncHeroSpec(unit) end
     clearWind(unit, st)
     Wave.clear(st)
     clearSwordFields(unit, st)
@@ -1169,6 +1165,9 @@ function SpireSkills.tick(dt)
         local u = units[i]
         local st = _states[u]
         if st then Wave.tick(st, dt) end
+        if st and st.heroId == "H008" then
+            if Bridge.Unit.isAlive(u) then Lotus.start(st) else Lotus.clear(st) end
+        end
         if st and not Bridge.Unit.isAlive(u) then
             if (st.windArrows or 0) > 0 then clearWind(u, st) end
             clearSwordFields(u, st)
@@ -1233,6 +1232,8 @@ function SpireSkills.onRoomCleared(unit)
     clearSwordFields(unit, st)
     clearWind(unit, st)
     Wave.clear(st)
+    Lotus.clear(st)
+    Lotus.start(st)
     st.combo = nil
     local prevCd = { q = st.cooldowns.q, w = st.cooldowns.w, e = st.cooldowns.e, d = st.cooldowns.d }
     cancelCdrTimer(st, nil)
@@ -1428,7 +1429,19 @@ local function swordField(unit, st, slot, tx, ty, radius, pool, raw, lv, passive
     end)
 end
 
----施放技能（核心入口：校验解锁、冷却、法力，并分发 9 英雄差异化效果）
+local function amplifyTarget(tgt, amount, sunderBonus)
+    local vuln = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln") or BuffManager.get(tgt, "astral_vuln")
+    local sunder = BuffManager.get(tgt, "warlord_sunder")
+    if vuln and vuln.data and vuln.data.vulnPct then
+        amount = math.floor(amount * (1 + vuln.data.vulnPct))
+    end
+    if sunder and sunder.data and sunder.data.vulnPct then
+        amount = math.floor(amount * (1 + sunder.data.vulnPct + (sunderBonus or 0)))
+    end
+    return amount
+end
+
+---校验解锁、冷却和法力，然后分发英雄技能。
 ---@param unit any
 ---@param slot string "q"|"w"|"e"|"r"|"d"
 ---@param opts table|nil { tx?, ty?, enemies?, allies? }
@@ -1572,7 +1585,8 @@ function SpireSkills.cast(unit, slot, opts)
     local extraMult = 1.0
     local elem = scfg.element
     -- 只透传表现所需的本次结算快照，导演不重选目标或复算伤害。
-    local pulled, healedAllies, stunned, heartRatio
+    local pulled, healedAllies, stunned
+    local swordIndex, swordShot
     local giantSword = false
     local forceCrit = false
     local dmgType = "magic"
@@ -1802,26 +1816,49 @@ function SpireSkills.cast(unit, slot, opts)
                 st.swordElementIdx = (st.swordElementIdx % #scfg.elements) + 1
             end
         elseif slot == "e" then
-            -- 青莲剑心：根据当前血量赋予高血极速 / 低血技攻强化 + 护体剑盾
-            local dur = scfg.dur or 5.0
             local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 600)
-            local hpPct = math.max(0, math.min(1, (Bridge.Unit.getHp(unit) or maxHp) / maxHp))
-            heartRatio = hpPct
-            local aspdB = math.floor((scfg.aspdPct or 30) * (0.6 + hpPct * 0.8))
-            local ampB = math.floor((scfg.skillAmpPct or 24) * (1.4 - hpPct * 0.6) * SpireSkills.getSkillMultiplier(unit, "e"))
-            shieldGranted = applyShield(st, math.floor(maxHp * 0.14), dur)
+            shieldGranted = applyShield(st, maxHp * scfg.shieldPct, scfg.dur)
             BuffManager.apply(unit, {
-                key = "si_lotus_heart",
-                duration = dur,
+                key = "si_lotus_heart", duration = scfg.dur,
                 onAttach = function()
-                    AttrManager.setSource(st.attrKey, "spire_skill_buff", { aspd = aspdB, spellAmp = ampB, spd = 35 })
+                    AttrManager.setSource(st.attrKey, "spire_skill_buff", { aspd = scfg.aspdPct, spd = scfg.speed })
                     SpireSkills.syncHeroBaseStats(unit)
                 end,
                 onDetach = function()
+                    if _states[unit] ~= st then return end
                     AttrManager.removeSource(st.attrKey, "spire_skill_buff")
                     if Bridge.Unit.isAlive(unit) then SpireSkills.syncHeroBaseStats(unit) end
                 end,
             })
+        end
+        local candidates, aimX, aimY = targets, tx, ty
+        if slot == "e" then
+            candidates = sortedEnemies(Bridge.Player.owner(unit), ux, uy, hcfg.flyingSwords.seekRadius, opts.enemies)
+            if #candidates == 0 then
+                local a = math.rad(Bridge.Unit.getFacing and Bridge.Unit.getFacing(unit) or 0)
+                aimX, aimY = ux + 360*math.cos(a), uy + 360*math.sin(a)
+            end
+        end
+        Lotus.start(st)
+        swordShot = { set=st.lotus, x=aimX, y=aimY, candidates=candidates,
+            raw=SpireSkills.computeSkillDamage(unit, slot, hcfg.flyingSwords.baseDmg) }
+        if slot == "w" then
+            for i=1,#targets do
+                local tgt = targets[i]
+                if not Entity.hasTag(tgt,"boss") and Bridge.Unit.setXYKeepOrder then
+                    local x,y = Bridge.Unit.getXY(tgt)
+                    local px,py = clampToRoom(x + (tx-x)*scfg.pullRatio, y + (ty-y)*scfg.pullRatio)
+                    if not Bridge.Unit.canStandAt or Bridge.Unit.canStandAt(px,py) then
+                        Bridge.Unit.setXYKeepOrder(tgt,px,py)
+                        pulled = true
+                    end
+                end
+            end
+        elseif slot == "r" then
+            local raw = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg)
+            fieldDamage = math.max(1, math.floor(raw * scfg.phases[1].ratio))
+            Lotus.field(st, tx,ty,radius, opts.enemies, raw, sortedEnemies, amplifyTarget,
+                function() Wave.onSkillHit(st, passiveToken) end)
         end
     elseif st.heroId == "H009" then
         -- 被动《星辉过载》：每次施法叠 1 层（上限 4 层，法强+6%/移速+4%）；满 4 层下次 Q/W 触发星爆并回 15% 蓝
@@ -2640,8 +2677,6 @@ function SpireSkills.cast(unit, slot, opts)
         local killedInCast = 0
         for i = 1, #targets do
             local tgt = targets[i]
-            local vulnBuff = BuffManager.get(tgt, "hawke_vuln") or BuffManager.get(tgt, "dafeiyu_vuln") or BuffManager.get(tgt, "astral_vuln")
-            local sunderBuff = BuffManager.get(tgt, "warlord_sunder")
             local finalAmt = rawDmg
             if marks and marks[tgt] then
                 if st.heroId == "H007" then
@@ -2656,13 +2691,7 @@ function SpireSkills.cast(unit, slot, opts)
                     finalAmt = math.floor(finalAmt * (1.0 + markB.data.ampBonus))
                 end
             end
-            if vulnBuff and vulnBuff.data and vulnBuff.data.vulnPct then
-                finalAmt = math.floor(finalAmt * (1.0 + vulnBuff.data.vulnPct))
-            end
-            if sunderBuff and sunderBuff.data and sunderBuff.data.vulnPct then
-                local sBonus = sunderBuff.data.vulnPct + ((st.heroId == "H001" and slot == "r" and slv >= 2) and 0.25 or 0)
-                finalAmt = math.floor(finalAmt * (1.0 + sBonus))
-            end
+            finalAmt = amplifyTarget(tgt, finalAmt, (st.heroId == "H001" and slot == "r" and slv >= 2) and .25 or 0)
             local wasAlive = Bridge.Unit.isAlive(tgt)
             local crit = forcedCritMult
             local res = Damage.fire({
@@ -2700,6 +2729,12 @@ function SpireSkills.cast(unit, slot, opts)
         end
     end
 
+    -- 同一施法帧内，主招先结算，飞剑只锁定本次范围里仍存活的敌人。
+    -- 首击若已经触发清场、转职或终局，旧剑位不能跨场次重建。
+    if swordShot and swordShot.set and swordShot.set == st.lotus then
+        swordIndex = Lotus.launch(st, swordShot.x, swordShot.y, swordShot.candidates, swordShot.raw,
+            syncUnitMana, SpireSkills.syncHeroSpec)
+    end
     if totalDealt > 0 then Wave.onSkillHit(st, passiveToken) end
     local highlights
     if (slot == hcfg.combo.opener and st.combo and (st.skills[hcfg.combo.finisher] or 0) > 0)
@@ -2718,7 +2753,7 @@ function SpireSkills.cast(unit, slot, opts)
         pulled = pulled,
         healedAllies = healedAllies,
         stunned = stunned,
-        heartRatio = heartRatio,
+        swordIndex = swordIndex,
         twin = st.heroId == "H008" and slot == "w" and st.flags.si_w_twin_blades or nil,
         unit = unit,
         caster = unit,
