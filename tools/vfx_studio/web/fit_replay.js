@@ -149,7 +149,7 @@ export function areaOutlines(hero, area) {
     const half = area.halfAngle * Math.PI / 180;
     return [[[fromX, fromY], ...arc(fromX, fromY, d, yaw - half, 2 * half)]];
   }
-  if ((hero === "H007" && slot === "q") || (hero === "H015" && slot === "r")) {
+  if ((hero === "H007" && (slot === "q" || slot === "a")) || (hero === "H015" && slot === "r")) {
     const lanes = d && w ? [rotate(fromX, fromY, [[0,-w], [d,-w], [d,w], [0,w]])] : [];
     if (hero === "H007" && r) lanes.push(arc(x, y, r));
     return lanes;

@@ -88,7 +88,8 @@ local function terrainHeightAt(mode, x, y)
 end
 
 local chains = {
-    H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 }},
+    H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 },
+        {slot = "ea", name = "逐风步 → 贯穿普攻", defaultDuration = 2.1} },
     H012 = {
         { slot = "qwe", name = "照影 → 满势剑阵", defaultDuration = 2.5 },
         { slot = "re", name = "逐云惊霆 → 境内飞光", defaultDuration = 3.6, interval = 1.85 },
@@ -140,6 +141,7 @@ end
 
 local function recordSkill(req)
     local heroId = tostring(req.heroId or "H009")
+    local native = req.native or {}
     local slot = string.lower(tostring(req.slot or "r"))
     local targetX = tonumber(req.targetX) or 480.0
     local targetY = tonumber(req.targetY) or 220.0
@@ -772,6 +774,14 @@ local function recordSkill(req)
     end, 20)
 
     EventBus.on("ON_SWORD_FIELD_STEP", Director.playSwordFieldStep, 20)
+    EventBus.on("ON_RANGER_PIERCE", Director.playRangerPierce, 20)
+    EventBus.on("ON_RANGER_PIERCE", function(evt)
+        telemetry.castAreas[#telemetry.castAreas+1] = {
+            time=roundN(simTime), slot="a", phase="impact", fromX=evt.x, fromY=evt.y,
+            x=evt.tx, y=evt.ty, reach=evt.reach, halfWidth=evt.halfWidth, yaw=evt.yaw,
+            remaining=evt.remaining,
+        }
+    end, 15)
     EventBus.on("ON_WAVE_STEP", Director.playWaveStep, 20)
     EventBus.on("ON_WAVE_STEP", function(evt)
         if evt.phase ~= "lock" and evt.phase ~= "impact" and evt.phase ~= "recall" then return end
@@ -818,12 +828,28 @@ local function recordSkill(req)
             { math.cos(baseAng + 1.15) * (baseDist * 0.80), math.sin(baseAng + 1.15) * (baseDist * 0.80) },
         }
     end
+    local rangerAttack = heroId == "H007" and slot == "ea"
+    if rangerAttack and dummyMode == "pack" then
+        local theta = math.atan(targetY,targetX)
+        dummyCoords[2] = {math.cos(theta)*840, math.sin(theta)*840}
+        dummyCoords[3] = {math.cos(theta)*290, math.sin(theta)*290}
+    end
+    local primary
     for idx, pt in ipairs(dummyCoords) do
         local du = makeUnit(12, "n001", pt[1], pt[2], { role = "dummy", heroId = "dummy_" .. idx, hp = 250000 })
+        if idx == 1 then primary = du end
         Entity.register(du, { kind = "enemy", scope = "replay", tags = { enemy = true } })
     end
 
+    local missile
     local function captureFrame()
+        if missile and missile.alive then
+            local t = math.min(1, (simTime-missile.launch)/missile.duration)
+            missile.x, missile.y = primary.x*t, primary.y*t
+            local z0 = terrainHeightAt(terrainMode,0,0)+(native.ulpz or 105)
+            local z1 = terrainHeightAt(terrainMode,primary.x,primary.y)+58
+            missile.z = z0 + t*(z1-z0) + 4*t*(1-t)*missile.distance*(native.uma1 or .12)
+        end
         -- Sync attached effects to their unit positions
         for i = 1, #effectsOrder do
             local e = effectsById[effectsOrder[i]]
@@ -846,6 +872,7 @@ local function recordSkill(req)
                     role = u.role,
                     heroId = u.heroId,
                     modelPath = u.modelPath,
+                    modelScale = u == casterUnit and native.usca or nil,
                     x = roundN(u.x, 2),
                     y = roundN(u.y, 2),
                     z = roundN(tz + (u.flyHeight or 0), 2),
@@ -944,11 +971,30 @@ local function recordSkill(req)
     local function castSlot(key)
         inCastSync = true
         local ok, result, reason = xpcall(function()
+            if rangerAttack and key == "a" then
+                if not primary then return true end
+                -- 只模拟原生攻击前摇和飞行时间，直线筛选、副伤与特效走实际普攻回调。
+                BridgeMock.Unit.setAnimation(casterUnit,"attack")
+                local distance = math.sqrt(primary.x^2 + primary.y^2)
+                local delay, speed = native.udp1 or .285, native.ua1z or 1200
+                local launch = simTime + delay
+                if distance > 0 then
+                    VirtualTimer.after(delay, function()
+                        missile = BridgeEffect.create(native.ua1m or [[ranger\models\KestrelFlight.mdx]],0,0,{yawDeg=initYaw})
+                        missile.launch, missile.duration, missile.distance = launch, distance/speed, distance
+                    end)
+                end
+                VirtualTimer.after(delay + distance/speed, function()
+                    if missile then BridgeEffect.destroy(missile) end
+                    SpireSkills.onBasicHit(casterUnit, primary, casterUnit.dmg or 100)
+                end)
+                return true
+            end
             local skill = Balance.heroes[heroId].skills[key]
             if skill and skill.animation then
                 BridgeMock.Unit.setAnimation(casterUnit, skill.animation)
-                if heroId == "H012" or heroId == "H013" or heroId == "H014" or heroId == "H015" then
-                    casterUnit.animStart = simTime - .22  -- 对齐物编 ucpt 与原生 SPELL_EFFECT
+                if native.ucpt then
+                    casterUnit.animStart = simTime - native.ucpt  -- 对齐物编 ucpt 与原生 SPELL_EFFECT
                 end
             end
             local x, y = targetX, targetY
@@ -1042,6 +1088,7 @@ local function recordSkill(req)
         target = { x = targetX, y = targetY, z = roundN(terrainHeightAt(terrainMode, targetX, targetY), 2) },
         terrainMode = terrainMode,
         dummyMode = dummyMode,
+        cameraDistance = sandRequire("config.spire_rooms_cfg").byId.arena_main.cameraDistance,
         dt = dt,
         duration = duration,
         castOk = castOk,

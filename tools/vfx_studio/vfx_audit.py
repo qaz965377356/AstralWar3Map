@@ -185,6 +185,7 @@ def audit_parsed_model(
 
     # 2. Material / DX9 VFX checks
     checked_txan_tex: set = set()
+    checked_premult_tex: set = set()
     for mat in materials:
         mid = int(mat["id"])
         for lyr in mat.get("layers", []):
@@ -204,6 +205,23 @@ def audit_parsed_model(
                         "将发光材质层改为 FilterMode=4 (AddAlpha / SRC_ALPHA, ONE)",
                     )
                 )
+
+            # Straight-alpha check on AddAlpha (4): premultiplied soft fringes square falloff (alpha^2)
+            if fm == 4 and tid in tex_stats_by_id and tid not in checked_premult_tex:
+                tst = tex_stats_by_id[tid]
+                if tst.get("isReal") and tst.get("isPremultAlpha"):
+                    checked_premult_tex.add(tid)
+                    tpath = textures[tid]["path"] if 0 <= tid < len(textures) else f"TEX[{tid}]"
+                    issues.append(
+                        _issue(
+                            "ADDALPHA_PREMULT_FALLOFF",
+                            "info",
+                            "dx9_vfx",
+                            f"MTLS[{mid}].L{lidx} ({Path(tpath).name})",
+                            "AddAlpha (4) 贴图半透明边缘呈预乘衰减，DX9 SRC_ALPHA, ONE 下会产生 alpha^2 压暗并削弱柔光外圈",
+                            "发光/泛光/星芒贴图建议改为直通白/高饱和 RGB + 独立 Alpha 通道（避免 premultiply_additive）",
+                        )
+                    )
 
             # TXAN U-axis seamless check
             if 0 <= tva_id < len(tex_anims) and _txan_scrolls_u(tex_anims[tva_id]):
@@ -288,15 +306,26 @@ def audit_parsed_model(
                         )
                     )
 
-    # Particle budget check
+    # Particle budget & Tail length check
     est_peak_particles = 0.0
-    for em in parsed.get("emitters", []):
+    for eidx, em in enumerate(parsed.get("emitters", [])):
         rate = _emitter_peak_rate(em)
         life = max(0.0, float(em.get("lifespan", 0.0)))
         if em.get("squirt"):
             est_peak_particles += rate
         else:
             est_peak_particles += rate * life
+        if int(em.get("headOrTail", 0)) in (1, 2) and 0.0 < float(em.get("tailLength", 0.0)) < 0.15:
+            issues.append(
+                _issue(
+                    "PRE2_SHORT_TAIL",
+                    "info",
+                    "dx9_vfx",
+                    f"PRE2[{eidx}]:{em.get('name', '')}",
+                    f"Tail 粒子 tailLength={float(em.get('tailLength', 0.0)):.3f}s 偏短，实机 War3 易缩成小圆点",
+                    "建议将 Tail 拖尾时长设为 0.20～0.45s（高速火花可到 0.6～1.0s）",
+                )
+            )
     if est_peak_particles > 180.0:
         issues.append(
             _issue(

@@ -57,10 +57,10 @@ let renderer = null;
 let overlayCtx = null;
 let fitting = null;
 
-function makeUnitMat4(x, y, z, facingDeg) {
+function makeUnitMat4(x, y, z, facingDeg, scale = 1) {
   const r = ((facingDeg || 0) * Math.PI) / 180;
-  const c = Math.cos(r), s = Math.sin(r);
-  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, x || 0, y || 0, z || 0, 1]);
+  const c = Math.cos(r)*scale, s = Math.sin(r)*scale;
+  return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, scale, 0, x || 0, y || 0, z || 0, 1]);
 }
 
 function lerp(a, b, t) {
@@ -226,6 +226,11 @@ function fitCameraToArena(tx, ty, preset = "combat") {
   state.orbit.dist = distSpan * 1.75;
   applyOrbitPresetAngles();
   const rec = state.replayData;
+  if (preset === "arena" && rec?.cameraDistance) {
+    state.orbit.dist = rec.cameraDistance;
+    syncCamButtons();
+    return;
+  }
   const points = (rec?.telemetry.castAreas || []).flatMap(a => areaOutlines(rec.heroId, a)).flat();
   if (points.length) {
     // Fit the recorded hit areas, including the ends of crosses and long corridors.
@@ -261,8 +266,10 @@ function applyOrbitPresetAngles() {
     state.orbit.yaw = Math.PI * 0.92; state.orbit.pitch = 0.14;
   } else if (state.camPreset === "top") {
     state.orbit.yaw = -Math.PI * 0.5; state.orbit.pitch = 1.46;
+  } else if (state.camPreset === "arena") {
+    state.orbit.yaw = -Math.PI / 2; state.orbit.pitch = 56 * Math.PI / 180;
   } else if (state.camPreset === "combat") {
-    state.orbit.yaw = -Math.PI * 0.58; state.orbit.pitch = (52 * Math.PI) / 180;
+    state.orbit.yaw = -Math.PI * 0.58; state.orbit.pitch = (56 * Math.PI) / 180;
   }
 }
 
@@ -609,7 +616,7 @@ function syncReplayInstances(dtSec, playing) {
       inst.loop = true;
       state.replayPool.set(key, inst);
     }
-    inst.worldMatrix = makeUnitMat4(ux, uy, uz, uFace);
+    inst.worldMatrix = makeUnitMat4(ux, uy, uz, uFace, u0.modelScale);
     selectAnimOnInstance(inst, u0.anim);
     // Repeated ANcl keep-alives and a mid-cast change both reset the unit clock.
     const seq = inst.currentSeq();
@@ -753,7 +760,8 @@ async function runSkillReplay(heroId, slot, preserveCam = false, example = false
   const sel = el("seqSelect");
   sel.innerHTML = `<option value="0">${rec.heroId}:${rec.slot.toUpperCase()} ${rec.skillName} (${rec.duration}s)</option>`;
 
-  if (!preserveCam) fitCameraToArena(tx, ty, "combat");
+  if (!preserveCam) fitCameraToArena(tx, ty, state.camPreset === "arena" ? "arena" : "combat");
+  document.querySelector('[data-cam="arena"]').textContent = `战场 ${rec.cameraDistance}`;
   renderSkillInspector(rec);
   await fitting.bind(rec, example);
 }
@@ -761,6 +769,7 @@ async function runSkillReplay(heroId, slot, preserveCam = false, example = false
 function switchMode(newMode) {
   if (state.mode === newMode) return;
   state.mode = newMode;
+  document.querySelector('[data-cam="arena"]').hidden = newMode !== "skill";
   document.querySelectorAll("#modeBar .seg-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.mode === newMode);
   });
@@ -1047,7 +1056,7 @@ function wireControls() {
     state.simulateAddAlpha = !state.simulateAddAlpha;
     const btn = el("btnAbMode");
     btn.className = "pill-btn " + (state.simulateAddAlpha ? "dx9-sim" : "dx9-true");
-    btn.textContent = state.simulateAddAlpha ? "模拟模式 (FM3→AddAlpha4)" : "DX9 真实混合 (FM3=暗化)";
+    btn.textContent = state.simulateAddAlpha ? "模拟模式 (FM3→AddAlpha4)" : "原材质 · BLP 缩级";
     el("abBanner").classList.toggle("hidden", !state.simulateAddAlpha);
   };
   el("btnAbMode").addEventListener("click", toggleAb);

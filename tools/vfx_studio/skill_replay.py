@@ -15,6 +15,9 @@ REPO_ROOT = STUDIO_DIR.parents[1]
 if str(STUDIO_DIR) not in sys.path:
     sys.path.insert(0, str(STUDIO_DIR))
 
+if str(REPO_ROOT / "docs/py") not in sys.path:
+    sys.path.append(str(REPO_ROOT / "docs/py"))
+
 from mdx_parser import parse_mdx_file  # noqa: E402
 
 
@@ -356,6 +359,17 @@ class SkillReplayClient:
         with self._lock:
             return self._call_locked({"cmd": "list_skills"})
 
+    def _native_fields(self, hero_id):
+        # Isolated fitting archives contain only resources. Use the map's object
+        # data in that case, just as the replay uses the map's Lua skill config.
+        from add_astral_maiden_obj import parse_w3u, W3U_PATH
+        local = self.resource_dir.parent / "map/war3map.w3u"
+        _, tables = parse_w3u((local if local.is_file() else W3U_PATH).read_bytes())
+        keys = {"usca","ucpt","udp1","ua1m","ua1z","uma1","ulpz"}
+        return {key: round(value,6) if isinstance(value,float) else value
+                for row in tables[1] if row["cust"] == hero_id
+                for key,_,value,_ in row["mods"] if key in keys}
+
     def record_skill(
         self,
         hero_id: str,
@@ -370,6 +384,7 @@ class SkillReplayClient:
     ) -> Dict[str, Any]:
         req: Dict[str, Any] = {
             "cmd": "record_skill",
+            "native": self._native_fields(hero_id),
             "heroId": hero_id,
             "slot": slot.lower(),
             "targetX": float(target_x),

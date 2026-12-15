@@ -380,6 +380,10 @@ def _make_handler(backend: VfxStudioBackend):
                     tex_path = (qs.get("path") or [""])[0]
                     repl = int((qs.get("repl") or ["0"])[0])
                     src_kind = (qs.get("source") or ["project"])[0]
+                    if qs.get("format") == ["mips"]:
+                        data = backend._texture_cache(src_kind).texture_bytes(tex_path, repl)
+                        self._send_bytes(data, "application/octet-stream")
+                        return
                     png_bytes = backend.get_texture_png(tex_path, repl_id=repl, source=src_kind)
                     self._send_bytes(png_bytes, "image/png")
                     return

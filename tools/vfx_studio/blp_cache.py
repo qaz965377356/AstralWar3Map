@@ -5,6 +5,7 @@ import hashlib
 import io
 from dataclasses import dataclass
 from pathlib import Path
+import struct
 import sys
 import threading
 import time
@@ -35,6 +36,7 @@ class _Texture:
     status: str
     detail: str
     digest: str
+    levels: tuple
 
 
 class BlpCache:
@@ -157,6 +159,17 @@ class BlpCache:
         """Return (PIL RGBA Image, PNG bytes, float32 [H,W,4] 0..1 array, is_real, valid_blp1)."""
         return self._load(tex_path, replaceable_id).result
 
+    def mipmaps(self, tex_path: str, replaceable_id: int = 0):
+        """Decoded straight RGBA levels, largest first. Stop at the first absent level."""
+        return self._load(tex_path, replaceable_id).levels
+
+    def texture_bytes(self, tex_path: str, replaceable_id: int = 0):
+        # Wire format: u32 width, height, count (little-endian), tightly packed RGBA8.
+        levels = self.mipmaps(tex_path, replaceable_id)
+        h, w = levels[0].shape[:2]
+        return struct.pack("<3I", w, h, len(levels)) + b"".join(
+            np.rint(level * 255).astype(np.uint8).tobytes() for level in levels)
+
     def _load(self, tex_path: str, replaceable_id: int) -> _Texture:
         key = f"{replaceable_id}:{normalize_rel_path(tex_path).lower()}"
         path = self.lookup(tex_path) if tex_path else None
@@ -202,7 +215,17 @@ class BlpCache:
         png_bytes = buf.getvalue()
         arr = np.asarray(img, dtype=np.float32) / 255.0
 
-        entry = _Texture(stamp, (img, png_bytes, arr, is_real, valid_blp1), status, detail, digest)
+        levels = [arr]
+        if valid_blp1:
+            for level in range(1, min(16, max(img.size).bit_length())):
+                if not struct.unpack_from("<I", raw, 92 + 4*level)[0]:
+                    break
+                try:
+                    mip = war3_art.decode_blp1_to_rgba(raw, level=level)
+                except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+                    break
+                levels.append(np.asarray(mip, dtype=np.float32) / 255.0)
+        entry = _Texture(stamp, (img, png_bytes, arr, is_real, valid_blp1), status, detail, digest, tuple(levels))
         with self._cache_lock:
             self._img_cache[key] = entry
             if self._max_images and len(self._img_cache) > self._max_images:
@@ -250,6 +273,17 @@ class BlpCache:
         u_right_mean = float(u_profile[w - edge_cols :].mean())
         u_edge_ratio = min(u_left_mean, u_right_mean) / max(u_mid_mean, 1e-4)
 
+        # Detect premultiplied RGB on soft edges (0.06 < A < 0.48): causes alpha^2 darkening in AddAlpha
+        fringe = (alpha > 0.06) & (alpha < 0.48)
+        if int(fringe.sum()) >= 16:
+            f_max = arr[fringe, :3].max(axis=1)
+            f_a = alpha[fringe]
+            fringe_rgb_ratio = float((f_max / np.maximum(f_a, 1e-4)).mean())
+            is_premult_alpha = bool(float(f_max.mean()) < 0.55 and fringe_rgb_ratio < 1.35)
+        else:
+            fringe_rgb_ratio = 2.0
+            is_premult_alpha = False
+
         stats: Dict[str, Any] = {
             "width": int(w),
             "height": int(h),
@@ -262,6 +296,8 @@ class BlpCache:
             "meanLuma": round(float(luma), 1),
             "meanChroma": round(float(chroma), 1),
             "isNearWhite": bool(luma >= 232.0 and chroma <= 14.0),
+            "isPremultAlpha": is_premult_alpha,
+            "fringeRgbRatio": round(fringe_rgb_ratio, 3),
             "uSeamDiff": round(seam_diff, 4),
             "uMidMean": round(u_mid_mean, 4),
             "uLeftMean": round(u_left_mean, 4),

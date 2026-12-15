@@ -90,6 +90,23 @@ def _make_ground_backdrop(w: int, h: int, ground: str) -> np.ndarray:
     return base
 
 
+def _terrain_rays(cam, terrain):
+    # Inverse of _project_points. Each terrain cell is 128 units in world space.
+    h, w = cam["height"], cam["width"]
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx = (2*(u+.5)/max(w-1, 1)-1)*cam["tanHalf"]*cam["aspect"]
+    dy = (1-2*(v+.5)/max(h-1, 1))*cam["tanHalf"]
+    rays = cam["fwd"] + dx[..., None]*cam["right"] + dy[..., None]*cam["up"]
+    eye = cam["eye"]
+    depth = -eye[2]/rays[..., 2]
+    if terrain == "slope":
+        # Same clamped plane as lua_vfx_sandbox. Also used by the depth test on each terrain.
+        dz = .09*rays[..., 0]+.04*rays[..., 1]
+        depth = (.09*(eye[0]-120)+.04*eye[1]-eye[2])/(rays[..., 2]-dz)
+        depth = (np.clip(eye[2]+depth*rays[..., 2], -48, 64)-eye[2])/rays[..., 2]
+    return rays, depth
+
+
 def _court_backdrop(cam, root: Path, cache: BlpCache, terrain: str) -> np.ndarray:
     """Project the map's Yblm variants onto the replay plane, without lighting or scenery."""
     raw = (root.parent / "map/war3map.w3e").read_bytes()
@@ -102,19 +119,8 @@ def _court_backdrop(cam, root: Path, cache: BlpCache, terrain: str) -> np.ndarra
     _, _, atlas, real, valid = cache.resolve("TerrainArt/Cityscape/City_BlackMarble.blp")
     if not (real and valid) or atlas.shape[1] != atlas.shape[0]*2 or variants.max() >= 16:
         raise ValueError("court requires 16 Yblm variants and an 8 x 4 BLP1 atlas")
-    # Inverse of _project_points. Each terrain cell is 128 units in world space.
-    h, w = cam["height"], cam["width"]
-    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
-    dx = (2*u/max(w-1, 1)-1)*cam["tanHalf"]*cam["aspect"]
-    dy = (1-2*v/max(h-1, 1))*cam["tanHalf"]
-    rays = cam["fwd"] + dx[..., None]*cam["right"] + dy[..., None]*cam["up"]
+    rays, depth = _terrain_rays(cam, terrain)
     eye = cam["eye"]
-    depth = -eye[2]/rays[..., 2]
-    if terrain == "slope":
-        # Same clamped plane as lua_vfx_sandbox. Only the projected backdrop changes.
-        dz = .09*rays[..., 0]+.04*rays[..., 1]
-        depth = (.09*(eye[0]-120)+.04*eye[1]-eye[2])/(rays[..., 2]-dz)
-        depth = (np.clip(eye[2]+depth*rays[..., 2], -48, 64)-eye[2])/rays[..., 2]
     x = (eye[0]+rays[..., 0]*depth-ox)/128
     y = (eye[1]+rays[..., 1]*depth-oy)/128
     idx = variants[np.floor(y).astype(int) % ny, np.floor(x).astype(int) % nx]
@@ -209,6 +215,35 @@ def blend_dx9_pixels(
     return dst
 
 
+def _bilinear(tex, u, v, wrap):
+    def axis(coord, size, tiled):
+        px = coord*size - .5
+        lo = np.floor(px).astype(np.int32)
+        weight = (px-lo).astype(np.float32)[:,None]
+        if tiled:
+            return lo % size, (lo+1) % size, weight
+        return lo.clip(0,size-1), (lo+1).clip(0,size-1), weight
+    x0,x1,fx = axis(u,tex.shape[1],wrap[0])
+    y0,y1,fy = axis(v,tex.shape[0],wrap[1])
+    return ((1-fy)*((1-fx)*tex[y0,x0]+fx*tex[y0,x1])
+            + fy*((1-fx)*tex[y1,x0]+fx*tex[y1,x1]))
+
+
+def _sample_texture(texture, u, v, footprint_x, footprint_y):
+    # Affine screen gradients per triangle approximate GPU derivatives. The RGB and
+    # alpha channels are filtered independently, including for AddAlpha brushes.
+    levels, wrap = texture
+    h,w = levels[0].shape[:2]
+    rho = max(1., math.hypot(w*footprint_x[0],h*footprint_x[1]),
+              math.hypot(w*footprint_y[0],h*footprint_y[1]))
+    lod = min(len(levels)-1, math.log2(rho))
+    i = int(lod)
+    color = _bilinear(levels[i],u,v,wrap)
+    if lod > i:
+        color += (lod-i)*(_bilinear(levels[i+1],u,v,wrap)-color)
+    return color
+
+
 def _rasterize_triangle(
     fb: np.ndarray,
     zbuf: np.ndarray,
@@ -277,16 +312,13 @@ def _rasterize_triangle(
     u = (w0 * (uv0[0] * iz0) + w1 * (uv1[0] * iz1) + w2 * (uv2[0] * iz2)) * z
     v = (w0 * (uv0[1] * iz0) + w1 * (uv1[1] * iz1) + w2 * (uv2[1] * iz2)) * z
 
-    th, tw, _ = tex_arr.shape
-    if wrap_uv:
-        tu = np.mod(u[mask], 1.0)
-        tv = np.mod(v[mask], 1.0)
-    else:
-        tu = np.clip(u[mask], 0.0, 0.9999)
-        tv = np.clip(v[mask], 0.0, 0.9999)
-    ix = np.clip((tu * (tw - 1)).astype(np.int32), 0, tw - 1)
-    iy = np.clip((tv * (th - 1)).astype(np.int32), 0, th - 1)
-    sampled = tex_arr[iy, ix]  # (K, 4)
+    def gradient(i):
+        a, b = uv1[i]-uv0[i], uv2[i]-uv0[i]
+        return ((a*(y2-y0)-b*(y1-y0))*inv_a, (b*(x1-x0)-a*(x2-x0))*inv_a)
+    du, dv = gradient(0), gradient(1)
+    if isinstance(tex_arr, np.ndarray):
+        tex_arr = ((tex_arr,), (wrap_uv, wrap_uv))
+    sampled = _sample_texture(tex_arr, u[mask], v[mask], (du[0],dv[0]), (du[1],dv[1]))
 
     src_a = sampled[:, 3] * alpha_mul
     if filter_mode == 1:
@@ -300,7 +332,9 @@ def _rasterize_triangle(
         src_rgb = sampled[keep, :3] * tint_rgb[None, :] * shade_factor
         src_a_sel = src_a[keep]
     else:
-        if filter_mode == 3:
+        if filter_mode in (0,5,6):
+            keep = np.ones_like(src_a, dtype=bool)
+        elif filter_mode == 3:
             # FilterMode 3 ignores alpha fade (SRC_COLOR, ONE), skip only when fully hidden
             if alpha_mul <= 0.004:
                 return
@@ -318,7 +352,7 @@ def _rasterize_triangle(
 
     dst = fb[my, mx]
     out_rgb = blend_dx9_pixels(dst, src_rgb, src_a_sel, filter_mode, simulate_addalpha=simulate_addalpha)
-    fb[my, mx] = out_rgb
+    fb[my, mx] = np.minimum(1., out_rgb)
 
     writes_depth = (filter_mode in (0, 1)) and (not no_depth_set)
     if writes_depth:
@@ -515,10 +549,10 @@ def render_model_frame(
     geoa_by_gid = {int(ga["geosetId"]): ga for ga in parsed.get("geosetAnims", [])}
 
     # Pre-resolve textures
-    tex_arrs: Dict[int, np.ndarray] = {}
+    tex_arrs: Dict[int, tuple] = {}
     for tex in textures:
-        _im, _png, arr, _real, _ok = blp_cache.resolve(tex.get("path", ""), int(tex.get("replaceableId", 0)))
-        tex_arrs[int(tex["id"])] = arr
+        levels = blp_cache.mipmaps(tex.get("path", ""), int(tex.get("replaceableId", 0)))
+        tex_arrs[int(tex["id"])] = levels, (tex["wrapWidth"],tex["wrapHeight"])
 
     # Sun light direction (War3 front-top-left directional light)
     light_dir = np.array([0.48, -0.42, 0.77], dtype=np.float32)
@@ -781,7 +815,7 @@ def render_vfx_sheet(
     draw.text((12, 12), title, fill=(242, 214, 138), font=f_title)
 
     row_specs = (
-        [("DX9 真实 (暗石板)", "slate", False), ("模拟 AddAlpha(4) (暗石板)", "slate", True)]
+        [("原材质 (暗石板)", "slate", False), ("模拟 AddAlpha(4) (暗石板)", "slate", True)]
         if ab_addalpha
         else [("War3 DX9 · 暗色星渊石板", "slate", False), ("War3 DX9 · 明亮青草地", "grass", False)]
     )
@@ -1038,10 +1072,10 @@ def _collect_instance_draw_items(
     tex_anims = parsed.get("texAnims", [])
     geoa_by_gid = {int(ga["geosetId"]): ga for ga in parsed.get("geosetAnims", [])}
 
-    tex_arrs: Dict[int, np.ndarray] = {}
+    tex_arrs: Dict[int, tuple] = {}
     for tex in textures:
-        _im, _png, arr, _real, _ok = blp_cache.resolve(tex.get("path", ""), int(tex.get("replaceableId", 0)))
-        tex_arrs[int(tex["id"])] = arr
+        levels = blp_cache.mipmaps(tex.get("path", ""), int(tex.get("replaceableId", 0)))
+        tex_arrs[int(tex["id"])] = levels, (tex["wrapWidth"],tex["wrapHeight"])
 
     for gs in parsed.get("geosets", []):
         gid = int(gs["id"])
@@ -1206,8 +1240,9 @@ def render_skill_storyboard(
     frame_indices: Optional[List[int]] = None,
     framing: Optional[Tuple[float, float, float]] = None,
     guides: bool = True,
+    arena_camera: bool = False,
 ) -> Image.Image:
-    """Render a 5-frame 3D Arena Storyboard from a Live-Lua skill replay recording."""
+    """Render a 3D Arena Storyboard from a Live-Lua skill replay recording."""
     frames = recording.get("frames", [])
     if not frames:
         raise ValueError("Recording contains no frames")
@@ -1216,6 +1251,7 @@ def render_skill_storyboard(
     # Persistent wing/lamp anchors and elemental status marks outlive the cast.
     # Pick the actual contacts rather than five evenly spaced idle frames.
     highlights = {
+
         ("H007", "wq"): (.04, .25, .49, .66, .82),
         ("H010", "w"): (.10, .40, .50, .65, .85, 1.15),
         ("H012", "re"): (.40, 1.0, 1.90, 2.07, 2.35),
@@ -1232,6 +1268,10 @@ def render_skill_storyboard(
         ("H015", "e"): (.10, .20, .35, .50, .65),
     }
     kit = (recording.get("heroId"), recording.get("slot"))
+    if kit == ("H007","ea"):
+        areas = recording["telemetry"]["castAreas"]
+        hit = next((a["time"] for a in areas if a["slot"]=="a"),1.3)
+        highlights[kit] = (.10, .83, (.885+hit)/2, hit+.02, hit+.11, hit+.21, hit+.35)
     active_idxs = [i for i, f in enumerate(frames) if f.get("effects")]
     if frame_indices:
         pick_idxs = frame_indices
@@ -1265,10 +1305,12 @@ def render_skill_storyboard(
     cy = float(tgt["y"]) * 0.48
     cz = float(tgt.get("z", 0.0)) * 0.5 + 48.0
     span = max(460.0, math.hypot(float(tgt["x"]), float(tgt["y"])) * 1.35)
-    if kit[0] == "H007" and kit[1] in ("q", "wq"):
+    if kit[0] == "H007" and kit[1] in ("q", "wq", "ea"):
         direction = math.atan2(tgt["y"], tgt["x"])
         cx, cy = 404 * math.cos(direction), 404 * math.sin(direction)
         span = max(span, 1170.)
+    elif kit[0] == "H007" and kit[1] in ("w","r"):
+        cx, cy, span = tgt["x"]*.74, tgt["y"]*.74, 1310.
     elif kit == ("H010", "w"):
         cx, cy, span = float(tgt["x"]), float(tgt["y"]), 980.
     elif kit == ("H013", "r"):
@@ -1288,7 +1330,11 @@ def render_skill_storyboard(
     pitch = math.radians(46.0)
     dist = span * 1.48
     eye = (cx - dist * math.cos(pitch) * 0.18, cy - dist * math.cos(pitch) * 0.98, cz + dist * math.sin(pitch))
-    cam = _build_camera(eye, (cx, cy, cz), 38.0, cell, cell, near_clip=8.0, far_clip=8000.0)
+    if arena_camera:
+        cx, cy, cz = tgt["x"]*.48, tgt["y"]*.48, 45.
+        dist, pitch = recording["cameraDistance"], math.radians(56.)
+        eye = (cx,cy-dist*math.cos(pitch),cz+dist*math.sin(pitch))
+    cam = _build_camera(eye, (cx, cy, cz), 34. if arena_camera else 38., cell, cell, near_clip=8.0, far_clip=8000.0)
     light_dir = np.array([0.48, -0.42, 0.77], dtype=np.float32)
     light_dir /= float(np.linalg.norm(light_dir))
 
@@ -1323,10 +1369,11 @@ def render_skill_storyboard(
 
     backdrop = (_court_backdrop(cam, resource_root, blp_cache, recording["terrainMode"])
                 if ground == "court" else _make_ground_backdrop(cell, cell, ground))
+    _, terrain_depth = _terrain_rays(cam, recording.get("terrainMode","flat"))
     for ci, fidx in enumerate(pick_idxs):
         fr = frames[fidx]
         fb = backdrop.copy()
-        zbuf = np.full((cell, cell), 1e9, dtype=np.float32)
+        zbuf = terrain_depth.copy()
         draw_items: List[Tuple[int, float, tuple]] = []
 
         # Collect caster hero model
@@ -1335,7 +1382,7 @@ def render_skill_storyboard(
             pm = parsed_cache.get(mp)
             if pm is not None:
                 tms, srange = _pick_seq_for_anim(pm, u.get("anim", "stand"), float(u.get("animAgeSec", fr["t"])))
-                wm = _unit_world_mat4(u["x"], u["y"], u["z"], u.get("facingDeg", 0.0), 1.0)
+                wm = _unit_world_mat4(u["x"], u["y"], u["z"], u.get("facingDeg", 0.0), u.get("modelScale", 1.0))
                 _collect_instance_draw_items(draw_items, pm, blp_cache, cam, light_dir, tms, srange, wm)
 
         # Collect all active custom VFX models
@@ -1446,6 +1493,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--terrain", default="slope", choices=("flat", "slope"), help="Terrain mode for --skill replay")
     parser.add_argument("--dummy", default="single", choices=("single", "pack", "none"), help="Target dummy setup for --skill")
     parser.add_argument("--ground", default="slate", choices=("slate", "grass", "stone", "black", "court"))
+    parser.add_argument("--arena-camera", action="store_true", help="Use the configured arena distance and WebGL battle view")
     parser.add_argument("--no-guides", action="store_true", help="Hide replay aim lines, dummy markers and text")
     parser.add_argument("--cell", type=int, default=256, help="Cell resolution per frame (default 256)")
     parser.add_argument("--out", default="/tmp/vfx_preview", help="Output directory for PNG inspection sheets")
@@ -1472,7 +1520,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     target_x=tx, target_y=ty, terrain_mode=args.terrain, dummy_mode=args.dummy,
                 )
                 img = render_skill_storyboard(rec, root, blp_cache, cell=args.cell, ground=args.ground,
-                                              guides=not args.no_guides)
+                                              guides=not args.no_guides, arena_camera=args.arena_camera)
                 out_name = f"skill__{hero_id.strip()}_{slot.strip().lower()}_{args.terrain}.png"
                 img.save(out_dir / out_name)
                 au = rec["audit"]

@@ -104,8 +104,10 @@ export function setupFitting(state, { ensureRuntime, sync, refreshCatalog, runRe
   const pick = id => el(id).value;
   const originalTrack = rec => {
     const paths = [...new Set(rec.frames.flatMap(f => f.effects.map(e => e.modelPath)))];
-    const preferred = rec.heroId === "H007"
-      ? paths.find(p => (rec.slot === "e" ? /WindCrease|RangerGaleTrap/ : /RangerWindLance|RangerPierceBeam/).test(p)) : null;
+    const rangerTracks = {ea: /KestrelPierce/, e: /WindCrease|RangerGaleTrap/,
+      w: /KestrelRime/, r: /KestrelSunfall/};
+    const track = rangerTracks[rec.slot] || /RangerWindLance|RangerPierceBeam/;
+    const preferred = rec.heroId === "H007" ? paths.find(p => track.test(p)) : null;
     return [paths, preferred || paths.find(p => state.runtimeCache.get(p)) || paths[0] || ""];
   };
 

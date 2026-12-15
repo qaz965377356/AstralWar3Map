@@ -12,7 +12,7 @@
     <div class="brand">
       <span class="brand-gem">◆</span>
       <span class="brand-title">War3 VFX &amp; Hero Studio</span>
-      <span class="brand-sub">MDX800 · DX9 60fps</span>
+      <span class="brand-sub">MDX800 · DX9 近似预览</span>
     </div>
 
     <div class="toolbar-group" id="modeBar">
@@ -21,14 +21,15 @@
     </div>
 
     <div class="toolbar-group">
-      <button id="btnAbMode" class="pill-btn dx9-true" title="快捷键 B：切换 War3 真实 Additive(3)=SRC_COLOR² 与模拟 AddAlpha(4)=SRC_ALPHA 对比">
-        DX9 真实混合 (FM3=暗化)
+      <button id="btnAbMode" class="pill-btn dx9-true" title="快捷键 B：切换 War3 Additive(3)=SRC_COLOR² 与模拟 AddAlpha(4)=SRC_ALPHA 对比">
+        原材质 · BLP 缩级
       </button>
     </div>
 
     <div class="toolbar-group" id="cameraBar">
       <span class="tb-label">相机</span>
-      <button class="seg-btn active" data-cam="combat" title="快捷键 1">War3 56°</button>
+      <button class="seg-btn active" data-cam="combat" title="快捷键 1">近看 56°</button>
+      <button class="seg-btn" data-cam="arena" hidden title="使用主战场配置距离，俯角和视场为近似值。实际亮度和遮挡须在游戏内确认">战场距离</button>
       <button class="seg-btn" data-cam="front" title="快捷键 2">正面</button>
       <button class="seg-btn" data-cam="side" title="快捷键 3">侧面</button>
       <button class="seg-btn" data-cam="back" title="快捷键 4">背面</button>
@@ -143,6 +144,7 @@
             <span>游侠试装</span>
             <button class="tl-btn" data-example="q">Q 飞矢</button>
             <button class="tl-btn" data-example="e">E 风环</button>
+            <button class="tl-btn" data-example="ea">E → 普攻</button>
             <button class="tl-btn" data-example="wq">W → Q</button>
           </div>
           <details class="fit-library">

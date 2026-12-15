@@ -446,7 +446,7 @@ html, body {
 #fitCard textarea { display: block; resize: vertical; }
 #fitStatus { color: #7dd3fc; font-size: 11px; line-height: 1.6; padding: 7px 0; overflow-wrap: anywhere; }
 #fitStatus.error { color: #fca5a5; }
-.fit-examples { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--gold); }
+.fit-examples { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; margin-top: 8px; color: var(--gold); }
 .fit-examples .tl-btn { padding: 4px 6px; }
 .event-strip {
   display: flex; align-items: center; gap: 5px; padding: 5px 6px;
@@ -488,7 +488,7 @@ summary { color: #a7bddb; cursor: pointer; font-size: 11px; }
 @media (min-width: 1500px) {
   .workspace { grid-template-columns: 310px 1fr 340px; }
 }
-@media (max-width: 2000px) {
+@media (max-width: 2220px) {
   body { display: flex; flex-direction: column; }
   .topbar { height: auto; min-height: 46px; padding: 6px 10px; flex-wrap: wrap; gap: 6px 12px; flex-shrink: 0; }
   .workspace { flex: 1; min-height: 0; height: auto; }

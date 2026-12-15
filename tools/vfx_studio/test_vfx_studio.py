@@ -30,6 +30,100 @@ from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
 from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
 
 
+class TestKestrel(unittest.TestCase):
+    def test_ranger_native_draw_and_release(self):
+        from add_astral_maiden_obj import W3A_PATH, W3U_PATH, parse_w3u, w3a_lib
+        rows = parse_w3u(W3U_PATH.read_bytes())[1][1]
+        unit = {m[0]:m[2] for row in rows if row["cust"]=="H007" for m in row["mods"]}
+        self.assertTrue(unit["ua1m"].endswith("KestrelFlight.mdx"))
+        self.assertEqual(unit["ua1z"],1200)
+        self.assertAlmostEqual(unit["udp1"],.285)
+        self.assertAlmostEqual(unit["ucpt"],.22)
+        rows = w3a_lib.parse_w3a(W3A_PATH.read_bytes())[1][1]
+        tip = next(m[4] for row in rows if row["cust"]=="A043" for m in row["mods"] if m[0]=="aub1")
+        self.assertIn("贯穿",tip)
+        model = parse_mdx_file(RESOURCE_DIR/"ranger/models/WindKestrel.mdx",RESOURCE_DIR)
+        bones = {b["name"]:b for b in model["bones"]}
+        self.assertTrue(4500 <= model["stats"]["triangles"] <= 6500)
+        for seq in model["seqs"]:
+            if not seq["name"].startswith("Attack"):
+                continue
+            lo,hi = seq["start"],seq["end"]
+            def point(name,ms):
+                bone = bones[name]
+                mat = eval_node_matrices(model,lo+ms,(lo,hi))[bone["objectId"]]
+                return (mat @ np.array([*bone["pivot"],1]))[:3]
+            self.assertLess(np.linalg.norm(point("String",285)-point("HandR",285)),1.)
+            self.assertGreater(np.linalg.norm(point("String",308)-point("String",285)),15.)
+            self.assertLess(np.linalg.norm(point("Bow",285)-point("HandL",285)),.01)
+
+    def test_ranger_ea(self):
+        client = SkillReplayClient()
+        self.addCleanup(client.close)
+        for mode in ("pack","single","none"):
+            rec = client.record_skill("H007","ea",terrain_mode="slope",dummy_mode=mode)
+            self.assertEqual(rec["errors"]+rec["audit"]["issues"],[])
+            self.assertEqual(rec["cameraDistance"],2380)
+            caster = next(u for u in rec["frames"][0]["units"] if u["role"]=="caster")
+            self.assertEqual((caster["modelScale"],caster["animAgeSec"]),(1.15,.22))
+            events = rec["telemetry"]
+            self.assertFalse(events["leakedEffects"])
+            hits = [h["target"] for h in events["hitEvents"] if h["time"]>0]
+            self.assertEqual(hits, ["dummy_3","dummy_2"] if mode=="pack" else [])
+            shots = [a for a in events["castAreas"] if a["slot"]=="a"]
+            self.assertEqual(len(shots),int(mode!="none"))
+            if shots:
+                self.assertEqual((shots[0]["reach"],shots[0]["halfWidth"],shots[0]["remaining"]),(1000,68,4))
+                flight = [e["x"] for f in rec["frames"] for e in f["effects"]
+                          if e["modelPath"].endswith("KestrelFlight.mdx")]
+                self.assertGreater(flight[-1]-flight[0],300)
+                self.assertIn("ranger/models/KestrelPierce.mdx",rec["modelsUsed"])
+
+    def test_authored_mips_straight_alpha_and_wrap(self):
+        from render_preview import _sample_texture, _terrain_rays, _build_camera
+        cache = BlpCache(RESOURCE_DIR)
+        for path in ["ranger/textures/KestrelCoat.blp","ranger/textures/KestrelLight.blp"]:
+            levels = cache.mipmaps(path)
+            wire = cache.texture_bytes(path)
+            self.assertEqual(struct.unpack_from("<3I",wire),(*levels[0].shape[1::-1],len(levels)))
+            self.assertEqual(levels[-1].shape,(1,1,4))
+            self.assertEqual(len(wire),12+sum(level.size for level in levels))
+        upper = np.array([[[1.,0.,0.,0.],[0.,0.,1.,1.]]])
+        lower = np.array([[[0.,1.,0.,1.]]])
+        def sample(wrap,du):
+            return _sample_texture(((upper,lower),(wrap,False)),np.array([0.]),np.array([.5]),(du,0),(0,0))[0]
+        np.testing.assert_allclose(sample(True,0),[.5,0,.5,.5])
+        np.testing.assert_allclose(sample(False,0),[1,0,0,0])
+        np.testing.assert_allclose(sample(True,1),[0,1,0,1])
+        cam = _build_camera((0,-900,1300),(0,0,0),34,64,64)
+        rays,z = _terrain_rays(cam,"slope")
+        x,y,h = (cam["eye"]+rays*z[...,None]).transpose(2,0,1)
+        np.testing.assert_allclose(h,np.clip(.09*(x-120)+.04*y,-48,64),atol=.001)
+
+    def test_preview_track_isolation_and_fast_bursts(self):
+        from software_eval import sample_quat, sample_scalar
+        import shutil, subprocess
+        track = {"keys":[{"t":500,"v":[1.,0.,0.,0.]}]}
+        self.assertEqual(sample_quat(track,0,[],(0,400)),(0,0,0,1))
+        self.assertEqual(sample_scalar({"keys":[{"t":501,"v":1}]},0,0,[],(0,400)),0)
+        if not shutil.which("node"):
+            self.skipTest("Node not available")
+        js = (STUDIO_DIR/"web/mdx_scene.js").read_text("utf8") + """
+import assert from 'node:assert/strict';
+assert.deepEqual(sampleQuat({keys:[{t:500,v:[1,0,0,0]}]},0,[],0,400),[0,0,0,1]);
+const rt = new MdxModelRuntime({geosets:[],nodes:[],seqs:[{start:0,end:500}],
+  emitters:[{squirt:true,tracks:{KP2E:{keys:[{t:7,v:4},{t:8,v:0},{t:45,v:3},{t:46,v:0}]}}}]});
+const scene = new SceneInstance(rt);
+scene.step(.025);
+assert.equal(scene.emitterStates[0].particles.length,4);
+scene.step(.025);
+assert.equal(scene.emitterStates[0].particles.length,7);
+scene.seekTo(67);
+assert.equal(scene.emitterStates[0].particles.length,7);
+"""
+        subprocess.run(["node","--input-type=module"],input=js,text=True,check=True)
+
+
 class TestAssetWorkshop(unittest.TestCase):
     def test_summary_uses_same_chunk_counts_as_full_parser(self):
         from mdx_parser import MdxParseError, summarize_mdx
@@ -880,7 +974,18 @@ class TestMdxParserAndColors(unittest.TestCase):
                      "SwordImmortal", "AstralMaiden", "DeepSeekWhale", "Jinhsi", "YeShunguang"):
             m = parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{stem}.mdx")), RESOURCE_DIR)
             seqs = {s["name"]: s for s in m["seqs"]}
-            for name in ("Attack - 1", "Attack - 2", "Spell", "Spell Channel"):
+            # Only test native contacts that exist. H011 is explicitly auto-only.
+            actions = ["Attack - 1", "Attack - 2"]
+            if stem != "Jinhsi":
+                actions += ["Spell", "Spell Channel"]
+            else:
+                self.assertTrue({"Spell","Spell Channel"} <= seqs.keys())
+                client = SkillReplayClient()
+                try:
+                    self.assertNotIn("H011", [h["heroId"] for h in client.list_skills()["heroes"]])
+                finally:
+                    client.close()
+            for name in actions:
                 seq = seqs[name]
                 lo, hi = seq["start"], seq["end"]
                 attack = name.startswith("Attack")
@@ -941,6 +1046,70 @@ class TestMdxParserAndColors(unittest.TestCase):
         self.assertAlmostEqual(parsed["geosetAnims"][0]["color"][0], 0.9, places=4)
         self.assertAlmostEqual(parsed["geosetAnims"][0]["kgac"]["keys"][0]["v"][0], 0.9, places=4)
         self.assertAlmostEqual(parsed["geosetAnims"][0]["kgac"]["keys"][0]["v"][2], 0.2, places=4)
+
+
+class TestVoidRail(unittest.TestCase):
+    def test_charge_does_not_light_path_and_white_flash_inverts(self):
+        from software_eval import sample_scalar
+
+        model = parse_mdx_file(RESOURCE_DIR / "common/models/VoidRailPierce.mdx")
+        tracks = {g["geosetId"]: g["kgao"] for g in model["geosetAnims"]}
+        spine = next(b["objectId"] for b in model["bones"] if b["name"] == "Spine")
+        layers = [g for g in model["geosets"] if g["matrixGroups"] == [[spine]]]
+
+        def opacity(g, ms):
+            return sample_scalar(tracks[g["id"]], ms, 1, [], (0, 4720))
+
+        self.assertTrue(layers)
+        for g in layers:
+            for t in (708, 1888, 3030):
+                self.assertEqual(opacity(g, t), 0)
+        # Two matching volumes are shaded differently. The bright impact flash
+        # holds 68ms (~4 frames @60fps) then inverts cleanly to the dark void silhouette.
+        shells = [g for g in layers if g["maxExtent"][0] == 920 and g["triangleCount"] == 256]
+        modes = {model["materials"][g["materialId"]]["layers"][0]["filterMode"]: g for g in shells}
+        self.assertGreater(opacity(modes[4], 3045), .9)
+        self.assertGreater(opacity(modes[4], 3080), .9)
+        self.assertEqual(opacity(modes[4], 3100), 0)
+        self.assertGreater(opacity(modes[2], 3100), .9)
+
+    def test_wind_envelope_and_particle_lifetimes(self):
+        cache = BlpCache(RESOURCE_DIR)
+        for path, stop in [("common/models/VoidRailPierce.mdx", 4720),
+                           ("ranger/models/RangerWindLance.mdx", 820)]:
+            model = parse_mdx_file(RESOURCE_DIR / path)
+            self.assertEqual(model["version"], 800)
+            self.assertEqual(set(model["stats"]["filterModes"]), {"2", "4"})
+            self.assertGreaterEqual(model["seqs"][0]["duration"], stop)
+            # DX9 no-bloom compensation: seamless TXAN flow, straight-alpha glow textures, real tailLength
+            self.assertTrue(model.get("texAnims"), f"{path} missing TXAN flow track")
+            rep = audit_parsed_model(model, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+            codes = {iss["code"] for iss in rep["issues"]}
+            self.assertEqual(rep["errors"], 0, rep["issues"])
+            self.assertEqual(rep["warnings"], 0, rep["issues"])
+            self.assertNotIn("ADDALPHA_PREMULT_FALLOFF", codes)
+            self.assertNotIn("PRE2_SHORT_TAIL", codes)
+            particles = model["emitters"]
+            self.assertTrue(any(p["name"] == "Afterglow" for p in particles))
+            self.assertTrue(any(p["name"] in ("Fletching", "Dew") for p in particles))
+            for particle in particles:
+                if particle["headOrTail"] in (1, 2):
+                    self.assertGreaterEqual(particle["tailLength"], 0.20)
+                keys = particle["tracks"]["KP2E"]["keys"]
+                last = max(i for i, key in enumerate(keys) if key["v"] > 0)
+                self.assertLessEqual(keys[last+1]["t"] + 1000*particle["lifespan"], stop)
+            if path.startswith("ranger/"):
+                self.assertEqual(model["stats"]["geomMin"][:2], [0, -127])
+                self.assertEqual(model["stats"]["geomMax"][:2], [273, 127])
+
+        # Negative audit checks: premultiplied AddAlpha texture and short Tail emitter must surface info cues
+        bad = copy.deepcopy(parse_mdx_file(RESOURCE_DIR / "common/models/VoidRailPierce.mdx"))
+        bad["textures"][1]["path"] = r"common\textures\CommonRibbonTrail.blp"
+        bad["emitters"][1]["tailLength"] = 0.048
+        bad_rep = audit_parsed_model(bad, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        bad_codes = {iss["code"] for iss in bad_rep["issues"]}
+        self.assertIn("ADDALPHA_PREMULT_FALLOFF", bad_codes)
+        self.assertIn("PRE2_SHORT_TAIL", bad_codes)
 
 
 class TestDx9BlendingAndAudit(unittest.TestCase):
@@ -1259,7 +1428,13 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 cache = BlpCache(root)
                 for file in root.rglob("*.mdx"):
                     rep = audit_parsed_model(parse_mdx_file(file, root), cache, resource_root=root)
-                    self.assertEqual(rep["issues"], [], file.name)
+                    # Isolated exports must preserve the source diagnostics, including
+                    # legacy straight-alpha advice. Never accept a new issue or warning.
+                    original = RESOURCE_DIR / file.relative_to(root)
+                    source = audit_parsed_model(parse_mdx_file(original, RESOURCE_DIR), backend.blp_cache,
+                                                resource_root=RESOURCE_DIR)
+                    self.assertEqual(rep["issues"], source["issues"], file.name)
+                    self.assertTrue(all(issue["severity"] == "info" for issue in rep["issues"]), file.name)
                 for card in manifest["cards"]:
                     self.assertEqual((root / card["path"]).read_bytes()[:4], b"BLP1")
 

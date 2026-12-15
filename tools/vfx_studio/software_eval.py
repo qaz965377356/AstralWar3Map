@@ -90,8 +90,9 @@ def sample_scalar(
     if seq_range is not None and int(track.get("globalSeqId", -1)) < 0:
         s0, s1 = seq_range
         in_seq = [k for k in keys if s0 <= k["t"] <= s1]
-        if in_seq:
-            keys = in_seq
+        if not in_seq:
+            return default
+        keys = in_seq
     k0, k1, u = _find_bracket(keys, tt)
     if int(track.get("lineType", 1)) == 0 or k0 is k1:
         return float(k0["v"])
@@ -112,8 +113,9 @@ def sample_vec3(
     if seq_range is not None and int(track.get("globalSeqId", -1)) < 0:
         s0, s1 = seq_range
         in_seq = [k for k in keys if s0 <= k["t"] <= s1]
-        if in_seq:
-            keys = in_seq
+        if not in_seq:
+            return default
+        keys = in_seq
     k0, k1, u = _find_bracket(keys, tt)
     v0 = k0["v"]
     if int(track.get("lineType", 1)) == 0 or k0 is k1:
@@ -139,8 +141,9 @@ def sample_quat(
     if seq_range is not None and int(track.get("globalSeqId", -1)) < 0:
         s0, s1 = seq_range
         in_seq = [k for k in keys if s0 <= k["t"] <= s1]
-        if in_seq:
-            keys = in_seq
+        if not in_seq:
+            return (0.0, 0.0, 0.0, 1.0)
+        keys = in_seq
     k0, k1, u = _find_bracket(keys, tt)
     v0 = k0["v"]
     q0 = (float(v0[0]), float(v0[1]), float(v0[2]), float(v0[3]))
@@ -293,17 +296,12 @@ def eval_particles_pre2(
         # Sample spawn timestamps
         spawn_times: List[float] = []
         if squirt:
-            # Burst at start of active rate key or seq start
-            burst_t = float(s0)
-            burst_n = int(round(float(em.get("emissionRate", 0.0))))
-            if rate_tr and rate_tr.get("keys"):
-                for k in rate_tr["keys"]:
-                    if s0 <= k["t"] <= t_ms and float(k["v"]) > 0:
-                        burst_t = float(k["t"])
-                        burst_n = int(round(float(k["v"])))
-                        break
-            if burst_t <= t_ms <= burst_t + life_ms:
-                spawn_times = [burst_t] * min(48, max(0, burst_n))
+            keys = (rate_tr or {}).get("keys") or [{"t": s0, "v": em.get("emissionRate", 0)}]
+            for key in keys:
+                at = float(key["t"])
+                if win_start <= at <= t_ms and sample_scalar(vis_tr, at, 1., global_seqs, seq_range) > .5:
+                    count = min(60, max(0, round(key["v"])), 220-len(spawn_times))
+                    spawn_times.extend([at]*count)
         else:
             step_ms = 28.0
             cur = win_start
@@ -403,7 +401,7 @@ def eval_particles_pre2(
                     vdir = cur_vel / vlen
                 else:
                     vdir = ez_n
-                tail_d = max(half * 2.2, min(260.0, vlen * 0.08 * max(0.3, tail_len)))
+                tail_d = max(half * 1.15, min(260.0, vlen * max(0.02, tail_len) * 0.28))
                 side = np.cross(vdir, cam_right)
                 if np.linalg.norm(side) < 1e-4:
                     side = np.cross(vdir, cam_up)

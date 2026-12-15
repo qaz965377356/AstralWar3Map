@@ -266,7 +266,7 @@ export class WebGLVfxRenderer {
 
   ensureTexture(texSpec, bustToken = "") {
     const src = texSpec.source || "";
-    const key = `${src}:${texSpec.replaceableId || 0}:${texSpec.path || ""}:${bustToken}`;
+    const key = `${src}:${texSpec.wrapWidth}:${texSpec.wrapHeight}:${texSpec.replaceableId || 0}:${texSpec.path || ""}:${bustToken}`;
     if (this.textures.has(key)) return this.textures.get(key);
     const gl = this.gl;
     const tex = this._createSolidTex([180, 180, 180, 255]);
@@ -277,22 +277,33 @@ export class WebGLVfxRenderer {
       this.textures.delete(oldest);
     }
 
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
+    const query = new URLSearchParams({
+      path: texSpec.path || "", repl: texSpec.replaceableId || 0,
+      source: src || "project", v: bustToken, format: "mips",
+    });
+    // Keep authored BLP mipmaps and straight RGB even in transparent texels.
+    fetch(`/api/texture?${query}`).then(response => {
+      if (!response.ok) throw new Error(`texture HTTP ${response.status}`);
+      return response.arrayBuffer();
+    }).then(bytes => {
       if (this.textures.get(key) !== tex) return;
+      const header = new DataView(bytes);
+      let w = header.getUint32(0,true), h = header.getUint32(4,true), pos = 12;
+      const count = header.getUint32(8,true);
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.generateMipmap(gl.TEXTURE_2D);
+      for (let i=0; i<count; i++) {
+        const pixels = new Uint8Array(bytes, pos, w*h*4);
+        gl.texImage2D(gl.TEXTURE_2D, i, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        pos += pixels.byteLength;
+        w = Math.max(1,w>>1);
+        h = Math.max(1,h>>1);
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, count-1);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, texSpec.wrapWidth === false ? gl.CLAMP_TO_EDGE : gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, texSpec.wrapHeight === false ? gl.CLAMP_TO_EDGE : gl.REPEAT);
-    };
-    const srcParam = src ? `&source=${encodeURIComponent(src)}` : "";
-    const url = `/api/texture?path=${encodeURIComponent(texSpec.path || "")}&repl=${texSpec.replaceableId || 0}&v=${encodeURIComponent(bustToken)}${srcParam}`;
-    img.src = url;
+    }).catch(err => console.warn("BLP", texSpec.path, err));
     return tex;
   }
 
@@ -300,12 +311,8 @@ export class WebGLVfxRenderer {
     const gl = this.gl;
     const fm = (simulateAddAlpha && filterMode === 3) ? 4 : filterMode;
     gl.enable(gl.DEPTH_TEST);
-    if (fm === 0) {
-      gl.disable(gl.BLEND);
-      gl.depthMask(true);
-    } else if (fm === 1) {
-      gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (fm === 0 || fm === 1) {
+      gl.disable(gl.BLEND); // Alpha-tested pixels already passed the discard threshold.
       gl.depthMask(true);
     } else if (fm === 2) {
       gl.enable(gl.BLEND);
@@ -605,7 +612,7 @@ export class WebGLVfxRenderer {
           } else if (em.headOrTail === 1) {
             const vl = Math.hypot(p.vx, p.vy, p.vz) || 1;
             const dx = p.vx / vl, dy = p.vy / vl, dz = p.vz / vl;
-            const tLen = Math.max(half * 2.2, Math.min(260, vl * 0.08 * Math.max(0.3, em.tailLength || 1)));
+            const tLen = Math.max(half * 1.15, Math.min(260, vl * Math.max(0.02, em.tailLength ?? 0.3) * 0.28));
             // Cross vel with camera forward
             let sx = dy * camera.fwd[2] - dz * camera.fwd[1];
             let sy = dz * camera.fwd[0] - dx * camera.fwd[2];

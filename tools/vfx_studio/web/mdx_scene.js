@@ -157,7 +157,8 @@ function resolveKeys(track, tMs, globalSeqs, seqStart, seqEnd) {
         last = i;
       }
     }
-    if (first >= 0) keys = keys.slice(first, last + 1);
+    if (first < 0) return null; // Do not borrow tracks from adjacent animations.
+    keys = keys.slice(first, last + 1);
   }
   if (tt <= keys[0].t) return [keys[0], keys[0], 0];
   if (tt >= keys[keys.length - 1].t) return [keys[keys.length - 1], keys[keys.length - 1], 0];
@@ -237,7 +238,7 @@ export class SceneInstance {
     this.emitterStates = (runtime.data.emitters || []).map(() => ({
       accum: 0,
       particles: [],
-      squirtDone: false,
+      lastBurst: -Infinity,
     }));
     this.ribbonStates = (runtime.data.ribbons || []).map(() => ({
       samples: [],
@@ -259,7 +260,7 @@ export class SceneInstance {
     for (const es of this.emitterStates) {
       es.accum = 0;
       es.particles.length = 0;
-      es.squirtDone = false;
+      es.lastBurst = -Infinity;
     }
     for (const rs of this.ribbonStates) {
       rs.samples.length = 0;
@@ -289,7 +290,7 @@ export class SceneInstance {
       }
     }
     if (wrapped) {
-      for (const es of this.emitterStates) es.squirtDone = false;
+      for (const es of this.emitterStates) es.lastBurst = -Infinity;
     } else if (this.lastSeqIndex === this.seqIndex && this.timeMs < this.lastTimeMs - 40) {
       this.resetDynamicEffects();
     }
@@ -447,17 +448,21 @@ export class SceneInstance {
       const rate = sampleScalar(tracks.KP2E, tMs, em.emissionRate || 0, gseqs, s0, s1);
 
       let toSpawn = 0;
-      if (vis > 0.5 && rate > 0.01) {
-        if (em.squirt) {
-          if (!st.squirtDone) {
-            toSpawn = Math.min(60, Math.round(rate));
-            st.squirtDone = true;
+      if (em.squirt) {
+        // A 1 ms KP2E pulse can fall entirely between two display frames.
+        const bursts = tracks.KP2E?.keys || [{t:s0, v:rate}];
+        for (const k of bursts) {
+          if (k.t < s0 || k.t > tMs || k.t <= st.lastBurst || k.v <= 0) continue;
+          st.lastBurst = k.t;
+          if (tMs-k.t < (em.lifespan || .5)*1000 &&
+              sampleScalar(tracks.KP2V, k.t, 1, gseqs, s0, s1) > .5) {
+            toSpawn = Math.min(60, toSpawn + Math.round(k.v));
           }
-        } else {
-          st.accum += rate * dtSec;
-          toSpawn = Math.min(24, Math.floor(st.accum));
-          st.accum -= toSpawn;
         }
+      } else if (vis > 0.5 && rate > 0.01) {
+        st.accum += rate * dtSec;
+        toSpawn = Math.min(24, Math.floor(st.accum));
+        st.accum -= toSpawn;
       }
 
       const exl = Math.hypot(m[0], m[1], m[2]) || 1;
