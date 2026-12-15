@@ -1,4 +1,4 @@
-"""Idempotent native objects for H013–H015, the two gatekeepers and the web scout."""
+"""Idempotent native objects for H013–H016, the two gatekeepers and the web scout."""
 import subprocess
 
 from add_jinhsi_obj import alib, ulib, W3A_PATH, W3U_PATH, ROOT
@@ -8,6 +8,7 @@ from build_spire_regalia import kits
 HEROES = {
     "H013": ("H008", "Nocturne", .88, "Warden", "A079"),
     "H014": ("H009", "Lamplighter", 1.38, "Sorceress", "A084"),
+    "H016": ("H008", "Kotori", .82, "Sorceress", "A094"),
     "H015": ("H008", "Sesshomaru", 1.12, "HeroBladeMaster", "A089"),
 }
 ENEMIES = {
@@ -20,7 +21,7 @@ ENEMIES = {
 def properties():
     script = """
 local c = dofile("scripts/config/spire_balance_cfg.lua")
-for _, id in ipairs({"H013","H014","H015"}) do
+for _, id in ipairs({"H013","H014","H015","H016"}) do
     local h = c.heroes[id]
     local b, p = h.base, h.perLevel
     print(id,h.name,h.primary:upper(),b.hp,b.mp,b.str,b.agi,b.int,b.spd,b.armor,b.atkInterval,
@@ -36,20 +37,22 @@ def unit_values(mods, vt, **fields):
         ulib.set_u_mod(mods, key, val, vt=vt)
 
 
-def build():
+def build(only=None):
     uv, units = ulib.parse_w3u(W3U_PATH.read_bytes())
     av, abilities = alib.parse_w3a(W3A_PATH.read_bytes())
     spells = kits()
     # Keep the legacy two kits' mechanics intact and refresh only the command-card text.
     by_id = {r["cust"]: r["mods"] for r in abilities[1]}
     for hero, _, slot, aid, _, name, text, cooldown, cost, *_ in spells:
-        if hero != "H012":
+        if only or hero != "H012":
             continue
         for key, value in dict(anam=name, atp1=f"{name} [|cffffd880{slot.upper()}|r]",
                                aub1=text + f"|n|n|cff8fcaff法力 {cost}    冷却 {float(cooldown):g} 秒|r").items():
             alib.set_mod(by_id[aid], key, value, vt=3, lvl=int(key != "anam"), col=0)
     alib.set_mod(by_id["A074"], "aub1", "Q、W 命中积攒剑势。满势接 Q 或常态 R 进入明心境。境内 E 贯穿，R 收招。", vt=3, lvl=1, col=0)
     for hid, title, primary, hp, mp, strength, agi, intel, speed, armor, cd, ps, pa, pi, passive, tip in properties():
+        if only and only != hid:
+            continue
         base, model, scale, voice, innate = HEROES[hid]
         rows = [r for r in spells if r[0] == hid]
         assert "".join(r[2] for r in rows) == "qwer"
@@ -68,11 +71,14 @@ def build():
             targeted = float(reach) > 0
             order = (["shockwave", "blink", "blizzard", "rainoffire"] if targeted else
                      ["roar", "thunderclap", "divineshield", "fanofknives"])[i]
+            # Keep the axe swing / landing / last round visible through contact.
+            # R is a detached emplacement. Its animation is reasserted by the Lua timeline.
+            follow = {"q": .36, "w": .90, "e": .76}.get(slot, .20) if hid == "H016" else .20
             fields = dict(aani=anim.replace(" ", ","), aart=art, anam=name, ahky=slot.upper(), abpx=i,
                           atp1=f"{name} [|cffffd880{slot.upper()}|r]",
                           aub1=text + f"|n|n|cff8fcaff法力 {cost}    冷却 {float(cooldown):g} 秒|r",
                           acdn=float(cooldown), amcs=int(cost), aran=float(reach), aare=float(radius),
-                          Ncl6=order, aord=order, Ncl1=.20, Ncl2=2 if targeted else 0,
+                          Ncl6=order, aord=order, Ncl1=follow, Ncl2=2 if targeted else 0,
                           # 本地预瞄替代 Channel 的圆形光标，保留可见和独立施法标记。
                           Ncl3=17 if targeted else 1)
             for mod in channel:
@@ -84,6 +90,8 @@ def build():
                              aart=rf"common\icons\PASBTN{hid}.blp").items():
             alib.set_mod(mods, key, val, vt=3, lvl=int(key in ("atp1", "aub1")), col=0)
     for uid, (original, model, name, icon) in ENEMIES.items():
+        if only:
+            continue
         row = next((r for r in units[1] if r["cust"] == uid), None)
         if row is None:
             row = dict(orig=original, cust=uid, mods=[])
@@ -101,8 +109,9 @@ def build():
     alib.parse_w3a(raw_a)
     W3U_PATH.write_bytes(raw_u)
     W3A_PATH.write_bytes(raw_a)
-    print("H013-H015 A075-A089 U0SW U0FR nWeb OK")
+    print(only or "H013-H016 A075-A094 U0SW U0FR nWeb", "OK")
 
 
 if __name__ == "__main__":
-    build()
+    import sys
+    build("H016" if "--kotori" in sys.argv else None)

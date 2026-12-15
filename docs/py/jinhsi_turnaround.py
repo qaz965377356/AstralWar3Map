@@ -1,6 +1,6 @@
 """H011 body-only rebuild. Coordinates follow the project's 01-model orthographic plate.
 Work in plate pixels (depth, screen right, row). +X forward, +Z up at export.
-The original H011 sequence timings and bone order are kept. No ability or FX output.
+The original attack contacts and bone order are kept. No ability or FX output.
 """
 from pathlib import Path
 import argparse, sys, math
@@ -570,10 +570,64 @@ def rig(sword):
                       (5666,.94),(8000,.94),(8333,1.15),(9833,1.18),(11833,1.18),(12166,.0001)]
     return bones
 
+
+def cast_motion(spec):
+    """Keys in local XYZ degrees. Native ucpt = 220 ms. Only R uses Lua flight."""
+    from mdx_parser import parse_mdx_bytes
+    bones = spec["bones"]
+    # Chest, left/right upper arm and forearm, thighs, knees, head.
+    poses = {
+        "Spell Throw": [(8,21,29), (29,-32,22), (8,-17,8), (-35,27,-16), (-8,-22,-9),
+                        (8,-54,7), (0,67,0), (-5,32,-6), (0,7,0), (-7,-18,-23)],
+        "Spell": [(0,-11,0), (47,-12,5), (9,-17,5), (-47,-12,-5), (-9,-17,-5),
+                  (3,-21,0), (0,40,0), (-2,-3,0), (0,6,0), (0,-9,0)],
+        "Spell Slam": [(0,6,22), (38,21,8), (12,-14,10), (6,-68,-10), (13,-18,-4),
+                       (6,-24,1), (0,46,0), (-2,7,0), (0,6,0), (0,-8,-18)],
+        "Spell Channel": [(0,-9,-9), (3,-35,-16), (-27,-79,-13), (-3,-35,16), (27,-79,13),
+                          (3,-30,5), (0,51,0), (-4,-7,0), (0,10,0), (0,14,10)],
+    }
+    for name,start,end,*_ in SEQS:
+        if name not in poses:
+            continue
+        slash = name == "Spell Throw"
+        height = {"Spell Throw":-10, "Spell":39, "Spell Slam":22, "Spell Channel":0}[name]
+        # A counterturn at 110 ms, a crisp contact, then cloth follows the wrists.
+        keys = [(0,0), (110,-.34), (220,1), (370,.94), (570,.54), (800,0), (end-start,0)]
+        def track(bid, field, values):
+            bone = bones[bid]
+            keep = [k for k in bone.get(field,[]) if not start <= k[0] <= end]
+            bone[field] = sorted(keep+[(start+t,*v) for t,v in values])
+        for i,angles in zip((3,6,7,8,9,10,11,12,13,4),poses[name]):
+            track(i,"rot",[(t,tuple(a*(max(0,w) if i in (10,11,12,13) else w) for a in angles)) for t,w in keys])
+        track(1,"rot",[(t,(0,0,(-11 if slash else 4)*w)) for t,w in keys])
+        track(2,"rot",[(t,(0,3*w,6*w if slash else 0)) for t,w in keys])
+        track(0,"trn",[(t,(0,0,(-3 if t==110 else height*max(w,0)))) for t,w in keys])
+        for i in (5,16,17,18,19,20,21,22,23):
+            side = 1 if i in (16,18,19,22) else -1
+            track(i,"rot",[(t,(side*w*9,w*(29 if slash else 13),side*w*9))
+                           for t,w in [(0,0),(125,-.1),(295,1),(485,.4),(680,-.12),(810,0),(end-start,0)]])
+        track(14,"scl",[(0,(.0001,)),(95,(.94 if slash else .0001,)),(470,(.94 if slash else .0001,)),
+                         (640,(.0001,)),(end-start,(.0001,))])
+        if slash:
+            track(14,"rot",[(0,(0,15,-40)),(110,(0,83,-10)),(220,(15,71,53)),
+                            (370,(0,95,127)),(570,(0,80,145)),(end-start,(0,0,0))])
+            # Bake the free blade onto the moving hand; other sequences keep the floating blade.
+            mdx = parse_mdx_bytes(codec.compile_model(spec)[1])
+            grip = np.array((*world(17,-136,464),1))
+            pivot = np.array(bones[14]["pivot"])
+            samples = []
+            for t in sorted({*range(0,801,25),110,220,370,570,end-start}):
+                mat = studio.eval_node_matrices(mdx,start+t,(start,end))
+                local = np.linalg.solve(mat[0],mat[9] @ grip)
+                samples.append((t,tuple(local[:3]-pivot)))
+            track(14,"trn",samples)
+
+
 SEQS=[("Stand",0,2000,False),("Stand Ready",2333,4000,False),("Walk",4333,5333,False,320.),
       ("Attack - 1",5666,6666,True),("Attack - 2",7000,8000,True),
-      ("Spell",8333,9500,True),("Spell Channel",9833,11833,False),
-      ("Death",12166,13666,True),("Dissipate",14000,15800,True),("Decay",14000,15800,True)]
+      ("Spell",8333,9500,True),("Spell Channel",9833,11833,True),
+      ("Death",12166,13666,True),("Dissipate",14000,15800,True),("Decay",14000,15800,True),
+      ("Spell Throw",16100,17100,True),("Spell Slam",17400,18400,True)]
 def build(dst):
     global detailed
     tex=textures(dst)
@@ -592,7 +646,8 @@ def build(dst):
         if portrait:
             spec["cameras"]=[portrait_camera((53,-8,109.7),(0,0,105.3),.51)]
         else:
-            spec['geoset_anims']=[dict(geoset_id=i,alpha=[(0,1.),(13200,1.),(15600,0.)]) for i in range(len(gs))]
+            spec['geoset_anims']=[dict(geoset_id=i,alpha=[(0,1.),(13200,1.),(15600,0.),(16100,1.),(18400,1.)]) for i in range(len(gs))]
+            cast_motion(spec)
             inject_standard_parts(spec,sockets={"Weapon":(14,sword),"Hand Left":(7,world(17,133,456)),
                 "Hand Right":(9,world(17,-133,456)),"Head":(4,world(0,0,144)),
                 "Overhead":(4,world(0,0,46))},collision=((0,0,57),45))

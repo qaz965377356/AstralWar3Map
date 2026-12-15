@@ -33,6 +33,7 @@ PROJECT_ALIASES = {
     "windkestrel": "H007 逐风游侠",
     "nocturne": "H013 鸦翎",
     "lamplighter": "H014 弥萝",
+    "kotori": "H016 第五精灵·五河琴里",
     "sesshomaru": "H015 杀生丸",
     "windcrease": "wind_crease 风环",
 }
@@ -92,6 +93,7 @@ class LibraryCatalog:
         self._aliases = {row["path"]: row for row in read_index(Path(__file__).parent, "vault_aliases.csv")}
         self._curated = {}
         self._vault_names = {}
+        self._vault_external = set(VAULT_EXTERNAL)
         self._study_types = {
             normalize_rel_path(row["path"]).lower():
                 {"character_unit": "hero", "prop_scene": "prop"}.get(row.get("subcategory"), "effect")
@@ -107,8 +109,16 @@ class LibraryCatalog:
         }
         names = self.vault / "catalog.json"
         if names.is_file():
-            rows = json.loads(names.read_text(encoding="utf-8-sig")).get("assets", [])
+            payload = json.loads(names.read_text(encoding="utf-8-sig"))
+            rows = payload.get("assets", [])
             self._vault_names = {normalize_rel_path(row["path"]).lower(): row for row in rows}
+            extra_ext = payload.get("external_textures", [])
+            self._vault_external = set(VAULT_EXTERNAL) | {
+                normalize_rel_path(p).lower() for p in extra_ext if p
+            }
+
+    def vault_external_refs(self):
+        return set(self._vault_external)
 
     def _label(self, source: str, rel: str):
         return (self._vault_names if source == "vault" else self._curated).get(rel.lower(), {})

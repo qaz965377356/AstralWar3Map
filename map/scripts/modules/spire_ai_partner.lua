@@ -405,7 +405,7 @@ function AIPartner.step(dt, opts)
         local hid = _partner.heroId
         if hid == "H014" then
             castOrder = { "q", "w", "r", "e" }
-        elseif hid == "H015" then
+        elseif hid == "H015" or hid == "H016" then
             castOrder = { "w", "q", "e", "r" }
         elseif hid == "H013" then
             castOrder = selfHpPct < .60 and { "e", "w", "q", "r" } or { "w", "q", "r" }
@@ -413,10 +413,15 @@ function AIPartner.step(dt, opts)
         for i = 1, #castOrder do
             local s = castOrder[i]
             local safe = true
-            if hid == "H013" and s == "w" then
+            if (hid == "H013" or hid == "H016") and s == "w" then
                 for j = 1, #kept do
                     local zone = kept[j]
                     if dist(castTx, castTy, zone.x, zone.y) <= zone.radius + 40 then safe = false end
+                end
+            elseif hid == "H016" and s == "q" then
+                -- 等跳砸实际命中后再接斧击。
+                for _, job in ipairs(casterState.waveJobs or {}) do
+                    if job.slot == "w" and not job.cancelled then safe = false end
                 end
             elseif hid == "H014" and casterState.lamp then
                 local lamp = casterState.lamp

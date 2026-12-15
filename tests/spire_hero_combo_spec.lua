@@ -19,12 +19,18 @@ local function arena(id)
     end
     local lampImpact
     w.load("core.event_bus").on("ON_WAVE_STEP", function(event)
-        if event.unit == hero and event.slot == "w" and event.phase == "impact" then lampImpact = event end
+        if event.unit == hero and (event.slot == "w" or id == "H016") and event.phase == "impact" then lampImpact = event end
     end, 1)
     local function cast(key, pool, x, y)
         lampImpact = nil
+        if id == "H016" and key == "w" and not x then x = 120 end
         local ok, res = skills.cast(hero, key, {tx = x or 220, ty = y or 0, enemies = pool, allies = {hero}})
         assert(ok, id .. " " .. key .. " " .. tostring(res))
+        if id == "H016" then
+            assert(not res.combo and not lampImpact)
+            w.step(cfg.heroes[id].skills[key].step * .05)
+            return assert(lampImpact, "Kotori combo requires actual contact")
+        end
         if id == "H014" and key == "w" then
             assert(not res.combo and not lampImpact, "W waits for actual impact")
             w.step(0.20)
@@ -67,12 +73,14 @@ for _, level in ipairs({1,3}) do
     st.skills.e, st.skills.w = level, level
     local u = enemy(190,0)
     cast("e", {u})
-    assert(seen.BloodPlate and not seen.Mend)
-    assert((find("RiftSeal") ~= nil) == (level == 3))
+    assert(seen.BloodAegis[1].unit == hero and not seen.BloodReturn)
+    assert((find("BloodNova") ~= nil) == (level == 3))
     cast("w", {u})
-    assert(find(level == 3 and "Collapse" or "Fissures"))
+    assert(find("Earthfall") and find(level == 3 and "Grasp" or "Rupture"))
+    assert(not find(level == 3 and "Rupture" or "Grasp"))
     cast("q", {u})
-    assert(find("Fault") and seen.Mend[1].unit == hero)
+    assert(find("SunRend") and seen.BloodReturn[1].unit == hero)
+    assert(not find("RiftCoda") and not seen.RiftSpark)
 end
 do
     local w, api, hero, _, enemy, cast = arena("H004")
@@ -101,10 +109,33 @@ for _, dragon in ipairs({true,false}) do
         local beam = assert(find("Breath")).scale
         assert(beam.scaleX == 1 and beam.scaleY == 1 and not find("EmberSeal"))
     else
-        assert(find("EmberSeal") and find("Talon") and not find("Breath"))
+        assert(find("EmberSeal") and find("DragonTalon") and not find("Breath"))
     end
     cast("w", {u})
     assert((seen.Recharge ~= nil) == not dragon)
+end
+-- Track every landing, including delayed ones. polar takes distance before yaw.
+for _, slot in ipairs({"w","r"}) do
+    local w, _, _, st, enemy, cast = arena("H005")
+    st.dragonForm, st.skills.r = true, 1
+    local landings, tx, ty, caldera = {}, 170, -90, false
+    local timed = w.B.Effect.timed
+    w.B.Effect.timed = function(path,x,y,...)
+        assert(not path:find("Spines.mdx",1,true))
+        if path:find("Caldera.mdx",1,true) then caldera = true end
+        if path:find("Molten.mdx",1,true) then
+            local d = math.sqrt((x-tx)^2+(y-ty)^2)
+            assert(d > 60 and d < (slot=="w" and 310 or 440))
+            for _,p in ipairs(landings) do assert((p[1]-x)^2+(p[2]-y)^2 > 80^2) end
+            landings[#landings+1] = {x,y}
+        end
+        return timed(path,x,y,...)
+    end
+    watch(w)
+    cast(slot, {enemy(tx,ty)}, tx, ty)
+    for i=1,20 do w.step(.05) end
+    assert(#landings == (slot=="w" and 3 or 6))
+    assert(caldera == (slot=="r"))
 end
 for _, twin in ipairs({true,false}) do
     local w, skills, hero, st, enemy, cast = arena("H008")

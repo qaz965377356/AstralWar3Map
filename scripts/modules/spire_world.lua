@@ -63,6 +63,7 @@ local _tempEffects = {}     -- 临时持久特效集合（key=fx, val=单调序�
 local _pendingTimers = {}   -- 待清理的定时器集合（key=timer, val=单调序号）
 local _worldSeq = 0
 local _fountains = {}
+local _visitors = {}
 local _travelReady = {}
 local _worldTime = 0
 -- 底面由 W3E 原生地砖承载。立体镶件各自以本地中心为锚，不依赖相机或地面 image。
@@ -98,6 +99,8 @@ local function drawCourt(room)
 end
 
 local function clearFountains()
+    for i = 1, #_visitors do Bridge.Unit.remove(_visitors[i].unit) end
+    _visitors = {}
     for i = 1, #courtProps do scenery.destroy(courtProps[i]) end
     courtProps = {}
     for i = 1, #_fountains do
@@ -315,11 +318,54 @@ function SpireWorld.spawnRoomProps(roomId, roomKind)
     end
 end
 
+-- 只用中立被动的普通单位和原生移动，不注册英雄、敌人或额外计时器。
+local function spawnVisitors(visitors)
+    if not visitors or not Bridge.Unit.issueMove then return end
+    for i = 1, #visitors do
+        local cfg = visitors[i]
+        local start = cfg.route[1]
+        local u = Bridge.Unit.create(Bridge.Player.get(15), cfg.id, start[1], start[2], cfg.facing)
+        if u and u ~= 0 then
+            if Bridge.Unit.removeGuardPosition then Bridge.Unit.removeGuardPosition(u) end
+            _visitors[#_visitors + 1] = { unit = u, cfg = cfg, index = 1, wait = cfg.pause }
+        end
+    end
+end
+
+local function tickVisitors(dt)
+    for i = 1, #_visitors do
+        local v = _visitors[i]
+        local route = v.cfg.route
+        if Bridge.Unit.isAlive(v.unit) then
+            if v.wait then
+                v.wait = v.wait - dt
+                if v.wait <= 0 then
+                    v.index = v.index % #route + 1
+                    local dest = route[v.index]
+                    Bridge.Unit.issueMove(v.unit, dest[1], dest[2])
+                    v.x, v.y = Bridge.Unit.getXY(v.unit)
+                    v.wait, v.stuck = nil, 0
+                end
+            else
+                local x, y = Bridge.Unit.getXY(v.unit)
+                local dest = route[v.index]
+                -- 到站小憩。若连续三秒没有进展则改走下一站，避免反复下令打断步态。
+                v.stuck = (x-v.x)^2 + (y-v.y)^2 < 8^2 and v.stuck + dt or 0
+                v.x, v.y = x, y
+                if (x-dest[1])^2 + (y-dest[2])^2 <= 64^2 or v.stuck >= 3 then
+                    v.wait = v.cfg.pause
+                end
+            end
+        end
+    end
+end
+
 ---实体圣泉独立管理，避免铭牌混入需要坐标和索引的传送门数组。
 function SpireWorld.spawnArenaFountains(room)
     clearFountains()
     if not room or not room.fountains then return end
     if room.courtArt then drawCourt(room) end
+    spawnVisitors(room.visitors)
     for i = 1, #room.fountains do
         local f = room.fountains[i]
         local u = Bridge.Unit.create(Bridge.Player.get(15), room.fountainUnit, f.x, f.y, 270)
@@ -564,6 +610,7 @@ function SpireWorld.tick(dt, modeState)
         return
     end
     _worldTime = _worldTime + dt
+    tickVisitors(dt)
     -- 1. 检测主角是否步入北侧传送门（<= 165 码触发；若全队任一玩家仍有未完成三选一则暂缓切房）
     if #_activePortals > 0 and type(_onPortalEntered) == "function" then
         local Draft = require "systems.draft_system"
@@ -675,6 +722,7 @@ function SpireWorld.init(opts)
             fromY = evt.fromY,
             element = evt.element,
             giantSword = evt.giantSword,
+            sealCount = evt.sealCount,
             fullSwordForce = evt.fullSwordForce,
             dragonForm = evt.dragonForm,
             parallelQ = evt.parallelQ,

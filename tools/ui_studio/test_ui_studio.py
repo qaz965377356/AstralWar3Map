@@ -107,10 +107,9 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
                 self.assertNotIn("spire_top_banner", frames)
                 if hid == "H011" and scene == "skills":
                     visible = "\n".join(f.get("text") or "" for f in frames.values())
-                    for slot in "QWER":
-                        self.assertIn(f"[{slot}] 技能位待改造", visible)
-                    self.assertNotIn("自动解锁", visible)
-                    self.assertNotIn("升级 +1", visible)
+                    for title in ("踏光斩","游龙护身","贯日龙息","岁龙天降"):
+                        self.assertIn(title, visible)
+                    self.assertNotIn("技能位待改造", visible)
                 if scene == "draft":
                     self.assertEqual(frames["draft_modal_title"]["font"], r"resource\ui\spire_serif.ttf")
                     self.assertIn("oracle.blp", frames["draft_modal_card_1_fill"]["texture"])

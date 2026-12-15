@@ -37,9 +37,9 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         cls.client.close()
 
     def test_catalog_completeness(self) -> None:
-        self.assertEqual(len(self.catalog["heroList"]), 11)
-        self.assertNotIn("H011", self.catalog["heroes"])
-        self.assertFalse(any(b.get("hero") == "H011" for b in self.catalog["blessings"]))
+        self.assertEqual(len(self.catalog["heroList"]), 13)
+        self.assertIn("H011", self.catalog["heroes"])
+        self.assertTrue(any(b.get("hero") == "H011" for b in self.catalog["blessings"]))
         self.assertEqual([hero["id"] for hero in self.catalog["heroList"]], self.catalog["heroOrder"])
         self.assertEqual(len(self.catalog["relics"]), 35)
         self.assertEqual(len(self.catalog["synergyOrder"]), 5)
@@ -91,6 +91,10 @@ class TestDamageCalcAndVerification(unittest.TestCase):
             ("H014", "w", False, {}, ["b_h014_w"], [0.2]),
             ("H014", "w", True, {}, ["b_h014_w"], [0.2, 0.6]),
             ("H014", "r", False, {}, [], [0.4, 1.3, 2.2]),
+            ("H016", "q", True, {}, ["b_h016_q"], [.30, .30]),
+            ("H016", "w", False, {}, [], [.85]),
+            ("H016", "e", False, {}, [], [0, .35, .70]),
+            ("H016", "r", False, {}, ["b_h016_r"], [2.35, 2.75]),
             ("H015", "q", False, {}, [], [0, 1, 2]),
             ("H015", "q", True, {}, [], [0, 0, 2]),
             ("H015", "e", False, {"x": 5}, [], [.05]),

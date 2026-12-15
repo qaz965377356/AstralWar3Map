@@ -36,12 +36,8 @@ local VFX = {
     lotusVerdict  = [[swordimmortal\models\LotusVerdict.mdx]],
     lotusContact  = [[swordimmortal\models\LotusContact.mdx]],
     -- 斗神·破军 H001
-    wlChargePrev  = [[warlord\models\WarlordChargePreview.mdx]],
-    heavyCleave   = [[common\models\VfxSlashHeavyCleave.mdx]],
-    wlCleave      = [[warlord\models\WarlordCleaveArc.mdx]],
     wlQuake       = [[warlord\models\WarlordQuakeRing.mdx]],
     wlBlood       = [[warlord\models\WarlordBloodAura.mdx]],
-    wlUlt         = [[warlord\models\WarlordCataclysm.mdx]],
     -- 逐风游侠·希尔维娅 H007
     rgDraw        = [[ranger\models\KestrelDraw.mdx]],
     rgArrow       = [[ranger\models\KestrelPierce.mdx]],
@@ -89,7 +85,6 @@ local VFX = {
 
 -- 单次短动画，随模型自行消散。连招只在首个有效交点播放，避免按敌群数量增殖。
 local signatures = {
-    H001 = [[common\models\RiftCoda.mdx]],
     H004 = [[common\models\AegisCoda.mdx]],
     H005 = [[common\models\EmberCoda.mdx]],
     H007 = [[common\models\GaleCoda.mdx]],
@@ -99,7 +94,6 @@ local signatures = {
 }
 
 local sparks = {
-    H001 = [[common\models\RiftSpark.mdx]],
     H004 = founder("Fracture"),
     H005 = [[common\models\EmberSpark.mdx]],
     H007 = founder("Rime"),
@@ -130,6 +124,7 @@ local SFX = {
 local _timers = {}
 local _handles = {}
 local _anchors = {}
+local _kotori = { w = {}, r = {} }
 local _seq = 0
 
 local function nextSeq()
@@ -326,6 +321,7 @@ end
 
 function Director.clearAll()
     _anchors = {}
+    _kotori = { w = {}, r = {} }
     local timerPairs = {}
     for th, ord in pairs(_timers) do
         timerPairs[#timerPairs + 1] = { h = th, ord = ord }
@@ -399,56 +395,46 @@ end
 -- ============================================================================
 -- 2. 斗神·破军 (H001)
 -- ============================================================================
+local function forge(name)
+    return [[warlord\forge\]] .. name .. ".mdx"
+end
+
 local function playWarlord(caster, slot, tx, ty, opts)
     local hx, hy = getUnitXY(caster, tx, ty)
-    local deg = resolveVisualYaw(caster, hx, hy, tx, ty, opts)
-
+    local ox, oy = opts.fromX or hx, opts.fromY or hy
+    local deg = resolveVisualYaw(caster, ox, oy, tx, ty, opts)
+    -- 四招均在施法事件内结算。主轮廓同步出现，余光由模型自身收尾。
     if slot == "q" then
-        local waveScale = (opts.actualRadius or 340) / 218
-        timed(founder("Fault"), tx, ty, .28, {yawDeg = deg})
-        if opts.combo and (opts.healed or 0) > 0 then
-            onUnit(founder("Mend"), caster, "origin", .78)
+        sfx(SFX.cleave, tx, ty, .05)
+        timed(forge("SunRend"), tx, ty, .66, {yawDeg=deg, scale=(opts.actualRadius or 340)/340})
+        if opts.combo then
+            if (opts.healed or 0) > 0 then
+                onUnit(forge("BloodReturn"), caster, "origin", .73, {core=true})
+            end
+            floatText("|cffffdf91" .. opts.combo.name .. " ×" .. opts.combo.count .. "|r",
+                      opts.combo.x, opts.combo.y, "ffdf91")
         end
-        after(0.16, function()
-            sfx(SFX.cleave, tx, ty, 0.05)
-            sfx(SFX.slice, tx, ty, 0.05)
-            timed(VFX.wlCleave, tx, ty, 0.65, { scale = waveScale, yawDeg = deg })
-            floatText("|cffff6633断岳蓄力斩！|r", tx, ty, "ff6633")
-        end)
     elseif slot == "w" then
-        sfx(SFX.slam, tx, ty, 0.05)
-        sfx(SFX.quake, tx, ty, 0.05)
-        local dx, dy = tx - (opts.fromX or tx), ty - (opts.fromY or ty)
-        if dx*dx + dy*dy > 64*64 then
-            timed(VFX.wlChargePrev, opts.fromX, opts.fromY, 0.35, {
-                yawDeg = angleDeg(opts.fromX, opts.fromY, tx, ty), scale = 0.92 })
+        local reach = math.sqrt((tx-ox)^2 + (ty-oy)^2)
+        if reach > 64 then
+            pathFx(forge("LeapTrace"), ox, oy, deg, reach, 46,
+                   {length=600, width=46, duration=.36, height=math.min(1, reach/360)})
         end
-        timed(founder(opts.pulled and "Collapse" or "Fissures"), tx, ty, .53, (opts.actualRadius or 300)/185)
-        timed(founder("RiftSeal"), tx, ty, .60, (opts.actualRadius or 300) / 185)
-        floatText("|cffff9933破阵碎甲！|r", tx, ty, "ff9933")
+        local size = (opts.actualRadius or 300)/300
+        sfx(SFX.slam, tx, ty, .05)
+        timed(forge("Earthfall"), tx, ty, .78, {yawDeg=deg, scale=size})
+        timed(forge(opts.pulled and "Grasp" or "Rupture"), tx, ty, .45, size)
     elseif slot == "e" then
-        sfx(SFX.berserk, hx, hy, 0.06)
-        sfx(SFX.roar, hx, hy, 0.06)
-        if opts.actualRadius then timed(founder("RiftSeal"), hx, hy, .60, opts.actualRadius / 185) end
-        onUnit(founder("BloodPlate"), caster, "origin", .78)
-        floatText("|cffff3333燃血战体！|r", hx, hy, "ff3333")
-    elseif slot == "r" then
-        -- 原版三段近战天崩斩（0s / 0.27s / 0.54s）
-        floatText("|cffff4422斗神 · 天崩三连斩！|r", tx, ty, "ff4422")
-        for seg = 1, 3 do
-            after((seg - 1) * 0.27, function()
-                local ox, oy = polar(tx, ty, (seg - 3) * 65, deg)
-                if seg < 3 then
-                    sfx(seg == 1 and SFX.cleave or SFX.slice, ox, oy, 0.05)
-                    timed(VFX.heavyCleave, ox, oy, .46, { speed = 1.28, scale = 1.06 + seg * .10, yawDeg = deg + (seg == 1 and -30 or 210) })
-                else
-                    sfx(SFX.cataclysm, ox, oy, 0.05)
-                    sfx(SFX.slam, ox, oy, 0.05)
-                    timed(VFX.wlUlt, ox, oy, 0.80, { scale = 1.10, yawDeg = deg })
-                    timed(VFX.wlQuake, tx, ty, 0.70, (opts.actualRadius or 380) / 280)
-                end
-            end)
+        sfx(SFX.berserk, hx, hy, .06)
+        onUnit(forge("BloodAegis"), caster, "origin", 1.17, {core=true})
+        if opts.actualRadius then
+            timed(forge("BloodNova"), hx, hy, .50, opts.actualRadius/320)
         end
+    elseif slot == "r" then
+        -- 圆形单次命中。剑格沿世界 X 轴展开，朝南的战场镜头也能看清两翼。
+        sfx(SFX.cataclysm, tx, ty, .05)
+        sfx(SFX.quake, tx, ty, .05)
+        timed(forge("SkyRuin"), tx, ty, 1.40, {yawDeg=-90, scale=(opts.actualRadius or 380)/380})
     end
 end
 
@@ -481,13 +467,13 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
             sfx(SFX.slice, tx, ty, 0.05)
             timed(founder("EmberSeal"), tx, ty, .60, (opts.actualRadius or 330) / 185)
             onUnit(founder("Kindle"), caster, "weapon", .30)
-            timed(founder("Talon"), tx, ty, .55, {yawDeg = deg})
+            timed(founder("DragonTalon"), tx, ty, .55, {yawDeg = deg})
         end
     elseif slot == "w" then
         timed(founder("EmberSeal"), tx, ty, .60, (opts.actualRadius or 310) / 185)
         if opts.combo then
             if isDragon then
-                timed(founder("Talon"), opts.combo.x, opts.combo.y, .55, .85)
+                timed(founder("DragonTalon"), opts.combo.x, opts.combo.y, .55, .85)
             else
                 onUnit(founder("Recharge"), caster, "origin", .51)
             end
@@ -496,7 +482,7 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
             sfx(SFX.fireLaunch, tx, ty, 0.05)
             for k = 1, 3 do
                 after((k - 1) * 0.16, function()
-                    local ox, oy = polar(tx, ty, (k == 1) and 0 or 120, k * 140)
+                    local ox, oy = polar(tx, ty, (opts.actualRadius or 310) * .49, deg + (k - 1) * 120)
                     timed(founder("Molten"), ox, oy, .55, 1)
                     sfx(SFX.fireHit, ox, oy, 0.05)
                 end)
@@ -517,7 +503,7 @@ local function playDragonKnight(caster, slot, tx, ty, opts)
         timed(founder("Caldera"), tx, ty, .55, 1)
         for k = 1, 6 do
             after((k - 1) * 0.15, function()
-                local ox, oy = polar(tx, ty, 65 + (k % 3) * 85, k * 60)
+                local ox, oy = polar(tx, ty, (opts.actualRadius or 440) * (.16 + k * .082), 65 + k * 137)
                 timed(founder("Molten"), ox, oy, .55, .91, false)
                 if k % 2 == 0 then sfx(SFX.fireHit, ox, oy, 0.05) end
             end)
@@ -784,8 +770,65 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
     end
 end
 
--- 由剑阵的实际结算步进驱动，空挥和取消都不补播命中音。
+local function jadeGround(x, y)
+    return Bridge.Effect and Bridge.Effect.getTerrainZ and Bridge.Effect.getTerrainZ(x, y) or 0
+end
+
+-- 单独倾斜地面层，不把坡度传给龙身或命中判定。
+local function jadePlane(x,y,z,scale)
+    local dx = (jadeGround(x+160,y)-jadeGround(x-160,y))/320
+    local dy = (jadeGround(x,y+160)-jadeGround(x,y-160))/320
+    return { groundPlane=true, z=z, scale=scale or 1, yawDeg=math.deg(math.atan(dy,dx)),
+        pitchDeg=-math.deg(math.atan(math.sqrt(dx*dx+dy*dy))) }
+end
+
+local function playJinhsi(slot, x, y, opts)
+    local ox, oy = opts.fromX or x, opts.fromY or y
+    local yaw = resolveVisualYaw(opts.caster, ox, oy, x, y, opts)
+    local reach = opts.actualReach or math.sqrt((x-ox)^2 + (y-oy)^2)
+    local ground = jadeGround(x,y)
+    if slot == "q" then
+        pathFx([[jinhsi\models\TidalWake.mdx]], ox, oy, yaw, reach, opts.actualHalfW or 150,
+            { length = 600, width = 150, duration = .50 })
+        -- 仅按同步施法距离决定数量，避免贴身时两道残影盖住本体。
+        for i = 1, math.min(2, math.floor(reach/175)) do
+            local px, py = polar(ox,oy,reach*i/3,yaw)
+            timed([[jinhsi\models\TidalEcho.mdx]], px,py,.37,
+                { z=jadeGround(px,py), yawDeg=yaw, scale=1.15 }, false)
+        end
+        timed([[jinhsi\models\TidalCut.mdx]], x,y,.56,{z=ground, yawDeg=yaw})
+        sfx(SFX.slice,x,y,.05)
+    elseif slot == "w" then
+        timed([[jinhsi\models\JadeDial.mdx]], x,y,.98,jadePlane(x,y,ground,345/455))
+        timed([[jinhsi\models\JadeAscent.mdx]], x,y,.87,{z=ground, yawDeg=yaw})
+        sfx(SFX.holy,x,y,.05)
+        if opts.combo then floatText("合璧  +25", x,y,"95edff") end
+    elseif slot == "e" then
+        -- 龙口原点与光束起点重合。地形只影响视觉，贴身时也可向正下方吐息。
+        local advance = math.min(117,reach*.26)
+        local mx,my = polar(ox,oy,advance,yaw)
+        local mz = jadeGround(mx,my)+185
+        local flat,dz = reach-advance,mz-(ground+8)
+        local width = .80 + (opts.sealCount or 0)*.34
+        timed([[jinhsi\models\JadeHerald.mdx]], mx,my,.73,{z=mz,yawDeg=yaw})
+        timed([[jinhsi\models\SunThread.mdx]], mx,my,.50,{
+            z=mz, yawDeg=yaw, pitchDeg=math.deg(math.atan(dz,flat)),
+            scaleX=math.sqrt(flat*flat+dz*dz)/600, scaleY=width, scaleZ=width,
+            pathEnd={x,y,ground+8}})
+        timed([[jinhsi\models\SunBloom.mdx]], x,y,.63,jadePlane(x,y,ground))
+        sfx(SFX.shockwave,x,y,.06)
+    elseif slot == "r" then
+        timed([[jinhsi\models\JadeDial.mdx]], x,y,.98,jadePlane(x,y,ground))
+        timed([[jinhsi\models\Yearfall.mdx]], x,y,.94,{z=ground,yawDeg=yaw})
+        sfx(SFX.dragonRoar,x,y,.1)
+    end
+end
+
+-- 落地冲击由实际结算帧触发，空挥不播命中音。
 function Director.playSwordFieldStep(evt)
+    if evt.heroId == "H011" then
+        timed([[jinhsi\models\Yearburst.mdx]], evt.tx,evt.ty,.70,jadePlane(evt.tx,evt.ty,jadeGround(evt.tx,evt.ty)))
+    end
     if evt.hits == 0 then return end
     if evt.final and evt.realmFinish then
         timed([[shunguang\models\EchoFlash.mdx]], evt.tx, evt.ty, .58, 1.35)
@@ -866,9 +909,84 @@ local function wingPath(ax, ay, bx, by, width)
         math.sqrt((bx-ax)^2+(by-ay)^2), width)
 end
 
+-- 琴里可在炮阵蓄力时离开。W 和 R 分开持有，打断、切房和重放只回收对应预告。
+local function kotoriStep(ev)
+    local x, y, slot = ev.fromX, ev.fromY, ev.slot
+    local yaw = math.deg(ev.yaw or 0) % 360
+    local function fx(name) return waveModel("H016_" .. name) end
+    local function groundBurst(px, py, size)
+        timed(fx("Crater"), px, py, .96, jadePlane(px, py, jadeGround(px,py)+3, size))
+    end
+    local function release(key)
+        local owner = _kotori[key]
+        safeDestroy(owner[ev.unit])
+        owner[ev.unit] = nil
+    end
+    if ev.phase == "clear" then
+        release("w")
+        release("r")
+    elseif ev.phase == "lock" then
+        release(slot)
+        local slam = slot == "w"
+        if slam then x, y = ev.tx, ev.ty end
+        if Bridge.Effect and Bridge.Effect.create then
+            local transform = slam and jadePlane(x,y,jadeGround(x,y)+3) or {yawDeg=yaw}
+            local handle = Bridge.Effect.create(fx(slam and "Brand" or "Crown"), x, y, transform)
+            if handle then
+                _kotori[slot][ev.unit] = handle
+                _handles[handle] = nextSeq()
+            end
+        end
+        sfx(slam and SFX.fireLaunch or SFX.transform, x, y, .06)
+    elseif slot == "q" then
+        timed(fx("Axe"), x, y, .66, {yawDeg=yaw})
+        sfx(SFX.cleave, x, y, .05)
+        if ev.combo then
+            local p = ev.combo
+            groundBurst(p.x, p.y, .51)
+            floatText("爆芯 ×" .. p.count, p.x, p.y, "ffaf52")
+            sfx(SFX.fireHit, p.x, p.y, .05)
+        end
+    elseif slot == "w" then
+        release("w")
+        groundBurst(ev.tx, ev.ty, 1)
+        sfx(SFX.slam, ev.tx, ev.ty, .05)
+    elseif slot == "r" and ev.step == 2 then
+        -- 再爆沿一次矩形判定铺开，地面裂隙从施法原点贯穿到远端。
+        pathFx(fx("Fault"), x, y, yaw, ev.reach, ev.halfWidth,
+            {length=1060, width=160, duration=1.12})
+        sfx(SFX.quake, ev.tx, ev.ty, .08)
+    else
+        local heavy = slot == "r"
+        if heavy then release("r") end
+        local ground = Bridge.Effect.getTerrainZ
+        -- 从炮口出光，矩阵只拉伸炮口到原判定远端的剩余距离。
+        local muzzle = heavy and 106 or 87
+        local reach = ev.reach - muzzle
+        local z = (ground and ground(x,y) or 0) + (heavy and 122 or 82)
+        x, y = polar(x, y, muzzle, yaw)
+        local dest = (ground and ground(ev.tx,ev.ty) or 0) + 18
+        local dz = z-dest
+        local size = (heavy or ev.step == 3) and 1 or .68
+        timed(fx(heavy and "Sunfire" or "Salvo"), x, y, heavy and .75 or .41, {
+            z=z, yawDeg=yaw, pitchDeg=math.deg(math.atan(dz,reach)), pathEnd={ev.tx,ev.ty,dest},
+            scaleX=math.sqrt(reach^2 + dz^2)/(heavy and 1060 or 810), scaleY=size, scaleZ=size,
+        })
+        sfx(heavy and SFX.cataclysm or SFX.fireLaunch, x, y, .05)
+        if heavy then
+            if Bridge.Player and Bridge.Player.shakeAll then Bridge.Player.shakeAll(8, 12, .24) end
+        end
+    end
+end
+
 function Director.playWaveStep(evt)
     local x, y, phase = evt.tx, evt.ty, evt.phase
-    if phase == "clear" or phase == "wing_clear" or phase == "lamp_clear" then
+    if phase == "rekindle" then
+        timed(waveModel("H016_Rekindle"), x, y, .96, 1)
+        floatText("不灭之焰", x, y, "ffcb63")
+    elseif evt.heroId == "H016" then
+        kotoriStep(evt)
+    elseif phase == "clear" or phase == "wing_clear" or phase == "lamp_clear" then
         anchor(evt)
     elseif phase == "wing" then
         anchor(evt, "WingEcho", .93)
@@ -976,7 +1094,7 @@ end
 ---按 heroId 分发多段特效与音效
 function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     local hero = Balance.heroes[heroId]
-    if hero and hero.reservedSkills then return end
+    if heroId == "H016" or (hero and hero.reservedSkills) then return end
     opts = opts or {}
     local caster = opts.caster
     local model = signatures[heroId]
@@ -1000,6 +1118,8 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     end
     if heroId == "H013" or heroId == "H014" or heroId == "H015" then
         playWaveHero(heroId, slot, tx, ty, opts)
+    elseif heroId == "H011" then
+        playJinhsi(slot, tx, ty, opts)
     elseif heroId == "H012" then
         playShunguang(slot, tx, ty, opts)
     elseif heroId == "H008" then

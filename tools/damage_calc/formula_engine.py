@@ -530,6 +530,11 @@ def _skill_phases(
                     for i, p in enumerate(skill["phases"], 1)]
     if hero_id == "H007" and slot == "q" and combo:
         return [(0.0, 1 + skill["markBonus"], "Q 碎霜")]
+    if hero_id == "H011":
+        if distance > skill["castRange"] + (skill.get("radius") or skill.get("halfWidth", 0)):
+            return []
+        if slot == "r":
+            return [(skill["impactStep"] * .05, 1, "R 岁龙天降")]
     if hero_id == "H012":
         if slot == "e":
             return [(0.0, 0.25, main[2]), (0.45, 0.75, "E 青溟落剑")]
@@ -571,6 +576,23 @@ def _skill_phases(
             if distance > skill["radius"]:
                 return []
             return [(t, 1 / 3, f"R 第{i}轮") for i, t in enumerate((0.4, 1.3, 2.2), 1)]
+    elif hero_id == "H016":
+        if distance > skill["castRange"] + skill["radius"]:
+            return []
+        if slot == "w":
+            return [(skill["step"] / 20, 1, "W 落日震地")]
+        if slot == "q":
+            t = skill["step"] / 20
+            hits = [(t, 1, "Q 灼烂歼鬼")]
+            if combo:
+                hits.append((t, 1 if flags.get("axe_melt") else skill["comboBonus"], "Q 爆芯"))
+            return hits
+        if slot == "e":
+            return [(i * skill["interval"] / 20, weight, f"E 第{i+1}发")
+                    for i, weight in enumerate((.25, .25, .5))]
+        if slot == "r":
+            return [(skill["step"] / 20, .75, "R 炮之冠"),
+                    ((skill["step"] + skill["echo"]) / 20, .5 if flags.get("crown_afterburn") else .25, "R 再爆")]
     elif hero_id == "H015":
         if distance > skill["castRange"]:
             return []
@@ -1045,6 +1067,11 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                     "critMult": 1.0,
                 })
 
+        elif hero_id == "H011":
+            if slot == "e":
+                extra_mult = 1 + min(2, max(0, int(hs.get("seals") or 0))) * (.40 if flags.get("jinhsi_sun") else .25)
+            elif slot == "w":
+                shield_granted = lua_floor(totals["hp"] * (.22 if flags.get("jinhsi_scale") else scfg["shieldPct"]))
         elif hero_id == "H012":
             force = max(0, min(6, int(hs.get("swordForce") or 0)))
             if slot == "q" and (force == 6 or hs.get("mindRealm")):

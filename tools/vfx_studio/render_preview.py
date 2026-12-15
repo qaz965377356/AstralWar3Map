@@ -1251,6 +1251,11 @@ def render_skill_storyboard(
     # Persistent wing/lamp anchors and elemental status marks outlive the cast.
     # Pick the actual contacts rather than five evenly spaced idle frames.
     highlights = {
+        ("H001", "q"): (.00, .05, .13, .23, .44),
+        ("H001", "w"): (.00, .08, .17, .31, .51),
+        ("H001", "e"): (.00, .10, .23, .48, .85),
+        ("H001", "r"): (.00, .06, .16, .35, .57, .98),
+        ("H001", "ewqr"): (.13, .74, 1.40, 1.75, 2.09, 2.40, 2.95),
 
         ("H007", "wq"): (.04, .25, .49, .66, .82),
         ("H008","q"): (0, .10, .25, .46, 2.75, 3.15),
@@ -1261,6 +1266,12 @@ def render_skill_storyboard(
         ("H009", "q"): (.00, .08, .15, .24, .36, .56),
         ("H009", "r"): (.05, .40, 1.25, 3.90, 4.60, 4.90),
         ("H010", "w"): (.10, .40, .50, .65, .85, 1.15),
+        ("H011", "q"): (.025,.10,.20,.30,.44),
+        ("H011", "w"): (.10,.25,.40,.60,.80),
+        ("H011", "e"): (.025,.10,.25,.40,.55),
+        ("H011", "r"): (.15,.40,.55,.65,.76,.95),
+        ("H011", "qwe"): (.12,.86,1.07,1.36,1.60,1.86),
+        ("H011", "re"): (.35,.56,.65,.75,1.05,1.30),
         ("H012", "re"): (.40, 1.0, 1.90, 2.07, 2.35),
         ("H013", "wq"): (.07, .30, .59, .68, .87),
         ("H013", "r"): (.18, .72, .86, 1.08, 1.22),
@@ -1268,6 +1279,11 @@ def render_skill_storyboard(
         ("H014", "r"): (.10, .28, .49, 1.39, 2.32),
         ("H014", "qwr"): (.15, .90, 1.70, 2.60, 3.50),
         ("H014", "qre"): (.18, 1.10, 1.30, 2.00, 2.90),
+        ("H016", "wqer"): (.57, 1.00, 1.50, 2.32, 3.01, 5.21, 5.78, 6.18),
+        ("H016", "q"): (.20, .32, .40, .50, .64),
+        ("H016", "w"): (.20, .65, .92, 1.03, 1.32),
+        ("H016", "e"): (.08, .30, .44, .79, .99),
+        ("H016", "r"): (.55, 1.55, 2.25, 2.48, 2.67, 2.92, 3.38),
         ("H015", "wqr"): (.16, .77, 1.31, 1.73, 2.56, 3.02),
         ("H015", "r"): (.12, .32, .50, .90, 1.38, 1.84),
         ("H015", "q"): (.05, .15, .35, 1.10, 2.10),
@@ -1312,7 +1328,17 @@ def render_skill_storyboard(
     cy = float(tgt["y"]) * 0.48
     cz = float(tgt.get("z", 0.0)) * 0.5 + 48.0
     span = max(460.0, math.hypot(float(tgt["x"]), float(tgt["y"])) * 1.35)
-    if kit[0] == "H007" and kit[1] in ("q", "wq", "ea"):
+    if kit == ("H001", "e"):
+        cx, cy, cz, span = 0., 0., 60., 830.
+    elif kit[0] == "H001":
+        # Keep the caster, the whole impact footprint and the raised guard in frame.
+        reach = math.hypot(tgt["x"], tgt["y"])
+        cx, cy = tgt["x"]*.70, tgt["y"]*.70
+        cz = 118. if kit[1] in ("r", "ewqr") else 65.
+        span = max(1080., reach+690.)
+        if kit[1] == "ewqr":
+            cx, cy, span = tgt["x"]*.51, tgt["y"]*.51, max(1280., reach+920.)
+    elif kit[0] == "H007" and kit[1] in ("q", "wq", "ea"):
         direction = math.atan2(tgt["y"], tgt["x"])
         cx, cy = 404 * math.cos(direction), 404 * math.sin(direction)
         span = max(span, 1170.)
@@ -1325,6 +1351,16 @@ def render_skill_storyboard(
         cx, cy, span = 62., 0., 1270.
     elif kit == ("H010", "w"):
         cx, cy, span = float(tgt["x"]), float(tgt["y"]), 980.
+    elif kit[0] == "H011":
+        reach = math.hypot(tgt["x"], tgt["y"])
+        if kit[1] == "w":
+            cx, cy, cz, span = 0., 0., 88., 810.
+        elif kit[1] == "q":
+            span = max(610., reach + 410.)
+        elif kit[1] == "e":
+            cx, cy, cz, span = tgt["x"]*.2, tgt["y"]*.2, 135., max(1130., reach+860.)
+        else:
+            cx, cy, cz, span = tgt["x"]*.7, tgt["y"]*.7, 192., max(1400., reach+910.)
     elif kit[0] == "H008":
         radius = {"r":430, "wqer":430, "w":300, "q":320}.get(kit[1],100)
         reach = math.hypot(tgt["x"],tgt["y"])
@@ -1334,6 +1370,12 @@ def render_skill_storyboard(
         cx, cy, span = 0., 0., 1220.
     elif kit[0] == "H014" and kit[1] in ("w", "r", "qwr", "qre"):
         cx, cy, span = (float(tgt["x"]), float(tgt["y"]), 1240.) if kit[1].startswith("q") else (0., 0., 1240.)
+    elif kit[0] == "H016":
+        direction = math.atan2(tgt["y"], tgt["x"])
+        landing = min(560., math.hypot(tgt["x"], tgt["y"]) * (.65 if kit[1] == "wqer" else 1))
+        distance, span = {"q": (145., 730.), "w": (landing, 790.), "e": (380., 1090.),
+                          "r": (540., 1510.), "wqer": (landing+390., 1620.)}[kit[1]]
+        cx, cy, cz = distance*math.cos(direction), distance*math.sin(direction), 70.
     elif kit[0] == "H015" and kit[1] in ("wqr", "w", "r", "q", "e"):
         direction = math.atan2(tgt["y"], tgt["x"])
         distance = 145. if kit[1] == "q" else (370. if kit[1] == "e" else 295.)

@@ -45,23 +45,26 @@ end
 
 do
     local w, find = play("H001", "q", {castYaw=-125, actualRadius=340})
-    w.step(.17)
-    local fx = assert(find("WarlordCleaveArc"))
-    assert(fx.scale.yawDeg == -125 and math.abs(fx.scale.scale * 218 - 340) < .001)
-    assert(not find("RiftSeal"))
+    local fx = assert(find("SunRend"), "the cleave must land on the damage frame")
+    assert(fx.x == 0 and fx.y == 300 and fx.opts.core)
+    assert(fx.scale.yawDeg == -125 and fx.scale.scale == 1)
+    w.step(.9)
+    assert(not find("WarlordCleaveArc") and not find("Fault") and #w.B.Effect._timed == 1)
 end
 do
-    local w, find = play("H001", "r", {castYaw=45})
-    w.step(.55)
-    local angles = {}
-    for _, fx in ipairs(w.B.Effect._timed) do
-        if fx.path:find("VfxSlashHeavyCleave.mdx", 1, true) then
-            angles[#angles+1] = fx.scale.yawDeg
-        end
-    end
-    assert(#angles == 2 and angles[1] == 15 and angles[2] == 255)
-    assert(find("WarlordQuakeRing") and not find("WarlordCleaveArc") and not find("RiftCoda"))
-    local _, combo = play("H001", "r", {combo={x=0,y=300,name="combo",count=2}})
-    assert(combo("RiftCoda"))
+    local w, find = play("H001", "r", {castYaw=45, actualRadius=456}, 223, -91)
+    local fx = assert(find("SkyRuin"))
+    assert(fx.x == 223 and fx.y == -91 and fx.opts.core and fx.scale.scale == 1.2)
+    w.step(1.5)
+    assert(#w.B.Effect._timed == 1 and not find("WarlordQuakeRing") and not find("VfxSlashHeavyCleave"))
+end
+do
+    local _, find = play("H001", "w", {fromX=10, fromY=20, actualRadius=360}, 310, 420)
+    local arc = assert(find("LeapTrace")).scale
+    assert(math.abs(arc.pathEnd[1]-310)<.01 and math.abs(arc.pathEnd[2]-420)<.01)
+    assert(find("Earthfall").scale.scale == 1.2 and find("Rupture").scale == 1.2)
+    assert(not find("Grasp"))
+    local _, short = play("H001", "w", {fromX=0,fromY=0,pulled=true}, 0, 0)
+    assert(not short("LeapTrace") and short("Grasp") and not short("Rupture"))
 end
 print("PASS  centred impact, directional cut, crossed slashes and combo isolation")

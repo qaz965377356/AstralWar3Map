@@ -91,8 +91,9 @@ local function draw(st, slot, shape, mx, my)
     local tx, ty, reach, radius = Skills.previewTarget(st,slot,shape,x,y,mx,my)
     local yaw = Skills.previewCastYaw(st.unit,x,y,mx,my)
     if shape == "fang" then
-        local key, length = Balance.fangAim(slot,st.flags.frost_claw)
-        place(key,x,y,yaw,1,1,length)
+        local key, length = Balance.fangAim(slot,st.heroId == "H015" and st.flags.frost_claw)
+        local scale = reach / length
+        place(key,x,y,yaw,scale,scale,reach)
     elseif shape == "wing" then
         place("Wing",x,y,yaw,1,1,reach)
         if st.wing then capsule(st.wing.x,st.wing.y,x,y,cfg.halfWidth) end
@@ -110,7 +111,7 @@ local function draw(st, slot, shape, mx, my)
             place("right",x,y,yaw-cfg.parallelAngle,sx,sy,reach)
         end
     else
-        if shape == "field" and st.mindRealm then
+        if shape == "field" and (st.heroId == "H011" or st.mindRealm) then
             capsule(x,y,tx,ty,cfg.flightWidth,true)
         end
         circle(tx,ty,radius)

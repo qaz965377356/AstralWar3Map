@@ -294,18 +294,12 @@ do
                 end
             end
         end
-        if hid=="H011" then
-            for i=65,69 do
-                check("A0"..i,false)
-                w.native(u,"A0"..i,100,0,nil)
-                assert(st.mana==mana and not st.castSequence)
-            end
-        end
+        if hid=="H011" then check("A069",false) end
         if any then covered=covered+1 end
         w.load("core.match_state").finish("defeat")
         assert(not w.target and w.B.Effect._active==0 and #w.errors==0)
     end
-    assert(covered==11 and count==34, "point roster "..covered.."/"..count)
+    assert(covered==13 and count==41, "point roster "..covered.."/"..count)
 end
 
 do
@@ -421,5 +415,5 @@ if arg and arg[1]=="--gallery" then
 elseif arg and arg[1]=="--trace" then
     print(dofile("tools/ui_studio/json_codec.lua").encode(trace))
 else
-    print("PASS  11 heroes / 34 point IDs, composite guides, reservation, H015 five aim profiles, 90 hit probes, 8 spread samples, 36 slope headings, local cancel/cleanup")
+    print("PASS  13 heroes / 41 point IDs, composite guides, passive, H015 five aim profiles, 90 hit probes, 8 spread samples, 36 slope headings, local cancel/cleanup")
 end

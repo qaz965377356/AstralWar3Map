@@ -93,7 +93,7 @@ def facets(n, radius, height):
 def seals(folder):
     for name, palette, n, inset, curl in [
             ("RiftSeal", RIFT, 4, 46, 0), ("AegisSeal", SUN, 8, 16, 0),
-            ("EmberSeal", FIRE, 5, 28, 19), ("GaleSeal", ICE, 3, 6, 33),
+            ("GaleSeal", ICE, 3, 6, 33),
             ("LotusSeal", JADE, 6, 56, 0), ("Sunfall", GOLD, 5, 34, 0),
             ("LotusAxis", JADE, 8, 49, 0)]:
         g = Glyph(name, palette, 560, 195)
@@ -110,7 +110,7 @@ def seals(folder):
 
 
 def guards(folder):
-    for name, palette in (("Glint", SUN), ("Kindle", FIRE)):
+    for name, palette in (("Glint", SUN),):
         g = Glyph(name, palette, 265, 73)
         g.stroke("Socket", spikes(6, 0, 55, 11, 20, .42),
                  scl=scale((0,.38,.52), (65,1,1), (265,.14,.1)))
@@ -122,7 +122,7 @@ def guards(folder):
 
     for name, palette, count, r, h, turn in [
             ("BloodPlate", RIFT, 4, 79, 107, 32), ("Bulwark", SUN, 6, 85, 109, 12),
-            ("Scales", FIRE, 7, 94, 94, -28), ("Mend", GOLD, 3, 56, 62, 27),
+            ("Mend", GOLD, 3, 56, 62, 27),
             ("Rime", ICE, 5, 49, 48, 0), ("Fracture", SUN, 3, 58, 64, -20)]:
         end = 545 if name == "Rime" else 740
         g = Glyph(name, palette, end, 166)
@@ -166,47 +166,14 @@ def warlord(folder):
 
 
 def dragon(folder):
-    # Inward blue trails belong only to the human combo refund.
-    g = Glyph("Recharge", ICE, 470, 135)
-    g.stroke("Intake", spikes(4, 24, 117, 13, 22, 1.33),
-             scl=scale((0,1,1), (215,.63,.65), (470,.19,.4)),
-             trn=[(0,0,0,0), (470,0,0,58)],
-             rot=[(0,0,0,0), (470,0,0,121)])
+    from dragon_vfx import build as build_dragon
+    build_dragon(folder)
+    # H008 keeps the small follow-up slash. H005 has its own DragonTalon.
+    g = Glyph("Talon", FIRE, 510, 135*1.4)
+    g.stroke("Flame", spikes(3, 19, 135, 21, 75, .71),
+             scl=scale((0,.52,.25), (89,1,1), (510,1.16,.07)),
+             rot=[(0,0,0,0), (510,0,0,38)])
     g.save(folder)
-
-    g = Glyph("Breath", FIRE, 610, 846)
-    # At +220 ms Weapon Ref is (57.83, +/-4.02, 73.33) before 1.15 unit scale.
-    def rail(t,k,s):
-        return 750*t, s*(55+280*t-(1.38-k)*14*taper(t)), 10+18*t
-    def stream(t,k,i):
-        x = 66.5 + (659-abs(i)*24)*t
-        bend = sin(11*t+i)*17*taper(t)
-        return x, i*108*t + bend + (14+49*t)*k*taper(t), 84.3-55*t+26*taper(t)*(k+sin(t*6+i))
-    g.stroke("Banks", [(32,lambda t,k,s=s: rail(t,k,s)) for s in (-1,1)], alpha=.82)
-    g.stroke("Jet", [(36,lambda t,k,i=i: stream(t,k,i)) for i in range(-2,3)],
-             scl=[(0,.17,.24,1), (110,1,1,1), (310,1,.86,.88), (520,1,.49,.37)],
-             trn=[(0,55.2,0,0), (110,0,0,0), (520,0,0,0)], stop=520)
-    g.save(folder)
-    g = Glyph("Molten", FIRE, 510, 300)
-    g.stroke("Fall", [(12,lambda t,k,i=i: (83*t+17*k*taper(t), 17*i*t+14*k*taper(t),
-              5+142*t)) for i in (-1,1)], trn=[(0,59,0,112), (160,0,0,0), (220,0,0,0)],
-              stop=220)
-    g.stroke("Cinders", spikes(7,10,102,12,33,.42), start=149,
-             scl=scale((149,.22,1), (245,.9,1), (510,1.12,.14)))
-    g.save(folder)
-    g = Glyph("Unfurl", FIRE, 760, 350)
-    def pinion(t,k,s,i):
-        return (3-108*t-22*i*t+25*k*taper(t), s*(22+(219-i*24)*t),
-                50+85*t-19*i*t+47*taper(t)+k*13*taper(t))
-    g.stroke("Wings", [(28,lambda t,k,s=s,i=i: pinion(t,k,s,i)) for s in (-1,1) for i in range(5)],
-             scl=scale((0,.36,.57), (165,1,1), (400,1.05,1), (760,.91,.5)))
-    g.save(folder)
-    for name, n, r, h in [("Talon", 3, 135, 75), ("Spines", 9, 241, 45), ("Caldera", 10, 314, 125)]:
-        g = Glyph(name, FIRE, 510, r*1.4)
-        g.stroke("Flame", spikes(n, 19, r, 21, h, .71),
-                 scl=scale((0,.52,.25), (89,1,1), (510,1.16,.07)),
-                 rot=[(0,0,0,0), (510,0,0,38)])
-        g.save(folder)
 
 
 def swords(folder):

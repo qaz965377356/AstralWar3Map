@@ -232,6 +232,21 @@ function fitCameraToArena(tx, ty, preset = "combat") {
     return;
   }
   const points = (rec?.telemetry.castAreas || []).flatMap(a => areaOutlines(rec.heroId, a)).flat();
+  if (rec?.heroId === "H001") {
+    // Include the raised blade, open wings and broken rim in the close-up.
+    for (const a of rec.telemetry.castAreas) {
+      const radius = a.radius || 0;
+      for (let i = 0; i < 16; i++) {
+        const angle = i * Math.PI / 8;
+        points.push([a.x + radius*Math.cos(angle), a.y + radius*Math.sin(angle), 15]);
+      }
+      if (a.slot === "r") {
+        points.push([a.x, a.y, 560], [a.x-360, a.y, 475], [a.x+360, a.y, 475]);
+      } else {
+        points.push([a.x, a.y, 255]);
+      }
+    }
+  }
   if (rec?.heroId === "H009" && rec.slot === "r") {
     // Frame the entire caster-centred nova and all recorded sweep endpoints.
     for (let i = 0; i < 24; i++) {
@@ -695,9 +710,12 @@ function syncReplayInstances(dtSec, playing) {
     if (bIdx >= 0 && sIdx >= 0 && eAge * 1000 > (seqs[bIdx].duration || 180) && inst.seqIndex === bIdx) {
       inst.selectSequence(sIdx, false);
     }
+    // Single-shot impacts can remain alive briefly after their last invisible key.
+    const oneShot = sIdx < 0 && inst.currentSeq().nonLooping;
+    inst.loop = !oneShot;
     if (scrubJump || !playing) {
       const seq = inst.currentSeq();
-      const tMs = seq.start + ((eAge * 1000) % Math.max(1, seq.duration || 1000));
+      const tMs = seq.start + (oneShot ? eAge * 1000 : (eAge * 1000) % Math.max(1, seq.duration || 1000));
       inst.seekTo(tMs);
     } else {
       inst.step(dtSec, true);

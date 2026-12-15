@@ -1415,7 +1415,7 @@ do
     local Content = w.load("config.spire_content_cfg")
 
     -- 1) 上阵名单与 3 枚 H010 专属觉醒祝福齐全
-    eq(#Balance.heroOrder, 12, "Balance.heroOrder contains all 12 heroes")
+    eq(#Balance.heroOrder, 13, "Balance.heroOrder contains all 13 heroes")
     local hasH010 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H010" then hasH010 = true end
@@ -1484,50 +1484,29 @@ do
 end
 
 -- ============================================================================
--- 用例 14：今汐保留模型与普攻，所有技能位预留，不能升级或由旧事件触发。
--- ============================================================================
+-- 用例 14：H011 的伙伴、成长和觉醒重新开放，A069 被动不可主动施放。
 do
     local w = makeWorld({ 0 })
     w.load("modules.main").start()
     local Mode = w.load("modes.astral_spire")
     local Entity = w.load("core.entity")
-    local EventBus = w.load("core.event_bus")
-    local SpireSkills = w.load("modules.spire_skills")
+    local Skills = w.load("modules.spire_skills")
     local Balance = w.load("config.spire_balance_cfg")
-    local Content = w.load("config.spire_content_cfg")
-
     local cfg = Balance.heroes.H011
-    eq(#Balance.heroOrder, 12)
-    assert(not next(cfg.skills) and not cfg.evoPassive and not cfg.combo)
-    assert(not Balance.survival.awakenings.H011)
-    for _, def in ipairs(Content.blessings) do assert(def.hero ~= "H011") end
-    assert(Balance.getPartnerHeroId("H011","H004") ~= "H011")
+    eq(#Balance.skillHeroOrder, 13)
+    assert(cfg.combo and cfg.evoPassive and Balance.survival.awakenings.H011)
+    eq(Balance.getPartnerHeroId("H011", "H004"), "H011")
+    assert(Balance.getPartnerHeroId("H011", "H011") ~= "H011")
     Mode.configureLobby({ pid = 0, heroId = "H011", aiEnabled = true, aiHeroId = "H004", difficulty = 1 })
     assert(Mode.beginClimb())
     local hero = Entity.getHero(0)
-    assert(hero ~= nil and hero.id == "H011", "beginClimb spawns H011 Jinhsi hero")
-    SpireSkills.syncLevelTo(hero, 10)
-    SpireSkills.grantSkillPoints(hero, 15)
-    local st = SpireSkills.getState(hero)
-    local points, mana = st.skillPoints, st.mana
-    for i,slot in ipairs({"q","w","e","r","passive"}) do
-        eq(cfg.reservedSkills[slot], "A0" .. (64+i))
-        assert(not SpireSkills.isUnlocked(hero,slot))
-        assert(not SpireSkills.upgradeSkill(hero,slot))
-        local ok, reason = SpireSkills.cast(hero,slot,{fromNative=true,tx=10,ty=20})
-        assert(not ok and reason=="no_skill" and (st.cooldowns[slot] or 0)==0)
+    eq(hero.id, "H011")
+    Skills.syncLevelTo(hero, 10)
+    for i, slot in ipairs({"q","w","e","r"}) do
+        eq(cfg.skills[slot].id, "A0" .. (64+i))
+        assert(Skills.isUnlocked(hero,slot))
     end
-    eq(st.skillPoints,points)
-    eq(st.mana,mana)
-    local ally = w.B.Unit.create(1,"H004",hero.x,hero.y)
-    EventBus.emit("ON_SPELL_CAST", {unit=ally,heroId="H004",slot="q",tx=hero.x,ty=hero.y})
-    SpireSkills.onBasicHit(hero)
-    SpireSkills.tick(.5)
-    assert(not st.incandescence and not st.incarnationRemain and not SpireSkills.isBeaming(hero))
-    assert(not Mode.fusePassive(0,"H011") and not Mode.evolveHero(0,"H011"))
-    assert(Mode.skipEvolution(0))
-    local draft = assert(Mode.triggerEvolutionDraft(0,false))
-    for _, c in ipairs(draft) do assert(c.heroId ~= "H011") end
+    assert(not Skills.cast(hero,"passive",{}))
     Mode.finishMatch("defeat")
     eq(w.B.Effect._created, w.B.Effect._destroyed, "zero effect leaks across H011 suite")
     eq(#w.errors, 0, w.errors[1])
@@ -1825,7 +1804,15 @@ for _, heroId in ipairs(dofile("scripts/config/spire_balance_cfg.lua").skillHero
     assert(mode.beginClimb())
     local hero = entity.getHero(0)
     world.load("modules.spire_ai_partner").step = noop
+    local firstTimer = #world.timers + 1
     assert(skills.cast(hero, "q", { tx = hero.x, ty = hero.y + 400 }))
+    -- This fixture records timers without a scheduler. Run Q's contact frames in the first half second.
+    for i = firstTimer, #world.timers do
+        local timer = world.timers[i]
+        for _ = 1, math.floor(.5 / timer.dt) do
+            if timer.cancelled or timer.fn() == false then break end
+        end
+    end
     mode.stepSimulation(0.5)
     eq(state.playerKills[0], 8, heroId .. " opening with no purchases")
     assert(skills.isUnlocked(hero, "w"))

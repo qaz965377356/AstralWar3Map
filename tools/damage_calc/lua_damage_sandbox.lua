@@ -644,6 +644,10 @@ local function simulateSingle(req, critMode)
     -- Apply hero state overrides (dragonForm, stacks, tokens, teamDmgAmp, heroHpPct)
     local hs = req.heroState or {}
     if heroId == "H007" and hs.windArrow == true then stHero.windArrows = 1 end
+    if heroId == "H011" then
+        stHero.lightSeal = (hs.seals or 0) >= 1
+        stHero.dragonSeal = (hs.seals or 0) >= 2
+    end
     if heroId == "H012" then
         stHero.swordForce = math.max(0, math.min(6, math.floor(tonumber(hs.swordForce) or 0)))
         stHero.mindRealm = hs.mindRealm == true
@@ -893,7 +897,7 @@ local function simulateSingle(req, critMode)
 
     -- Aim the stationary sandbox at its primary dummy. Stage only the opener's
     -- state, so its mana use, damage, procs and cooldown do not pollute this cast.
-    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" then
+    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" or heroId == "H016" then
         local bearing = math.atan(ty, tx)
         w.B.Unit.setFacing(hero, math.deg(bearing))
         if hs.comboReady and slot == hcfg.combo.finisher then

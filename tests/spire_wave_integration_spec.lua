@@ -61,17 +61,17 @@ do
     local legacy = "010203040506070809"
     archive.set(0, "wins", legacy)
     local state = { fallen={}, changedHero={}, eventsWon=0, heroChoices={}, resonance={[0]={best=0}} }
-    for i, id in ipairs({"H013","H014","H015"}) do
+    for i, id in ipairs({"H013","H014","H015","H016"}) do
         state.heroChoices[0] = id
         for _=1,i do journal.settle(state, 0, true) end
         journal.settle(state, 0, false)
     end
     local rec = archive.getAll(0)
-    assert(rec.wins == legacy .. "010203", "keep all nine legacy slots and append wins without counting defeats")
+    assert(rec.wins == legacy .. "01020304", "keep all nine legacy slots and append wins without counting defeats")
     local pages = table.concat(journal.pages(rec)," ")
-    for _, text in ipairs({"12/12","叶瞬光 9","鸦翎 1","弥萝 2","杀生丸 3"}) do
+    for _, text in ipairs({"13/13","叶瞬光 9","鸦翎 1","弥萝 2","杀生丸 3","琴里 4"}) do
         assert(pages:find(text,1,true), text)
     end
     assert(#w.errors == 0, w.errors[1])
 end
-print("PASS  wave partner decisions and 9-to-12 hero journal migration")
+print("PASS  wave partner decisions and 9-to-13 hero journal migration")

@@ -13,6 +13,7 @@ local function makeWorld()
         modules = {},
         deaths = {},
         fountains = {},
+        visitors = {},
         bursts = {},
         spellHandlers = {},
         chatHandlers = {},
@@ -74,6 +75,7 @@ local function makeWorld()
                     abilities = {},
                 }
                 if id == "nFtn" then w.fountains[#w.fountains + 1] = unit end
+                if id == "nDoe" or id == "nFox" then w.visitors[#w.visitors + 1] = unit end
                 return unit
             end,
             remove = function(u) u.hp = 0 end,
@@ -441,15 +443,80 @@ do
     eq(#w.afterTimers, timers + 1, "travel unlocked")
     mode.finishMatch("victory")
     assert(pending.cancelled)
+    eq(#w.visitors, 2, "one pair of visitors")
+    for _, u in ipairs(w.visitors) do eq(u.hp, 0, "visitor removed on finish") end
     for _, u in ipairs(w.fountains) do eq(u.hp, 0, "building removed") end
     eq(w.effectsCreated, w.effectsDestroyed, "no spring or hero effect leaks")
+end
+
+-- 游客错峰出发。灵鹿正常抵达，天狐模拟被地形卡住。
+do
+    local w = makeWorld()
+    local world = w.load("modules.spire_world")
+    local room = w.load("config.spire_rooms_cfg").byId.arena_main
+    local unit = w.load("bridge.engine_bridge").Unit
+    unit.issueMove = function(u, x, y)
+        u.orders = (u.orders or 0) + 1
+        u.destX, u.destY = x, y
+        if u.id == "nDoe" then u.x, u.y = x, y end
+    end
+    world.spawnArenaFountains(room)
+    local deer, fox = w.visitors[1], w.visitors[2]
+    for i, u in ipairs(w.visitors) do
+        eq(u.owner, 15, "passive visitor")
+        assert(not unit.isHero(u))
+        for _, pt in ipairs(room.visitors[i].route) do
+            assert(math.abs(pt[1]) <= room.hx and math.abs(pt[2]) <= room.hy)
+            for _, f in ipairs(room.fountains) do
+                assert((pt[1]-f.x)^2 + (pt[2]-f.y)^2 > 300^2)
+            end
+        end
+    end
+    local function step(n)
+        for _ = 1, n do world.tick(0.5, {}) end
+    end
+    step(4)
+    eq(deer.orders, 1, "deer leaves first")
+    eq(fox.orders, nil, "fox still resting")
+    step(4)
+    eq(deer.orders, 1, "no move spam during rest")
+    eq(fox.orders, 1, "fox departs")
+    step(10)
+    eq(fox.orders, 2, "skip blocked waypoint")
+    eq(fox.destX, room.visitors[2].route[3][1], "next stop")
+    step(21)
+    eq(deer.orders, 8, "one full circuit")
+    eq(deer.x, room.visitors[1].route[1][1], "back at start")
+    world.spawnArenaFountains(room)
+    eq(deer.hp + fox.hp, 0, "old visitors removed on reentry")
+    world.clearRoomVisuals()
+    step(10)
+    eq(w.visitors[3].orders, nil, "no orders after cleanup")
 end
 
 do
     local w = makeWorld()
     local director = w.load("modules.spire_vfx_director")
+    -- 斗神的连招标记随回血者移动，未恢复生命时只显示连招文字。
+    local caster = {x=0, y=0}
+    local returns = 0
+    w.load("bridge.engine_bridge").Effect.onUnit = function(path, u, socket)
+        if path:find("BloodReturn.mdx", 1, true) then
+            assert(u == caster and socket == "origin")
+            returns = returns + 1
+        end
+    end
+    local hit = {caster=caster, combo={name="浴血",x=150,y=10,count=3}, healed=0}
+    director.playHeroSkill("H001", "q", 180, 0, hit)
+    eq(returns, 0, "no heal at full health")
+    hit.healed = 30
+    director.playHeroSkill("H001", "q", 180, 0, hit)
+    eq(returns, 1, "one return for the whole pack")
+    director.playHeroSkill("H001", "w", 180, 0, {caster=caster})
+    local forgePaths = table.concat(w.bursts,",")
+    assert(forgePaths:find("Rupture.mdx",1,true) and not forgePaths:find("TelegraphCircle",1,true))
     for _, test in ipairs({
-        {"H001","w","Rift"}, {"H004","q","Aegis"}, {"H005","e","Ember"}, {"H007","w","Gale"},
+        {"H004","q","Aegis"}, {"H005","e","Ember"}, {"H007","w","Gale"},
         {"H008","q","Lotus"}, {"H009","w","Prism"}, {"H010","e","Tide"},
     }) do
         w.bursts = {}
@@ -476,16 +543,27 @@ do
     director.clearAll()
 end
 
--- 旧回放或异常事件不能唤起已清空的技能效果。
+-- 上坡、下坡、贴身和反向龙息从同一龙口落到目标平面。
 do
     local w=makeWorld()
     local director=w.load("modules.spire_vfx_director")
     local fx=w.load("bridge.engine_bridge").Effect
-    fx.timed=function() error("reserved skill drew a model") end
-    for _, slot in ipairs({"q","w","e","r"}) do
-        director.playHeroSkill("H011",slot,600,20,{caster={hp=500},level=3})
+    local models={}
+    fx.getTerrainZ=function(x,y) return x*.24-y*.45 end
+    fx.timed=function(path,x,y,d,opts) models[#models+1]={path=path,x=x,y=y,o=opts} end
+    for _,p in ipairs({{600,20},{-200,480},{200,-700},{0,0}}) do
+        models={}
+        director.playHeroSkill("H011","e",p[1],p[2],{fromX=0,fromY=0,sealCount=2,
+            castYaw=math.deg(math.atan(p[2],p[1]))})
+        eq(#models,3)
+        local a,b,c = table.unpack(models)
+        assert(a.path:find("JadeHerald") and b.path:find("SunThread") and c.path:find("SunBloom"))
+        eq(a.x,b.x); eq(a.y,b.y); eq(a.o.z,b.o.z)
+        local yaw,pitch,len=math.rad(b.o.yawDeg),math.rad(b.o.pitchDeg),600*b.o.scaleX
+        assert(math.abs(b.x+len*math.cos(pitch)*math.cos(yaw)-p[1])<.001)
+        assert(math.abs(b.y+len*math.cos(pitch)*math.sin(yaw)-p[2])<.001)
+        assert(math.abs(b.o.z-len*math.sin(pitch)-c.o.z-8)<.001)
     end
-    eq(#w.afterTimers,0)
 end
 
 print("PASS  spire_ui_world_spec: UiSync, native cast, 6-equip click, evolution, boss shock & cleanup passed!")

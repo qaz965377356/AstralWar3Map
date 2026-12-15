@@ -235,7 +235,9 @@ export class SceneInstance {
     }));
 
     // Live stateful PRE2 particle pools & RIBB trail histories
-    this.emitterStates = (runtime.data.emitters || []).map(() => ({
+    this.emitterStates = (runtime.data.emitters || []).map((_, i) => ({
+      seed: Math.imul(i+1, 0x9e3779b1),
+      randomState: Math.imul(i+1, 0x9e3779b1),
       accum: 0,
       particles: [],
       lastBurst: -Infinity,
@@ -258,6 +260,7 @@ export class SceneInstance {
 
   resetDynamicEffects() {
     for (const es of this.emitterStates) {
+      es.randomState = es.seed;
       es.accum = 0;
       es.particles.length = 0;
       es.lastBurst = -Infinity;
@@ -474,16 +477,21 @@ export class SceneInstance {
       const latRad = ((em.latitude || 0) * Math.PI) / 180;
       const life = Math.max(0.04, em.lifespan || 0.5);
 
+      // Independent streams keep paused and scrubbed frames stable.
+      const random = () => {
+        st.randomState = (Math.imul(st.randomState, 1664525) + 1013904223) >>> 0;
+        return st.randomState / 4294967296;
+      };
       for (let k = 0; k < toSpawn && st.particles.length < 220; k++) {
-        const rx = (Math.random() - 0.5) * (em.width || 0);
-        const ry = (Math.random() - 0.5) * (em.length || 0);
-        const phi = Math.random() * Math.PI * 2;
-        const theta = Math.random() * latRad;
+        const rx = (random() - 0.5) * (em.width || 0);
+        const ry = (random() - 0.5) * (em.length || 0);
+        const phi = random() * Math.PI * 2;
+        const theta = random() * latRad;
         const sinT = Math.sin(theta), cosT = Math.cos(theta);
         const dx = ex[0] * sinT * Math.cos(phi) + ey[0] * sinT * Math.sin(phi) + ez[0] * cosT;
         const dy = ex[1] * sinT * Math.cos(phi) + ey[1] * sinT * Math.sin(phi) + ez[1] * cosT;
         const dz = ex[2] * sinT * Math.cos(phi) + ey[2] * sinT * Math.sin(phi) + ez[2] * cosT;
-        const spd = (em.speed || 0) * (1 + (Math.random() - 0.5) * 2 * (em.variation || 0));
+        const spd = (em.speed || 0) * (1 + (random() - 0.5) * 2 * (em.variation || 0));
         st.particles.push({
           x: ox + ex[0] * rx + ey[0] * ry,
           y: oy + ex[1] * rx + ey[1] * ry,
@@ -493,7 +501,7 @@ export class SceneInstance {
           vz: dz * spd,
           age: 0,
           life,
-          rot: Math.random() * Math.PI * 2,
+          rot: random() * Math.PI * 2,
         });
       }
     }

@@ -161,6 +161,8 @@ Content.blessings = {
     { id = "b_h010_w", hero = "H010", title = "【觉醒】长上下文漩涡", rarity = 4, flag = "dafeiyu_w_context", attrs = { spellAmp = 16, cdr = 8 }, desc = "W 思维漩涡范围 +28%，引爆后保留 3 段深海余波持续水系轰击" },
     { id = "b_h010_r", hero = "H010", title = "【觉醒】满血 R1·鲸吞万象", rarity = 4, flag = "dafeiyu_r_r1", attrs = { int = 18, spellCrit = 10 }, desc = "R 巨鲸吞海终段附加 35% 深渊易伤并返还 25% R 冷却" },
 
+    { id = "b_h011_w", hero = "H011", title = "【觉醒】龙鳞", rarity = 4, flag = "jinhsi_scale", attrs = { cdr = 8 }, desc = "游龙护身的护盾提高至最大生命的 22%" },
+    { id = "b_h011_e", hero = "H011", title = "【觉醒】贯日", rarity = 4, flag = "jinhsi_sun", attrs = { int = 14 }, desc = "贯日龙息每枚印增伤提升至 40%" },
     { id = "b_h012_q", hero = "H012", title = "【觉醒】流光缀影", rarity = 4, flag = "sg_glint", attrs = { agi = 12 }, desc = "Q 命中多得 1 点剑势，明心境 Q 增伤提高至 60%" },
     { id = "b_h012_w", hero = "H012", title = "【觉醒】双影映月", rarity = 4, flag = "sg_mirror", attrs = { cdr = 8 }, desc = "W 命中多得 1 点剑势，照影护盾增至最大生命的 22%" },
     { id = "b_h012_e", hero = "H012", title = "【觉醒】青溟无尽", rarity = 4, flag = "sg_return", attrs = { spellCrit = 10 }, desc = "E 每点剑势增伤提高至 16%，满势施放后保留 2 点剑势" },
@@ -168,6 +170,8 @@ Content.blessings = {
     { id = "b_h013_w", hero = "H013", title = "【觉醒】啄心", rarity = 4, flag = "wing_hunt", attrs = { cdr = 8 }, desc = "回切命中精英或首领，返还 W 两秒冷却，每次限一次" },
     { id = "b_h014_w", hero = "H014", title = "【觉醒】斜照", rarity = 4, flag = "lamp_diagonal", attrs = { int = 14 }, desc = "W 在 0.4 秒后追加倾斜 45° 的十字光路，造成 45% 伤害" },
     { id = "b_h014_e", hero = "H014", title = "【觉醒】定星", rarity = 4, flag = "lamp_focus", attrs = { spellAmp = 16 }, desc = "W 或 R 光路中心命中首领，返还 E 两秒冷却，每次施法限一次" },
+    { id = "b_h016_q", hero = "H016", title = "【觉醒】熔芯", rarity = 4, flag = "axe_melt", attrs = { str = 14 }, desc = "Q 引爆火种的追加伤害从 55% 提升到 100%" },
+    { id = "b_h016_r", hero = "H016", title = "【觉醒】复燃", rarity = 4, flag = "crown_afterburn", attrs = { spellAmp = 16 }, desc = "R 弹道再爆伤害翻倍" },
     { id = "b_h015_q", hero = "H015", title = "【觉醒】腐毒", rarity = 4, flag = "frost_claw", attrs = { agi = 14 }, desc = "Q 爪击扇面由 110° 扩大至 170°" },
     { id = "b_h015_r", hero = "H015", title = "【觉醒】崩解", rarity = 4, flag = "frost_isolate", attrs = { spellAmp = 16 }, desc = "R 末轮只命中一名敌人时，该轮增伤 50%" },
 }

@@ -333,21 +333,36 @@ Balance.heroes = {
     H011 = {
         id = "H011",
         name = "岁华令尹·今汐",
-        role = "pending",
-        roleLabel = "技能待改造",
-        combatStyle = "ranged",
-        styleLabel = "远程",
-        tag = "智力 · 技能待改造，当前仅普攻",
-        -- 预留编号只给物编与后续改造使用，不进入命令卡、自动解锁或技能回放。
-        reservedSkills = { q = "A065", w = "A066", e = "A067", r = "A068", passive = "A069" },
-        icon = [[jinhsi\icons\BTNJinhsiHero.blp]],
-        specWidget = "pending",
+        role = "mage", roleLabel = "双印龙息",
+        combatStyle = "ranged", styleLabel = "远程", tag = "智力 · 突进护身 · 双印龙息",
+        evoPassive = {
+            id = "evo_h011", name = "岁华回流", shortName = "岁华回流",
+            icon = [[jinhsi\icons\PASBTNJinhsiPassive.blp]],
+            desc = "智力 +16、技伤 +10%。施放大招回复 36 点法力",
+            card = { benefit = "智力 +16    技伤 +10%", trigger = "施放 R 回复 36 点法力" },
+            stats = { int = 16, spellAmp = 10 }, procKey = "evo_tide_return",
+        },
+        icon = [[jinhsi\icons\BTNJinhsiHero.blp]], specWidget = "jinhsi",
         primary = "int",
         recommendedForAI = false,
         base = { hp = 530, mp = 390, dmg = 35, armor = 3.0, physRes = 13, magRes = 16, atkInterval = 1.50, spd = 318, str = 15, agi = 17, int = 27 },
         perLevel = { hp = 78, mp = 30, dmg = 5.4, armor = 0.75, physRes = 9.5, magRes = 1.5, str = 2.0, agi = 2.3, int = 5.5 },
         aiScale = { hp = 0.74, dmg = 0.58, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
-        skills = {},
+        combo = { opener = "q", finisher = "w", name = "合璧", tip = "额外回复 25 点法力" },
+        skills = {
+            q = { id = "A065", name = "踏光斩", animation = "spell throw", aim = "dash", castRange = 520, halfWidth = 150,
+                icon = [[jinhsi\icons\BTNJinhsiQ.blp]], cd = 4.5, mp = 22, baseDmg = 88, element = "light",
+                tip = "突进斩击沿途敌人。命中点亮光印，同印不叠加" },
+            w = { id = "A066", name = "游龙护身", animation = "spell", castRange = 0, radius = 345, shieldPct = .14,
+                icon = [[jinhsi\icons\BTNJinhsiW.blp]], cd = 8, mp = 32, baseDmg = 90, element = "light",
+                tip = "盘龙震击周围敌人，命中点亮龙印。获得最大生命 14% 的护盾，持续 4 秒" },
+            e = { id = "A067", name = "贯日龙息", animation = "spell slam", aim = "field", castRange = 880, flightWidth = 95, radius = 210,
+                icon = [[jinhsi\icons\BTNJinhsiE.blp]], cd = 9, mp = 40, baseDmg = 124, element = "light",
+                tip = "龙息贯穿至落点并炸开，同一目标只受伤一次。消耗双印，每枚增伤 25%" },
+            r = { id = "A068", name = "岁龙天降", animation = "spell channel", castRange = 800, radius = 455, impactStep = 13,
+                icon = [[jinhsi\icons\BTNJinhsiR.blp]], cd = 27, mp = 80, baseDmg = 315, element = "light",
+                tip = "锁定地面，0.65 秒后岁龙俯冲。命中补满双印，可再接强化龙息" },
+        },
     },
     H012 = {
         id = "H012", name = "青溟剑主·叶瞬光", role = "spellblade", roleLabel = "瞬步剑阵",
@@ -435,6 +450,35 @@ Balance.heroes = {
             r = { id = "A088", aim = "fang", castRange = 650, animation = "spell slam", name = "爆碎牙", icon = [[common\icons\BTNH015R.blp]], cd = 26, mp = 70, baseDmg = 130, radius = 0, halfWidth = 110, spreadRadius = 170, tip = "前斩长 650、宽 220 码。每隔 0.4 秒在命中者周围 170 码崩坏，共 3 轮，同轮不叠伤" },
         },
     },
+    H016 = {
+        id = "H016", name = "第五精灵·五河琴里", role = "flame_spirit", roleLabel = "炎斧重炮",
+        combatStyle = "melee", styleLabel = "近战", tag = "力量 · 跳砸引爆 · 蓄力重炮",
+        evoPassive = {
+            id = "evo_h016", name = "不灭之焰", shortName = "不灭之焰", icon = [[common\icons\PASBTNH016.blp]],
+            desc = "力量 +14、生命 +180。每三次技能命中，回复最大生命的 6% 并获得等量护盾，持续 3 秒。每次施法只计一次",
+            card = { benefit = "力量 +14    生命 +180", trigger = "每三次施法命中，回 6% 生命并获等量护盾 3 秒" },
+            stats = { str = 14, hp = 180 }, procKey = "evo_rekindle",
+        },
+        icon = [[common\icons\BTNH016Hero.blp]], primary = "str", specWidget = "wave", recommendedForAI = false,
+        base = { hp = 650, mp = 325, dmg = 36, armor = 4, physRes = 16, magRes = 12, atkInterval = 1.58, spd = 305, str = 23, agi = 16, int = 17 },
+        perLevel = { hp = 88, mp = 24, dmg = 5.8, armor = 0.8, physRes = 9.5, magRes = 1.2, str = 4.5, agi = 2.5, int = 3.0 },
+        aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "w", finisher = "q", name = "爆芯", tip = "Q 引爆 W 留下的火种，追加 55% 斩击伤害" },
+        skills = {
+            q = { id = "A090", name = "灼烂歼鬼", icon = [[common\icons\BTNH016Q.blp]], animation = "spell three",
+                element = "fire", aim = "fang", castRange = 340, radius = 0, halfAngle = 55, step = 6, comboBonus = .55,
+                cd = 4, mp = 20, baseDmg = 112, tip = "挥动巨斧，横斩前方 340 码、110 度扇区。斧刃扫过时引爆火种" },
+            w = { id = "A091", name = "落日震地", icon = [[common\icons\BTNH016W.blp]], animation = "spell one",
+                element = "fire", aim = "leap", castRange = 560, radius = 265, step = 17,
+                cd = 8, mp = 32, baseDmg = 122, tip = "跃向落点，0.85 秒后砸裂周围 265 码地面。受击者留下火种，普通敌人减速 30% 持续 1 秒" },
+            e = { id = "A092", name = "焰弹三连", icon = [[common\icons\BTNH016E.blp]], animation = "spell two",
+                element = "fire", aim = "lane", castRange = 810, halfWidth = 92, radius = 0, interval = 7,
+                cd = 11, mp = 36, baseDmg = 160, tip = "向前方 810 码、宽 184 码连射三发贯穿焰弹。每隔 0.35 秒一发，末发威力翻倍" },
+            r = { id = "A093", name = "炮之冠·日轮", icon = [[common\icons\BTNH016R.blp]], animation = "spell four",
+                element = "fire", aim = "lane", castRange = 1060, halfWidth = 160, radius = 0, step = 47, echo = 8,
+                cd = 28, mp = 78, baseDmg = 380, tip = "原地留下锁向炮阵，2.35 秒后轰穿前方 1060 码、宽 320 码。0.4 秒后沿弹道再爆，分别造成 75% 和 25% 伤害。可离阵移动" },
+        },
+    },
 }
 
 -- 有明确半径的点目标默认画落点圈。单位锁定 / 自身施放无自由选点阶段。
@@ -458,7 +502,7 @@ function Balance.fangAim(slot, awakened)
 end
 
 Balance.comboWindow = 4
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 
@@ -679,9 +723,11 @@ Balance.survival = {
         H008 = { flag = "si_q_instant_giant", label = "破虚", text = "每次 Q 都召唤太虚巨剑" },
         H009 = { flag = "astral_q_prism", label = "棱镜", text = "Q 折射上限翻倍，增伤 30%" },
         H010 = { flag = "dafeiyu_q_parallel", label = "分流", text = "Q 同时射出三道激流" },
+        H011 = { flag = "jinhsi_sun", label = "贯日", text = "龙息每枚印增伤提升至 40%" },
         H012 = { flag = "sg_mirror", label = "映月", text = "W 命中获得额外剑势，护盾强化" },
         H013 = { flag = "wing_trail", label = "余翎", text = "Q 回切为沿途敌人施加 1 秒减速" },
         H014 = { flag = "lamp_diagonal", label = "斜照", text = "W 在 0.4 秒后追加一次倾斜光路" },
+        H016 = { flag = "crown_afterburn", label = "复燃", text = "R 弹道再爆伤害翻倍" },
         H015 = { flag = "frost_isolate", label = "崩解", text = "R 末轮只命中一名敌人时，该轮增伤 50%" },
     },
     events = {

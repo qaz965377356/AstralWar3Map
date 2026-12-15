@@ -27,6 +27,7 @@ local HERO_MODEL_BY_ID = {
     H011 = "jinhsi/models/Jinhsi.mdx",
     H013 = "wave/models/Nocturne.mdx",
     H014 = "wave/models/Lamplighter.mdx",
+    H016 = "wave/models/Kotori.mdx",
     H015 = "wave/models/Sesshomaru.mdx",
 }
 
@@ -88,9 +89,14 @@ local function terrainHeightAt(mode, x, y)
 end
 
 local chains = {
+    H001 = {{ slot = "ewqr", name = "燃血 → 跃击 → 浴血斩 → 天崩", defaultDuration = 3.6, interval = .65 }},
     H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 },
         {slot = "ea", name = "逐风步 → 贯穿普攻", defaultDuration = 2.1} },
     H008 = {{ slot = "wqer", name = "并蒂 → 御风 → 万剑归宗 → 双剑归位", defaultDuration = 4.35, interval = .60 }},
+    H011 = {
+        { slot = "qwe", name = "合璧 → 双印龙息", defaultDuration = 2.5, interval = .75 },
+        { slot = "re", name = "天降 → 双印龙息", defaultDuration = 2.1, interval = .95 },
+    },
     H012 = {
         { slot = "qwe", name = "照影 → 满势剑阵", defaultDuration = 2.5 },
         { slot = "re", name = "逐云惊霆 → 境内飞光", defaultDuration = 3.6, interval = 1.85 },
@@ -100,6 +106,7 @@ local chains = {
         { slot = "qwr", name = "落子 → 照局 → 长明局", defaultDuration = 4.5 },
         { slot = "qre", name = "长明局 · 首轮后移灯", defaultDuration = 3.5 },
     },
+    H016 = {{ slot = "wqer", name = "落日 → 爆芯 → 三连 → 炮之冠", interval = 1.1, defaultDuration = 7.2 }},
     H015 = {{ slot = "wqr", name = "光鞭 → 毒华爪 → 爆碎牙", defaultDuration = 4.0 }},
 }
 
@@ -123,6 +130,7 @@ local function listSkills()
                         defaultDuration = (hid == "H009" and sl == "r") and 5.6
                             or ((hid == "H010" and sl == "r") and 4.2)
                             or (hid == "H008" and 3.35)
+                            or (hid == "H011" and ({q=.86,w=1.15,e=1,r=1.55})[sl])
                             or (hid == "H012" and ({q=1,w=1,e=1.3,r=2.1})[sl])
                             or DEFAULT_SLOT_DURATION[sl] or 3.0,
                     }
@@ -156,6 +164,7 @@ local function recordSkill(req)
     local defaultDur = (heroId == "H009" and slot == "r") and 5.6
         or ((heroId == "H010" and slot == "r") and 4.2)
         or (heroId == "H008" and 3.35)
+        or (heroId == "H011" and ({q=.86,w=1.15,e=1,r=1.55})[slot])
         or (heroId == "H012" and ({q=1,w=1,e=1.3,r=2.1})[slot])
         or DEFAULT_SLOT_DURATION[slot] or 3.0
     local chain
@@ -485,6 +494,7 @@ local function recordSkill(req)
         if type(e) == "table" then e._creating = false; e._curBatch = nil end
         if e ~= nil then
             e.pathEnd = createOpts and createOpts.pathEnd
+            e.groundPlane = createOpts and createOpts.groundPlane
             VirtualTimer.after(dur or 1.0, function() RealXgEffect.destroy(e) end)
         end
         return e
@@ -636,7 +646,7 @@ local function recordSkill(req)
             setAlternate = function(u, enabled) if u then u.alternate = enabled end end,
             setFlyHeight = function(u, h, rate)
                 if not u then return end
-                if (u.heroId == "H012" or u.heroId == "H009") and (rate or 0) > 0 then
+                if (u.heroId == "H011" or u.heroId == "H012" or u.heroId == "H009") and (rate or 0) > 0 then
                     u.flight = { start = simTime, z = u.flyHeight or 0, target = h, speed = rate }
                 else
                     u.flight, u.flyHeight = nil, h or 0
@@ -766,6 +776,7 @@ local function recordSkill(req)
             fromY = evt.fromY,
             element = evt.element,
             giantSword = evt.giantSword,
+            sealCount = evt.sealCount,
             fullSwordForce = evt.fullSwordForce,
             dragonForm = evt.dragonForm,
             parallelQ = evt.parallelQ,
@@ -812,7 +823,7 @@ local function recordSkill(req)
         telemetry.castAreas[#telemetry.castAreas + 1] = {
             time = roundN(simTime), slot = evt.slot, phase = evt.phase, x = evt.tx, y = evt.ty,
             fromX = evt.fromX, fromY = evt.fromY, points = evt.points, radius = evt.radius,
-            halfWidth = evt.halfWidth, yaw = evt.yaw and math.deg(evt.yaw),
+            reach = evt.reach, halfAngle = evt.halfAngle, halfWidth = evt.halfWidth, yaw = evt.yaw and math.deg(evt.yaw),
         }
     end, 15)
 
@@ -933,7 +944,7 @@ local function recordSkill(req)
                     size = roundN(e.size or 1.0, 3),
                     speed = roundN(e.speed or 1.0, 3),
                     mat4 = makeMat4ColMajor(e),
-                    pathEnd = e.pathEnd, movingProjectile = e.movingProjectile,
+                    pathEnd = e.pathEnd, groundPlane = e.groundPlane, movingProjectile = e.movingProjectile,
                     pitchDeg = e.lastPitchDeg ~= nil and roundN(e.lastPitchDeg, 2) or nil,
                     yawDeg = e.lastYawDeg ~= nil and roundN(e.lastYawDeg, 2) or nil,
                     scaleX = e.lastScaleX ~= nil and roundN(e.lastScaleX, 3) or nil,
@@ -1031,7 +1042,11 @@ local function recordSkill(req)
                 end
             end
             local x, y = targetX, targetY
-            if heroId == "H014" and slot == "qre" and key == "e" then
+            if heroId == "H016" and slot == "wqer" and key == "w" then
+                x, y = targetX*.65, targetY*.65
+            elseif heroId == "H011" and slot == "qwe" and key == "q" then
+                x, y = targetX*.88, targetY*.88
+            elseif heroId == "H014" and slot == "qre" and key == "e" then
                 -- 只改变施法输入，同步锁点、角度和目标命中全部由真实技能决定。
                 x, y = targetX*.68 - targetY*.48, targetY*.68 + targetX*.48
             end
@@ -1071,9 +1086,10 @@ local function recordSkill(req)
         frames[#frames + 1] = captureFrame()
     end
 
-    -- Drain an extra grace window (up to 9.5s past cast) so timed VFX and 8s BuffManager elemental marks expire naturally;
-    -- any handle still alive afterward is a genuine persistent handle leak!
-    local drainUntil = math.max(duration + 2.0, 10.5)
+    -- A late finisher refreshes elemental marks. Give the final cast the same
+    -- grace window as a standalone cast, then check every persistent handle.
+    local lastCast = chain and (#slot-1)*(chain.interval or .60) or 0
+    local drainUntil = math.max(duration + 2.0, lastCast + 10.5)
     local graceSteps = math.floor(math.max(1.5, drainUntil - simTime) / dt + 0.5)
     for _ = 1, graceSteps do
         advanceFrame()

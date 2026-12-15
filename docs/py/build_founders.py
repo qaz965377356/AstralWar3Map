@@ -322,8 +322,8 @@ def build(h, folder):
         collision=((0, 0, f.hip), 43),
         camera=portrait_camera(
             (x + 62, -67, z + 17) if h == 6 else (x + 80, -28, z + 5) if h == 8 else (x + 83, -17, z + 6),
-            (x + 7, 0, z + 3),
-            0.62 if h == 6 else 0.58,
+            (x + 7, 0, z + (5 if h in (5, 6) else 3)),
+            0.70 if h == 6 else 0.67 if h == 5 else 0.58,
         ),
         sockets={
             "Weapon": weapon,

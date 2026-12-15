@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""向 war3map.w3u 与 war3map.w3a 保留 H011 今汐与空技能位 A065..A069。"""
+"""向 war3map.w3u 与 war3map.w3a 写入 H011 今汐与技能 A065..A069。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -29,7 +29,7 @@ def patch_w3u() -> None:
     ulib.set_u_mod(mods, "umdl", r"jinhsi\models\Jinhsi.mdx", vt=3)
     ulib.set_u_mod(mods, "uico", r"jinhsi\icons\BTNJinhsiHero.blp", vt=3)
     ulib.set_u_mod(mods, "ussi", r"jinhsi\icons\BTNJinhsiHero.blp", vt=3)
-    ulib.set_u_mod(mods, "uabi", "AInv", vt=3)
+    ulib.set_u_mod(mods, "uabi", "AInv,A065,A066,A067,A068,A069", vt=3)
     ulib.set_u_mod(mods, "uhab", "", vt=3)
     ulib.set_u_mod(mods, "ua1m", r"jinhsi\models\JinhsiSwordBolt.mdx", vt=3)
     ulib.set_u_mod(mods, "ua1z", 1400, vt=0)
@@ -77,20 +77,26 @@ def patch_w3a() -> None:
     custom = tables[1]
     by_id = {e["cust"]: e for e in custom}
 
-    # 保持 ANcl / ACev 字段结构，兼容以 A068/A069 为模板的后续英雄生成器。
-    # 此处仅预留编号，不挂载命令卡，不写入旧技能名称与数值。
-    for i, label in enumerate(("Q", "W", "E", "R", "被动")):
+    from build_spire_regalia import kits
+    rows = [row for row in kits() if row[0] == "H011"]
+    assert [r[3] for r in rows] == ["A065", "A066", "A067", "A068"]
+    for i in range(5):
         cid = f"A{65+i:03d}"
         passive = i == 4
         template = by_id["A059" if passive else "A056"]
         mods = [list(m) for m in template["mods"]]
-        title = f"今汐 · {label}（预留）"
-        fields = dict(anam=title, atp1=title, aub1="技能位待改造。", aart="", ahky="", aani="",
-                      amcs=0, acdn=0.0, abpx=1 if passive else i, abpy=1 if passive else 2)
         if passive:
-            fields.update(Eev1=0.0)
+            fields = dict(anam="岁华双印", atp1="岁华双印（被动）", aart=r"jinhsi\icons\PASBTNJinhsiPassive.blp",
+                          aub1="Q、W 命中分别点亮光印、龙印，R 命中补满。E 消耗所有印，每枚增伤 25%。",
+                          ahky="", aani="", amcs=0, acdn=0.0, abpx=1, abpy=1, Eev1=0.0)
         else:
-            fields.update(aran=0.0, aare=0.0, Ncl2=2, Ncl3=17, aord="channel", Ncl6="channel")
+            _, _, slot, _, art, name, tip, cd, mp, reach, _, radius, anim = rows[i]
+            order = ("blink", "thunderclap", "shockwave", "rainoffire")[i]
+            fields = dict(anam=name, atp1=f"{name} [|cffffd880{slot.upper()}|r]",
+                          aub1=tip+f"|n|n|cff8fcaff法力 {mp}    冷却 {float(cd):g} 秒|r",
+                          aart=art, ahky=slot.upper(), aani=anim.replace(" ",","),
+                          amcs=int(mp), acdn=float(cd), abpx=i, abpy=2, aran=float(reach),
+                          aare=float(radius), Ncl2=2 if float(reach) else 0, Ncl3=17, aord=order, Ncl6=order)
         for mod in mods:
             if mod[0] in fields:
                 mod[4] = fields.pop(mod[0])

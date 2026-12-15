@@ -101,12 +101,14 @@ function renderHeroStateControls() {
     html = `<label>星辉层数 astralStacks (0~4)<input type="number" id="hsAstral" min="0" max="4" value="0" /></label>`;
   } else if (heroId === "H010") {
     html = `<label>灵感 Token (0~4)<input type="number" id="hsTokens" min="0" max="4" value="0" /></label>`;
+  } else if (heroId === "H011") {
+    html = `<label>岁华双印 (0~2)<input type="number" id="hsSeals" min="0" max="2" value="2" /></label>`;
   } else if (heroId === "H012") {
     html = `
       <label>青溟剑势 (0~6)<input type="number" id="hsForce" min="0" max="6" value="6" /></label>
       <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsMindRealm" /> 已入明心境</label>
     `;
-  } else if (["H007", "H013", "H014", "H015"].includes(heroId)) {
+  } else if (["H007", "H013", "H014", "H015", "H016"].includes(heroId)) {
     const { opener, finisher } = CATALOG.heroes[heroId].combo;
     const combo = `${opener.toUpperCase()} → ${finisher.toUpperCase()}`;
     html = `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCombo" /> ${combo} 起手已中，仅算收招</label>`;
@@ -151,6 +153,7 @@ function collectPayload() {
     qiStacks: Number(el("hsQi")?.value || 0),
     astralStacks: Number(el("hsAstral")?.value || 0),
     dafeiyuTokens: Number(el("hsTokens")?.value || 0),
+    seals: Number(el("hsSeals")?.value || 0),
     swordForce: Number(el("hsForce")?.value || 0),
     mindRealm: Boolean(el("hsMindRealm")?.checked),
     windArrow: slot === "auto" && Boolean(el("hsWind")?.checked),

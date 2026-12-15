@@ -28,6 +28,10 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
             add(f"{hid} R Lv.3 终极技能+4阶装", "hero_skills", {"heroId": hid, "level": 15, "slot": "r", "skillLevel": 3, "equipTier": 4, "target": {"floor": 14, "kind": "boss"}})
         add(f"{hid} 原生普攻落伤", "auto_attack", {"heroId": hid, "level": 10, "slot": "auto", "equipTier": 3, "relics": ["r_thunder_5"], "target": {"floor": 10}})
 
+    for seals, blessings in [(0, []), (1, []), (2, []), (2, ["b_h011_e"])]:
+        add(f"H011 E 双印 {seals} {blessings}", "hero_mechanics", {
+            "heroId": "H011", "level": 14, "slot": "e", "skillLevel": 5,
+            "heroState": {"seals": seals}, "blessings": blessings, "target": {"floor": 10, "kind": "boss"}})
     for slot, lv, stacks, blessings in [("q", 5, 6, ["b_h012_q"]), ("e", 1, 0, []),
                                         ("e", 5, 6, ["b_h012_e"]), ("r", 1, 0, [])]:
         add(f"H012 {slot.upper()} Lv.{lv} 剑势{stacks}", "hero_mechanics", {
@@ -55,6 +59,11 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
         ("H014", "w", "Q→W 中心斜照", True, "b_h014_w", 260, 1),
         ("H014", "w", "起手未中，斜照落空", False, "b_h014_w", 260, 1),
         ("H014", "r", "三轮交点不叠伤", False, "b_h014_e", 50, 3),
+        ("H016", "q", "火种引爆", True, None, 340, 1),
+        ("H016", "q", "熔芯引爆", True, "b_h016_q", 140, 1),
+        ("H016", "w", "落日震地", False, None, 360, 1),
+        ("H016", "e", "三连射", False, None, 800, 3),
+        ("H016", "r", "复燃", False, "b_h016_r", 960, 1),
         ("H015", "q", "W→Q 提前侵蚀", True, "b_h015_q", 140, 1),
         ("H015", "e", "风之伤最远端单次命中", False, None, 760, 1),
         ("H015", "r", "末轮孤立增伤", False, "b_h015_r", 260, 1),

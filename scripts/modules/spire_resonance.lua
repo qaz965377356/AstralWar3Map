@@ -50,8 +50,10 @@ function Resonance.cast(record, event)
     if not skill or not Bridge.Unit.isAlive(event.unit) then return end
     local posX, posY = event.tx, event.ty
     if not posX or not posY then posX, posY = Bridge.Unit.getXY(event.unit) end
-    if skill.flags.evo_qingming then
-        skill.mana = math.min(skill.maxMana, skill.mana + 5)
+    local refund = (skill.flags.evo_qingming and 5 or 0)
+        + (skill.flags.evo_tide_return and event.slot == "r" and 36 or 0)
+    if refund > 0 then
+        skill.mana = math.min(skill.maxMana, skill.mana + refund)
         if Bridge.Unit.setMana then Bridge.Unit.setMana(event.unit, skill.mana) end
     end
     if skill.flags.evo_sword_qi then queue(record, "swords", posX, posY) end

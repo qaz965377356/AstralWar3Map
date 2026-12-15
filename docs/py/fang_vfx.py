@@ -99,10 +99,13 @@ def tracks(node, key):
 
 class Stage:
     """Rebind a Blender-exported rigid mesh to a named motion track, preserving UV seams."""
-    def __init__(self, name, duration, radius, source=None):
+    def __init__(self, name, duration, radius, source=None, *, prefix="H015_"):
         self.name, self.end, self.radius = name, duration, radius
         self.tex, self.materials, self.geos, self.anims, self.bones = [], [], [], [], []
         self.emitters, self.ribbons, self.ids = [], [], {}
+        self.prefix = prefix
+        if source is False:
+            return
         path = SRC / "vfx/sesshomaru" / ("Sesshomaru"+(source or name)+".mdx")
         self.model = parse_mdx_file(path, SRC)
         self.tex_names = []
@@ -207,7 +210,7 @@ class Stage:
                                  visibility=[(0,0),(begin,1),(finish,0),(self.end+10,0)]))
 
     def write(self):
-        name = "H015_"+self.name
+        name = self.prefix+self.name
         spec = dict(name=name,bounds_radius=self.radius,preview_ortho=self.radius,
                     sequences=[("Birth",0,self.end,True),("Death",self.end+10,self.end+140,True)],
                     textures=self.tex,materials=self.materials,bones=self.bones,geosets=self.geos,

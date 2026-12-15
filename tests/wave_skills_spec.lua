@@ -535,22 +535,53 @@ do
     end
 end
 
--- 预留技能位在 AI、满级与清房后均不可重新加入命令卡。
+-- 双印来自不同技能。伙伴的斩波不挪动单位，路径和落点重合只命中一次。
 for _, ai in ipairs({false,true}) do
     local w, skills = world()
-    local added, removed = {}, {}
-    w.B.Unit.addAbility = function(_,id) added[id] = true end
-    w.B.Unit.removeAbility = function(_,id) removed[id] = true end
     local u, st = w.hero("H011",0,ai,15)
+    local edge, miss, endHit = w.enemy(110,150), w.enemy(110,151), w.enemy(270)
+    local q = w.cast(u,"q",270,0,{miss,endHit,edge},not ai)
+    eq(q.targetsHit,2)
+    eq(u.x,ai and 0 or 270)
+    assert(st.lightSeal and not st.dragonSeal)
+    assert(not skills.cast(u,"q",{fromNative=true}))
+    local mana = st.mana
+    local burst = w.cast(u,"w",900,0,{endHit})
+    assert(burst.combo and st.dragonSeal and st.lightSeal)
+    eq(st.mana, mana-32+25)
+    eq(st.shield,math.floor(u.maxHp*.14))
+    local a,b,c = w.enemy(u.x+300,95),w.enemy(u.x+300,96),w.enemy(u.x+580,0)
+    local e = w.cast(u,"e",u.x+650,0,{a,b,c})
+    eq(e.targetsHit,2)
+    eq(w.casts[3].sealCount,2)
+    assert(not st.lightSeal and not st.dragonSeal)
+    local old = #w.hits
+    w.cast(u,"r",u.x+650,0,{a,b,c})
+    a.x, c.x = u.x+1200, u.x-200
+    w.advance(12)
+    eq(#w.hits,old)
+    w.advance(1)
+    eq(#w.hits,old+1)
+    eq(w.hits[old+1].target,b)
+    assert(st.lightSeal and st.dragonSeal)
     skills.onRoomCleared(u)
-    local t = w.enemy(120)
-    for i,slot in ipairs({"q","w","e","r","passive"}) do
-        local id = w.B.Util.s2id("A0"..(64+i))
-        assert(removed[id] and not added[id])
-        assert(not skills.cast(u,slot,{tx=120,ty=0,enemies={t}}))
-    end
-    w.advance(40)
-    assert(#w.casts==0 and #w.hits==0 and #w.resets==0 and st.shield==0)
+    assert(not st.lightSeal and not st.dragonSeal)
+end
+for _, cancel in ipairs({"death","room","unregister","miss"}) do
+    local w, skills = world()
+    local u, st = w.hero("H011",0,false,15)
+    local t = w.enemy(400)
+    st.flags.jinhsi_scale = true
+    w.cast(u,"w",400,0,{t})
+    assert(not st.dragonSeal and st.shield == math.floor(u.maxHp*.22))
+    w.cast(u,"r",400,0,{t})
+    w.advance(6)
+    if cancel=="death" then u.hp=0; skills.onUnitDeath(u)
+    elseif cancel=="room" then skills.onRoomCleared(u)
+    elseif cancel=="unregister" then skills.unregisterUnit(u)
+    else t.x=1100 end
+    w.advance(20)
+    assert(#w.hits==0 and not st.lightSeal and not st.dragonSeal and not skills.isBeaming(u))
 end
 
 -- 叶瞬光：满势 Q 与常态 R 两条入境路径，境内 E 贯穿，A073 只有一份真实冷却。
@@ -726,4 +757,94 @@ do
     eq(w.steps[#w.steps].phase, "clear")
 end
 
-print("PASS  H011-H015 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")
+-- H016 按一次施法计火。W 圈边、Q 扇区、延迟复查、多人穿透和被动均走实际结算。
+do
+    local w, skills = world()
+    local u, st = w.hero("H016", 0)
+    local a, b = w.enemy(465), w.enemy(466)
+    local side = w.enemy(200, 200)
+    local pool = {b, side, a, a}
+    u.hp = 100
+    w.cast(u, "w", 200, 0, pool, true)
+    eq(u.keptOrderMoves, 1)
+    eq(skills.cast(u, "w", {fromNative=true}), false, "native CD")
+    w.advance(16)
+    eq(#w.hits, 0)
+    w.advance(1)
+    eq(#w.hits, 2)
+    eq(st.waveProgress.embers, 1)
+    local hp = a.hp
+    w.cast(u, "q", 540, 0, pool)
+    w.advance(5)
+    eq(a.hp, hp)
+    w.advance(1)
+    local raw = w.damage(u, "q")
+    eq(hp-a.hp, raw+math.floor(raw*.55), "only W targets detonate")
+    eq(b.maxHp-b.hp, raw)
+    eq(st.waveProgress.embers, 2)
+    eq(st.combo, nil)
+    eq(w.steps[#w.steps].combo.count, 1)
+    local heal = math.floor(u.maxHp*.06)
+    w.cast(u, "e", 900, 0, pool)
+    eq(u.hp, 100 + heal)
+    eq(st.shield, heal)
+    eq(st.waveProgress.embers, 0)
+    local hit1 = a.hp
+    a.y = 93
+    w.advance(7)
+    eq(a.hp, hit1, "left the lane")
+    a.y = 92
+    w.advance(7)
+    eq(hit1-a.hp, math.floor(w.damage(u, "e")*.5))
+    eq(st.waveProgress.embers, 0, "two later rounds count once")
+    skills.tick(3)
+    eq(st.shield, 0)
+    st.shield, st.shieldRemain = 999, 1
+    st.waveProgress.embers = 2
+    st.cooldowns.q = 0
+    w.cast(u, "q", 540, 0, {})
+    w.advance(6)
+    eq(st.waveProgress.embers, 2, "a miss cannot trigger rekindle")
+    st.cooldowns.q = 0
+    w.cast(u, "q", 540, 0, pool)
+    w.advance(6)
+    eq(st.shield, 999)
+    eq(st.shieldRemain, 3)
+end
+
+for _, stop in ipairs({"death", "room", "release"}) do
+    local w, skills = world()
+    local u, st = w.hero("H016", 0)
+    local fx, bus = w.B.Effect, w.load("core.event_bus")
+    bus.on("ON_WAVE_STEP", w.load("modules.spire_vfx_director").playWaveStep, 15)
+    local corner, out = w.enemy(1060, 160), w.enemy(1060, 161)
+    local native = w.B.Unit.create(12, "uske", 100, -160)
+    native.hp, native.maxHp = 10000, 10000
+    w.B.Unit.enumInRange = function() return {native, native, corner} end
+    st.flags.crown_afterburn = true
+    w.cast(u, "r", 500, 0, nil, true)
+    eq(fx._active, 1)
+    u.x, u.y = 400, 700
+    w.advance(46)
+    eq(#w.hits, 0)
+    if stop == "room" then skills.clearActiveChannels()
+    elseif stop == "death" then u.hp=0; skills.onUnitDeath(u) end
+    w.advance(1)
+    eq(fx._active, 0, "crown released")
+    if stop == "release" then
+        eq(#w.hits, 2, "locked world coordinates, corner and native summon")
+        local raw = w.damage(u, "r")
+        eq(native.maxHp-native.hp, math.floor(raw*.75))
+        corner.y, out.y = 170, 158
+        w.advance(8)
+        eq(#w.hits, 4)
+        eq(out.maxHp-out.hp, math.floor(raw*.5))
+        eq(st.waveProgress.embers, 1)
+    else
+        w.advance(12)
+        eq(#w.hits, 0, "aborted cannon cannot fire")
+        eq(#fx._timed, 0)
+    end
+end
+
+print("PASS  H011-H016 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")

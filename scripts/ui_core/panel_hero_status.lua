@@ -88,6 +88,7 @@ local ICON_BY_TYPE = {
     H011 = [[jinhsi\icons\BTNJinhsiHero.blp]],
     H013 = [[common\icons\BTNH013Hero.blp]],
     H014 = [[common\icons\BTNH014Hero.blp]],
+    H016 = [[common\icons\BTNH016Hero.blp]],
     H015 = [[common\icons\BTNH015Hero.blp]],
     nWeb = [[ReplaceableTextures\CommandButtons\BTNSpider.blp]],
     -- 本图常见普通单位（选中查看属性时使用原版指令按钮图标）
@@ -687,6 +688,12 @@ local function renderSpec(d)
             tag = "灯芯 " .. (st.wick or 0) .. "/3"
             detail = (st.lampRemain or 0) > 0 and string.format("灯偶 %.1fs · E 移灯", st.lampRemain)
                 or "Q 落子 · W 照局"
+        elseif st.heroId == "H016" then
+            ratio = (st.embers or 0) / 3
+            tag = "不灭之焰 " .. (st.embers or 0) .. "/3"
+            detail = (st.ignition or 0) > 0 and string.format("Q 引爆火种 · %.1fs", st.ignition)
+                or (st.shieldRemain or 0) > 0 and ("护盾 " .. fmt(st.shieldRemain))
+                or (ratio >= 2/3 and "下次命中回血并获盾" or "W 接 Q · 引爆火种")
         elseif st.heroId == "H015" then
             ratio = 1 - (st.guardCd or 0) / 25
             tag = (st.guardRemain or 0) > 0 and string.format("减伤 %.1fs", st.guardRemain)
@@ -700,6 +707,18 @@ local function renderSpec(d)
         setPips(false, 0)
         Bridge.UI.setText(_tagText, ct("f0d39b", tag))
         Bridge.UI.setText(_specText, ct("c5d0e0", detail))
+    elseif widgetType == "jinhsi" then
+        local spec = Entity.getHeroSpec(d.pid, "jinhsi") or {}
+        local count = (spec.light and 1 or 0) + (spec.dragon and 1 or 0)
+        Bridge.UI.setTexture(_specIcon, count == 2 and [[jinhsi\icons\BTNJinhsiE.blp]] or [[jinhsi\icons\PASBTNJinhsiPassive.blp]])
+        _specBar.setFillTex(count == 2 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(count / 2)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, ct(spec.light and "ffda84" or "8895ac", "光印") .. "  "
+            .. ct(spec.dragon and "74ecfa" or "8895ac", "龙印"))
+        Bridge.UI.setText(_specText, ct("f0d39b", "龙息 +" .. count * (spec.bonus or 25) .. "%")
+            .. ct("c5d0e0", count == 2 and "  E 释放" or (spec.light and "  W 补印" or "  Q 补印")))
     elseif widgetType == "shunguang" then
         local spec = Entity.getHeroSpec(d.pid, "shunguang") or {}
         local stacks = spec.stacks or 0

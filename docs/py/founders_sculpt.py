@@ -129,6 +129,9 @@ def paint(h, folder):
             tile[(np.arange(128)[:, None] * 61 + np.arange(128) * 31) % 537 == 2] = (
                 colors[4]
             )
+        if h in (5, 6):
+            from dragon_sculpt import enamel
+            tile = enamel(h, i, u, v)
         if h == 8:
             from qingxuan_sculpt import silk
             tile = silk(i, u, v, tile)
@@ -997,16 +1000,18 @@ def arms(c, h, f):
 
 def sculpt(h, ids, detail=1):
     f = FORMS[h]
-    c = Cage(ids, detail)
-    if h == 8:
-        from qingxuan_sculpt import robes
-        robes(c, f)
-    else:
-        body(c, h, f)
-    crown(c, h, f)
     if h in (5, 6):
-        wings(c, h, f)
-    arms(c, h, f)
+        from dragon_sculpt import sculpt_dragon
+        c = sculpt_dragon(h, f, ids, detail)
+    else:
+        c = Cage(ids, detail)
+        if h == 8:
+            from qingxuan_sculpt import robes
+            robes(c, f)
+        else:
+            body(c, h, f)
+        crown(c, h, f)
+        arms(c, h, f)
     # Contact glint anchored to the actual moving blade, shield boss or muzzle.
     if h != 8:
         flash = Surface(ids, "Ember", detail)
@@ -1035,11 +1040,17 @@ def sculpt(h, ids, detail=1):
                         for u in (0, 1)
                     ]
                 )
+    def backdrop(u, v):
+        if h == 6:
+            # Face the oblique portrait camera. Keep all four corners behind the jaw.
+            return (-7 + 80*(2*u-1), 47 + 66*(2*u-1), f.head[2]+92*(1-2*v))
+        return (-65, 110*(2*u-1), f.head[2]+110*(1-2*v))
+
     c.parts["Sky"].patch(
         [
             [
                 (
-                    (-65, 110 * (2 * u - 1), f.head[2] + 110 * (1 - 2 * v)),
+                    backdrop(u, v),
                     "Root",
                     uv(14, u, v),
                 )

@@ -5,6 +5,8 @@ description: >-
   MDX800 VFX models, BLP1 VFX textures, laser beams, ground impact eruptions, shockwave ripples,
   slashes, or elemental effects, or when diagnosing why in-game DX9 VFX look dimmer or washed out
   compared to offscreen renders.
+  Covers 塑料感、缺乏层次、火焰僵硬 and weak impact timing in skill and combo replays.
+  Includes video reference adaptation for 火焰、蓄力重炮、贯穿 and muzzle alignment.
   Includes vortex timing and slope checks for 漩涡、聚怪、水柱、退潮.
 ---
 
@@ -35,8 +37,24 @@ Use this procedure whenever authoring or upgrading Warcraft III 1.27a / KKWE `.m
 Read the target, area, direction and hit times in `spire_skills.lua` or `spire_elite_ai.lua`. Check the complete effect stack in `spire_vfx_director.lua` before changing a mesh. See [the production guide](../../../docs/特效与模型制作规范.md) and [the three-version comparison](../../../docs/art/sword_wave/ThreeVersions.png).
 
 - A planted giant sword supplies its own vertical silhouette. Keep its point fixed at contact and spread a low wake around it. A forward cut can carry an upright arc with the ground wake attached to its foot. Keep short sweeps near the target and jumps centred on the landing.
-- Use `python docs/py/sword_wave.py` for the three impact and slash models. Use `python docs/py/build_shunguang.py` for H012, including the hero. Check the wider scope of `rebuild_sword_models.py` before running it.
+- Trace the live asset path first. `python docs/py/sword_wave.py` includes the **legacy** H001 cleave. Current H001 QWER uses `python docs/py/build_pojun_vfx.py`. Use `python docs/py/build_shunguang.py` for H012, including the hero. Check the wider scope of `rebuild_sword_models.py` before running it.
 - Compare normal speed first, then scrub contact frames in side and combat views. Keep target, camera and terrain fixed between versions. Run `lua tests/spire_sword_wave_spec.lua` and `python tools/vfx_studio/test_vfx_studio.py -k sword` for the relevant regressions. Verify that real combo cues occur once and that regular casts stay readable.
+
+## When effects look plastic or flat
+
+- Save a baseline. Match the camera, targets, slope, playback time and cast conditions. Inspect a relevant workshop sample's texture, emitter tracks and motion at contact and decay. Verify the action visually before trusting its file name.
+- Isolate the silhouette, surface and particles. Break up uniform edges with straight-alpha textures and staggered movement. Keep a narrow readable edge. Let the impact core subside while the wake moves and heavier fragments fall. Try redistributing the existing particles before increasing the count.
+- Check the entire cast, including conditional models. Watch the caster, landing point and boundary through the brightest frame. Scrub twice to the same time to catch particle reshuffling, then watch past the last key for accidental repeats. Separate workshop findings from KKWE performance claims.
+
+See [symptom-based fixes and H001 examples](../../../docs/特效与模型制作规范.md#处理塑料感和层次不足). For H001 run `python tools/vfx_studio/test_vfx_studio.py -k pojun` and replay `H001:ewqr`. Use the [side-by-side recording](../../../docs/art/pojun/CompareV3.mp4) as an example of the review method.
+
+## Adapt a reference for fire or a piercing blast
+
+- Read the motion at normal speed, then locate the tightest charge, flash, silhouette change and fading trail. Map these beats to the skill's actual contacts. Preserve movement and targeting when the request concerns visuals only.
+- For jagged tapered flames, subdivide across the width. Offset UV phase on separate tongues. Keep masks that describe one eroded edge on the same scroll clock so the luminous rim stays attached to the dark core.
+- When a beam starts ahead of the caster, measure from the muzzle to the locked endpoint. Check the exported maximum local X including the wider Blend layer. A ground echo starting at the caster may still need the full range.
+
+See [Kotori's fire and rail example](../../../docs/特效与模型制作规范.md#琴里的火焰与贯穿重炮) for replay comparisons, rebuild scope and tests. For H016 trace `kotori` in `spire_wave_skills.lua` through `ON_WAVE_STEP` to `kotoriStep` in `spire_vfx_director.lua`.
 
 ## Separate vortex pull, lift and release
 

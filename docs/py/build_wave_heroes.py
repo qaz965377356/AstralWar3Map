@@ -83,7 +83,10 @@ def icons():
         ("H013", "Nocturne", "ad79ff", "twin feather wings vortex wing"),
         ("H014", "Lamplighter", "ffa447", "bud prism comet sun lotus"),
         ("H015", "Sesshomaru", "44f695", "volley crescent windscar cleave moon"),
+        ("H016", "Kotori", "ff4817", "crescent meteor lance volcano flame"),
     ]:
+        if "--kotori" in sys.argv and hid != "H016":
+            continue
         portrait = art.studio.parse_mdx_file(art.RES / "wave/models" / (model + "_Portrait.mdx"), art.RES)
         seq = portrait["seqs"][0]
         a, b = seq["start"], seq["end"]
@@ -110,5 +113,5 @@ if __name__ == "__main__":
         for slot in "qwer":
             fang_icon(slot)
     else:
-        subprocess.run(["node", str(Path(__file__).with_name("wave_assets.cjs")), sys.executable], check=True)
+        subprocess.run(["node", str(Path(__file__).with_name("wave_assets.cjs")), sys.executable, *sys.argv[1:]], check=True)
         icons()

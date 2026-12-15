@@ -9,6 +9,23 @@ tools/*
 # 打包镜像副产物（保留主产出 AstralSpire.w3x，忽略重复镜像）
 map.w3x
 AstralSpire-Court.w3x
+/AstralSpire-Pojun*.w3x
+
+# 本地美术储备库。正式地图实际引用的模型和贴图放在 map/resource/。
+/assets/
+
+# 离线评审视频、渲染图和 Blender 工作文件
+/docs/art/pojun/*.mp4
+/docs/art/pojun/*.png
+/docs/art/kotori/*.mp4
+/docs/art/kotori/*.jpg
+/docs/art/court_visitors/*.png
+/docs/art/dragonknight/*.png
+/docs/art/dragonknight/Review.html
+/docs/art/jinhsi_rework/preview/Casts.png
+/docs/art/jinhsi_rework/preview/Skills.*
+/docs/art/sesshomaru/**/*.png
+/docs/art/sesshomaru/**/*.blend
 
 # 本地交付压缩包与第三方外部只读解包暂存。地图使用的 MDX / BLP 由 map/resource 跟踪。
 /docs/art/shunguang/*.zip

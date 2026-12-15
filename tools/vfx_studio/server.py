@@ -120,7 +120,7 @@ class VfxStudioBackend:
             with self._lock:
                 if self._vault_blp_cache is None:
                     self._vault_blp_cache = BlpCache(
-                        self.vault_dir, self.mpq_dir, external_refs=VAULT_EXTERNAL, max_images=48,
+                        self.vault_dir, self.mpq_dir, external_refs=self.catalog.vault_external_refs(), max_images=48,
                     )
                 return self._vault_blp_cache
         raise FileNotFoundError(f"Unknown or missing asset library: {source}")

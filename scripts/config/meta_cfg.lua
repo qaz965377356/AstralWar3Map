@@ -8,7 +8,7 @@ return {
     winResult = "victory",
     schema = {
         -- 每位英雄两位十进制，旧 18 位记录沿用原顺序，缺失的尾部视为 0。
-        wins = { type = "str", default = "", maxLen = 24 },
+        wins = { type = "str", default = "", maxLen = 26 },
         book = { type = "str", default = "", maxLen = 35 },
         badges = { type = "int", default = 0, min = 0, max = 63 },
         streak = { type = "int", default = 0, min = 0, max = 99999 },

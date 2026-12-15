@@ -358,6 +358,55 @@ assert.deepEqual(saved.notes,{reference:'my note',adaptation:''});
 
 
 class TestMdxParserAndColors(unittest.TestCase):
+    def test_pojun_particle_layers(self):
+        cache = BlpCache(RESOURCE_DIR)
+        folder = RESOURCE_DIR / "warlord/forge"
+        models = {p.stem: parse_mdx_file(p, RESOURCE_DIR) for p in folder.glob("*.mdx")}
+        for name, model in models.items():
+            with self.subTest(name=name):
+                report = audit_parsed_model(model, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+                self.assertEqual((report["errors"], report["warnings"]), (0, 0), report["issues"])
+                end = model["seqs"][0]["end"]
+                for em in model["emitters"]:
+                    self.assertTrue(em["squirt"])
+                    burst, = [k for k in em["tracks"]["KP2E"]["keys"] if k["v"] > 0]
+                    self.assertLessEqual(burst["t"] + 1000*em["lifespan"], end + .01)
+                    self.assertEqual(em["segmentAlphas"][-1], 0)
+                    if em["rows"] > 1:
+                        self.assertEqual((em["rows"], em["cols"]), (4, 4))
+                        self.assertEqual(em["headUv"][:2] + em["headDecayUv"][:2], [0, 7, 8, 15])
+        for name in ("SunRend", "Earthfall", "SkyRuin"):
+            model = models[name]
+            self.assertGreaterEqual(len(model["texAnims"]), 2)
+            layers = {e["name"]: e for e in model["emitters"]}
+            self.assertEqual(layers["Dust"]["filterMode"], 0)
+            self.assertEqual(layers["Heated dust"]["filterMode"], 1)
+            self.assertGreater(layers["Dust"]["lifespan"], layers["Flash"]["lifespan"])
+            self.assertEqual(layers["Ejecta"]["headOrTail"], 1)
+            self.assertLess(layers["Flash"]["segmentScaling"][-1], layers["Flash"]["segmentScaling"][0])
+            if name != "SunRend":
+                self.assertGreater(layers["Debris"]["gravity"], layers["Ejecta"]["gravity"])
+                self.assertGreater(layers["Debris"]["lifespan"], layers["Ejecta"]["lifespan"])
+                self.assertEqual(layers["Debris"]["filterMode"], 0)
+        for name in ("Grasp", "Rupture", "BloodNova", "SunRend", "SkyRuin"):
+            model = models[name]
+            self.assertGreaterEqual(len(model["texAnims"]), 2)
+            pull = name == "Grasp"
+            bone = next(b for b in model["bones"] if b["name"] == ("Undertow" if pull else "Shock"))
+            radii = [k["v"][0] for k in bone["scl"]["keys"]]
+            if pull:
+                self.assertAlmostEqual(radii[2], .35)
+                self.assertEqual(radii, sorted(radii, reverse=True))
+            else:
+                self.assertGreater(max(radii), 2*radii[0])
+        peaks = [max(b["scl"]["keys"], key=lambda k: k["v"][2])["t"]
+                 for b in models["SkyRuin"]["bones"] if b["name"].startswith("Mantle")]
+        self.assertEqual(len(peaks), 3)
+        self.assertTrue(peaks[0] < peaks[1] < peaks[2])
+        self.assertTrue(any(e["rows"] == 4 for e in models["BloodAegis"]["emitters"]))
+        self.assertFalse(models["Rupture"]["emitters"], "no inward streaks without a pull")
+        self.assertTrue(models["Grasp"]["emitters"])
+
     def test_sword_field_strike_times(self) -> None:
         from software_eval import skin_geoset
         for name, bones, strike in (("MirrorVerdict", ["Qingming"], 1150),
@@ -998,6 +1047,32 @@ class TestMdxParserAndColors(unittest.TestCase):
                         edge = max(edge,hi)
                 self.assertGreaterEqual(edge,550,(side,offset))
 
+    def test_dragon_volume_and_lifetime(self):
+        # Timed MDX lifetimes from playDragonKnight, including the onUnit effects.
+        times = {"DragonTalon":550, "Breath":660, "Molten":550, "Spines":550,
+                 "Caldera":550, "EmberSeal":600, "Scales":780, "Unfurl":800,
+                 "Kindle":300, "Recharge":510}
+        for name, lifetime in times.items():
+            m = parse_mdx_file(RESOURCE_DIR/f"founders/vfx/{name}.mdx", RESOURCE_DIR)
+            self.assertEqual({l["filterMode"] for mat in m["materials"] for l in mat["layers"]}, {2,4})
+            self.assertTrue(m["texAnims"] and m["emitters"], name)
+            self.assertLessEqual(m["seqs"][0]["end"], lifetime)
+            for em in m["emitters"]:
+                last = max(k["t"] for k in em["tracks"]["KP2E"]["keys"] if k["v"] > 0)
+                self.assertLess(last + 1000*em["lifespan"], m["seqs"][0]["end"])
+            # Every shell has non-flat cross sections, even in an isolated side view.
+            for g in m["geosets"]:
+                xyz = np.frombuffer(g["_vertsBytes"], dtype="<f4").reshape(-1,3)
+                self.assertGreater(np.linalg.svd(xyz-xyz.mean(0),compute_uv=False)[-1], 1, name)
+                self.assertGreater(g["triangleCount"], 12, name)
+            if name == "Breath":
+                banks = [g for g in m["geosets"] if g["matrixGroups"] == [[0]]]
+                self.assertEqual(len(banks), 2)
+                for g in banks:
+                    xyz = np.frombuffer(g["_vertsBytes"], dtype="<f4").reshape(-1,3)
+                    self.assertAlmostEqual(xyz[:,0].max(),750)
+                    self.assertTrue(np.all(abs(xyz[:,1]) <= 55+280*xyz[:,0]/750))
+
     def test_founder_rigs_and_foot_contact(self) -> None:
         from software_eval import skin_geoset
         from founders_sculpt import FORMS
@@ -1040,17 +1115,9 @@ class TestMdxParserAndColors(unittest.TestCase):
                      "SwordImmortal", "AstralMaiden", "DeepSeekWhale", "Jinhsi", "YeShunguang"):
             m = parse_mdx_file(next(RESOURCE_DIR.glob(f"*/models/{stem}.mdx")), RESOURCE_DIR)
             seqs = {s["name"]: s for s in m["seqs"]}
-            # Only test native contacts that exist. H011 is explicitly auto-only.
-            actions = ["Attack - 1", "Attack - 2"]
-            if stem != "Jinhsi":
-                actions += ["Spell", "Spell Channel"]
-            else:
-                self.assertTrue({"Spell","Spell Channel"} <= seqs.keys())
-                client = SkillReplayClient()
-                try:
-                    self.assertNotIn("H011", [h["heroId"] for h in client.list_skills()["heroes"]])
-                finally:
-                    client.close()
+            actions = ["Attack - 1", "Attack - 2", "Spell", "Spell Channel"]
+            if stem == "Jinhsi":
+                actions += ["Spell Throw", "Spell Slam"]
             for name in actions:
                 seq = seqs[name]
                 lo, hi = seq["start"], seq["end"]
@@ -1683,15 +1750,64 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         for uid, (_, model, title, _) in ENEMIES.items():
             self.assertEqual(units[uid]["unam"], title)
             self.assertEqual(units[uid]["umdl"], rf"wave\units\{model}.mdx")
-        self.assertEqual(units["H011"]["uabi"], "AInv")
+        self.assertEqual(units["H011"]["uabi"], "AInv,A065,A066,A067,A068,A069")
         self.assertEqual(units["H011"]["uhab"], "")
-        for cid in ("A065","A066","A067","A068","A069"):
-            reserved = abilities[cid]
-            self.assertIn("预留", reserved["anam"])
-            self.assertEqual((reserved["ahky"],reserved["amcs"],reserved["acdn"]), ("",0,0))
+        self.assertEqual(abilities["A069"]["anam"], "岁华双印")
+        for i, key in enumerate("QWER"):
+            skill = abilities[f"A0{65+i}"]
+            self.assertEqual(skill["ahky"], key)
+            self.assertEqual(skill["Ncl2"], 0 if key == "W" else 2)
+            self.assertGreater(skill["acdn"], 0)
         for row in cards:
             if row[0] == "H012":
                 self.assertEqual(abilities[row[3]]["anam"], row[5])
+
+    def test_kotori_combustion_assets(self):
+        for name in ("Axe", "Brand", "Crater", "Crown", "Rekindle", "Salvo", "Sunfire", "Fault"):
+            model = parse_mdx_file(RESOURCE_DIR / f"wave/vfx/H016_{name}.mdx", RESOURCE_DIR)
+            self.assertTrue(model["texAnims"], name)
+            self.assertEqual({2, 4}, {lyr["filterMode"] for mat in model["materials"] for lyr in mat["layers"]})
+            if name in ("Axe", "Crater", "Salvo", "Sunfire", "Fault"):
+                sheets = [em for em in model["emitters"] if em["rows"] * em["cols"] == 16]
+                self.assertGreaterEqual(len(sheets), 2, name)
+                self.assertTrue(all(em["squirt"] for em in sheets))
+
+    def test_kotori_eclipse_release_and_echo(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            for x, y in ((460,80), (-420,-300), (0,780)):
+                rec = client.record_skill("H016", "r", target_x=x, target_y=y,
+                                          terrain_mode="slope", dummy_mode="none")
+                self.assertEqual(rec["audit"]["errors"], 0)
+                self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+                impacts = [a for a in rec["telemetry"]["castAreas"] if a["phase"] == "impact"]
+                self.assertEqual([(a["time"], a["reach"], a["halfWidth"]) for a in impacts],
+                                 [(2.35,1060,160), (2.75,1060,160)])
+                # Each burst must start at contact, even if the lane is empty.
+                first = {}
+                for frame in rec["frames"]:
+                    for fx in frame["effects"]:
+                        first.setdefault(Path(fx["modelPath"]).stem, frame["t"])
+                self.assertEqual(first, {"H016_Crown":0, "H016_Sunfire":2.35, "H016_Fault":2.75})
+                self.assertFalse(rec["frames"][-1]["effects"])
+        finally:
+            client.close()
+
+    def test_kotori_salvo_aim_and_rekindle(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            for x, y in ((480, 220), (-310, 135), (0, -530), (-430, -320), (500, 0)):
+                rec = client.record_skill("H016", "wqer", target_x=x, target_y=y, terrain_mode="slope")
+                self.assertEqual(rec["audit"]["errors"], 0, rec["audit"])
+                self.assertGreater(rec["audit"]["beamMetrics"]["samples"], 30)
+                self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+                for name in ("Axe", "Brand", "Crater", "Salvo", "Rekindle", "Crown", "Sunfire", "Fault"):
+                    self.assertIn(f"wave/vfx/H016_{name}.mdx", rec["modelsUsed"])
+            empty = client.record_skill("H016", "wqer", dummy_mode="none")
+            self.assertEqual(empty["audit"]["errors"], 0)
+            self.assertNotIn("wave/vfx/H016_Rekindle.mdx", empty["modelsUsed"])
+        finally:
+            client.close()
 
     def test_wave_contact_times_and_empty_casts(self):
         client = SkillReplayClient(RESOURCE_DIR)
@@ -1837,6 +1953,34 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
             img = render_skill_storyboard(rec_sb, RESOURCE_DIR, cache, cell=144)
             self.assertGreater(img.width, 600)
             self.assertGreater(float(np.asarray(img, dtype=np.float32).std()), 15.0)
+        finally:
+            client.close()
+
+    def test_jinhsi_slope_and_impact(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        try:
+            for slot in ("w", "r", "e", "re", "qwe"):
+                rec = client.record_skill("H011", slot, target_x=480, target_y=0,
+                                          terrain_mode="slope", dummy_mode="pack")
+                self.assertEqual(rec["audit"]["issues"], [], slot)
+                planes, impacts = [], []
+                for frame in rec["frames"]:
+                    for fx in frame["effects"]:
+                        if fx.get("groundPlane"):
+                            planes.append(fx)
+                        if "Yearburst" in fx["modelPath"]:
+                            impacts.append(frame["t"])
+                self.assertTrue(planes)
+                for fx in planes:
+                    # The sandbox hillside rises by .09 per X and .04 per Y.
+                    mat = fx["mat4"]
+                    for k in (0, 4):
+                        self.assertAlmostEqual(mat[k+2], .09*mat[k]+.04*mat[k+1], delta=.002)
+                if slot.startswith("r"):
+                    self.assertAlmostEqual(impacts[0], .65, delta=.001)
+                if "e" in slot:
+                    self.assertGreater(rec["audit"]["beamMetrics"]["samples"], 0)
+                    self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], .1)
         finally:
             client.close()
 

@@ -115,7 +115,21 @@ function adaptHero(id, name, budget, height) {
     }
     for (const a of m.Attachments) a.Path='';
     for (const s of m.Sequences) s.Name=s.Name.trim();
-    if (name==='Lamplighter') {
+    if (name==='Kotori') {
+        m.Attachments.find(a=>a.Name==='Hend Ref').Name='Head Ref';
+        // Saga020 has a zero-length, empty alternate after the portrait.
+        if (m.Sequences.at(-1).Name.startsWith('Stand Alternate')) {
+            m.Sequences.pop();
+            for (const g of m.Geosets) g.Anims=g.Anims.slice(0,m.Sequences.length);
+        }
+        m.Sequences[9].Name='Spell Four';
+        for (const e of m.ParticleEmitters2) e.EmissionRate=Math.min(32,e.EmissionRate);
+        // Preserve authored keys. Quaternion interpolation uses the short arc.
+        for (const n of m.Nodes) if (n) for (const tr of [n.Translation,n.Rotation,n.Scaling]) {
+            if (tr && tr.LineType===2) tr.LineType=1;
+        }
+        m.Cameras=[{Name:'Portrait',Position:vec(73,7,145),TargetPosition:vec(0,0,142),FieldOfView:.68,NearClip:1,FarClip:1000}];
+    } else if (name==='Lamplighter') {
         for (const [label,idx] of [['Head',24],['Chest',22],['Hand Right',41],['Hand Left',46],['Weapon',46]]) {
             attach(m,label,idx,m.PivotPoints[idx]);
         }
@@ -165,13 +179,17 @@ function adaptHero(id, name, budget, height) {
     trim(m);
     save(m,'models',name);
     // Portrait playback has a single quiet cycle and no combat effects.
-    m.Sequences=[{...stand,Name:'Portrait'}];
+    const portrait=m.Sequences.find(s=>s.Name==='Portrait') || stand;
+    m.Sequences=[{...portrait,Name:'Portrait'}];
+    m.RibbonEmitters=[];
     for(const g of m.Geosets) g.Anims=g.Anims.slice(0,1);
     m.Attachments=[]; m.CollisionShapes=[]; m.ParticleEmitters2=[]; m.EventObjects=[];
     trim(m);
     save(m,'models',name+'_Portrait');
 }
 
+adaptHero('SpireHero_Saga020','Kotori',[740,620,1310,1160,850,112,190,196,216,945,2,4],168);
+if (process.argv.includes('--kotori')) process.exit(0);
 adaptHero('SpireHero_StarAcolyte','Nocturne',null,145);
 adaptHero('SpireHero_AstralSentinel','Lamplighter',[600,4300],92);
 adaptHero('SpireBoss_SilverFangLord','Sesshomaru',[1630,1010,108,955,1200,540,555,12,128,94,76],116);

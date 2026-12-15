@@ -251,7 +251,7 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--w-level", type=int, choices=range(1, 6))
     p.add_argument("--sword-force", type=int, choices=range(7), default=0)
     p.add_argument("--mind-realm", action="store_true")
-    p.add_argument("--combo-ready", action="store_true", help="H007、H013–H015 起手已中主目标，仅计算收招伤害")
+    p.add_argument("--combo-ready", action="store_true", help="H007、H013–H016 起手已中主目标，仅计算收招伤害")
     p.add_argument("--team-amp", action="store_true")
     p.add_argument("--hero-hp-pct", type=float, default=1.0)
     p.add_argument("--floor", type=int, default=10)

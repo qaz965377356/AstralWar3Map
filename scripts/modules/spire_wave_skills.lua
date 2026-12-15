@@ -1,4 +1,4 @@
--- 鸦翎、弥萝和杀生丸共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
+-- 鸦翎、弥萝、杀生丸和琴里共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
 -- 以下只负责判定与时序。ON_WAVE_STEP 只携带表现快照，不能反过来决定命中。
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
@@ -17,7 +17,7 @@ function Wave.bind(helpers)
 end
 
 function Wave.handles(id)
-    return id == "H013" or id == "H014" or id == "H015"
+    return id == "H013" or id == "H014" or id == "H015" or id == "H016"
 end
 
 local function emit(st, slot, phase, info)
@@ -86,6 +86,17 @@ function Wave.onSkillHit(st, token)
         if p.wick == 0 then
             st.mana = math.min(st.maxMana, st.mana + 10)
             api.syncMana(st.unit, st)
+        end
+    end
+    if st.heroId == "H016" or st.flags.evo_rekindle then
+        local p = progress(st)
+        p.embers = ((p.embers or 0) + 1) % 3
+        if p.embers == 0 then
+            restored = restored + heal(st, .06)
+            local granted = api.shield(st, selfAmount(st, .06), 3)
+            if token.event then token.event.shield = granted end
+            local x, y = Bridge.Unit.getXY(st.unit)
+            emit(st, nil, "rekindle", { tx = x, ty = y })
         end
     end
     api.skills.syncHeroSpec(st.unit)
@@ -618,6 +629,78 @@ local function warden(c)
     end
 end
 
+-- 炮阵锁定开火原点和方向，每一发重新筛选敌人。走出弹道可以躲掉后续伤害。
+local function kotori(c)
+    local st, cfg, ev, slot = c.st, c.cfg, c.event, c.slot
+    local x, y = c.ux, c.uy
+    local function cue(phase, step)
+        if current(c) then
+            emit(st, slot, phase, { fromX = x, fromY = y, tx = ev.tx, ty = ev.ty, yaw = c.angle,
+                reach = ev.actualReach, halfWidth = cfg.halfWidth, radius = cfg.radius,
+                halfAngle = cfg.halfAngle, combo = ev.combo, step = step })
+        end
+    end
+    if slot == "w" then
+        ev.tx, ev.ty = api.leap(st.unit, st, x, y, ev.tx, ev.ty)
+        cue("lock")
+        timeline(c, function(frame)
+            if frame < cfg.step then return end
+            local hits = hit(c, nearby(c, ev.tx, ev.ty, cfg.radius))
+            if not current(c) then return false end
+            for _, target in ipairs(hits) do slow(target, 1) end
+            combo(c, hits)
+            cue("impact")
+            return false
+        end)
+        return
+    end
+    ev.actualReach = cfg.castRange
+    ev.tx, ev.ty = x + cfg.castRange * math.cos(c.angle), y + cfg.castRange * math.sin(c.angle)
+    if slot == "q" then
+        ev.halfAngle = cfg.halfAngle
+        timeline(c, function(frame)
+            if frame < cfg.step then return end
+            local hits = hit(c, sector(c, cfg.halfAngle))
+            local marks = combo(c, hits)
+            if marks then
+                local marked = {}
+                for _, u in ipairs(hits) do
+                    if marks[u] then marked[#marked + 1] = u end
+                end
+                hit(c, marked, st.flags.axe_melt and 1 or cfg.comboBonus)
+            end
+            cue("impact")
+            return false
+        end)
+        return
+    end
+    ev.actualHalfW = cfg.halfWidth
+    local broad = math.ceil(math.sqrt(cfg.castRange^2 + cfg.halfWidth^2))
+    local function fire(step, weight)
+        local targets = nearby(c, x, y, broad, function(px, py)
+            return api.corridor(px, py, x, y, c.angle, cfg.castRange, cfg.halfWidth, 1e-6)
+        end)
+        hit(c, targets, weight)
+        cue("impact", step)
+    end
+    if slot == "e" then
+        fire(1, .25)
+        timeline(c, function(frame)
+            if frame == cfg.interval then fire(2, .25) end
+            if frame == 2 * cfg.interval then fire(3, .50); return false end
+        end)
+    else
+        cue("lock")
+        timeline(c, function(frame)
+            if frame == cfg.step then fire(1, .75) end
+            if frame == cfg.step + cfg.echo then
+                fire(2, st.flags.crown_afterburn and .50 or .25)
+                return false
+            end
+        end)
+    end
+end
+
 function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     local cfg = Balance.heroes[st.heroId].skills[slot]
     local angle, yaw = api.angle(st.unit, ux, uy, tx, ty, opts.fromNative)
@@ -637,6 +720,7 @@ function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     cancelPrevious(c.jobs, slot)
     if st.heroId == "H013" then wings(c)
     elseif st.heroId == "H014" then lamps(c)
+    elseif st.heroId == "H016" then kotori(c)
     else warden(c) end
     if current(c) then
         api.skills.syncHeroSpec(st.unit)
