@@ -331,7 +331,7 @@ def encode_doo(t: Dict[str, Any]) -> bytes:
         buf.extend(struct.pack(
             "<IfffffffBBiiI",
             int(d["var"]), float(d["x"]), float(d["y"]), float(d["z"]),
-            float(d["angle"]), float(d["scale"]), float(d["scale"]), float(d["scale"]),
+            float(d["angle"]), float(d["scale"]), float(d["scale"]), float(d.get("scaleZ", d["scale"])),
             2, 100, -1, 0, idx,
         ))
     buf.extend(struct.pack("<II", 0, 0))
@@ -542,20 +542,27 @@ def main() -> int:
     parser.add_argument("--out", type=Path, help="独立输出目录，RPG 烘焙必填")
     parser.add_argument("--probe", nargs=2, type=float, metavar=("X", "Y"), help="查询世界坐标的地形与通行状态")
     parser.add_argument("--sandbox", action="store_true", help="另打包隔离的单人地形试玩图，需要 w3x2lni 和 --out")
+    parser.add_argument("--sandbox-source", action="store_true", help="同时导出独立试玩工程 ZIP，可转交 Windows 打包")
     parser.add_argument("--lite", action="store_true", help="降低自动装饰密度，关闭静态接地阴影")
+    parser.add_argument("--compact", action="store_true", help="精简 RPG 纹理，烘焙时另输出不含预览的 Terrain.zip")
     parser.add_argument("--no-shadows", action="store_true", help="单独关闭 RPG 静态接地阴影，便于实机对比")
     parser.add_argument("--bake", action="store_true")
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
 
-    if args.sandbox:
+    if args.sandbox or args.sandbox_source:
         if not args.blueprint or not args.out:
-            parser.error("--sandbox 需要 --blueprint 和 --out")
-        args.bake = True
+            parser.error("--sandbox 或 --sandbox-source 需要 --blueprint 和 --out")
+        if args.sandbox or not args.verify_only:
+            args.bake = True
     if not (args.bake or args.preview or args.verify_only or args.probe):
         parser.error("请指定 --preview、--bake、--probe 或 --verify-only")
     bp = json.loads((args.blueprint or BLUEPRINT_PATH).read_text(encoding="utf-8-sig"))
+    if args.compact:
+        if not args.blueprint or bp.get("format") != "rpg-v1":
+            parser.error("--compact 仅用于显式指定的 rpg-v1 蓝图")
+        bp["compact"] = True
     if args.lite or args.no_shadows:
         if bp.get("format") != "rpg-v1":
             parser.error("低负载和阴影选项仅用于 rpg-v1")

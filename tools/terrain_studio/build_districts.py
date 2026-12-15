@@ -140,13 +140,13 @@ class Mesh:
                 points.append((x+s*math.cos(angle),y+s*math.sin(angle),z))
             self.face(points,mat)
 
-    def asset(self,name,folder):
+    def asset(self,name,folder,texture=r"Districts\StoneAndSilk.blp"):
         data=(self.v,self.faces,self.uv)
         verts,normals,uvs,indices=mdx.prepare_geoset_mesh(*data)
         if len(verts)>1450 or len(indices)//3>620:
             raise ValueError(f"{name}: {len(verts)} vertices / {len(indices)//3} triangles")
         radius=math.ceil(max(math.dist((0,0,0),p) for p in verts))+8
-        spec=dict(name=name,sequences=[("Stand",0,1000,False)], textures=[r"Districts\StoneAndSilk.blp"],
+        spec=dict(name=name,sequences=[("Stand",0,1000,False)], textures=[texture],
                   materials=[dict(tex_id=0,filter_mode="None",two_sided=True,unshaded=False,no_depth_set=False)],
                   bones=[dict(name="Root",pivot=(0,0,0))],bounds_radius=radius,
                   geosets=[dict(geo=data,material_id=0,bone_id=0,unselectable=True,min_radius=radius)])

@@ -70,28 +70,47 @@ def noise(x, y, scale, seed):
 
 
 def path_points(layer):
+    """Return X, Y, elevation and radius at each sampled path node."""
     points = [pair(p) for p in layer["points"]]
     check(len(points) >= 2, "折线至少需要两个点")
     heights = layer.get("heights", [0] * len(points))
-    check(len(heights) == len(points), "heights 需要与道路控制点一一对应")
-    nodes = np.array([(x, y, number(z)) for (x, y), z in zip(points, heights)], float)
+    check(isinstance(heights, list) and len(heights) == len(points), "heights 需要与道路控制点一一对应")
+    check(("width" in layer) != ("widths" in layer), "路径须指定 width 或 widths，二选一")
+    widths = layer.get("widths", [layer.get("width")] * len(points))
+    check(isinstance(widths, list) and len(widths) == len(points), "widths 需要与路径控制点一一对应")
+    nodes = np.array([(x, y, number(z), number(w, 1)/2)
+                      for (x, y), z, w in zip(points, heights, widths)], float)
     check(np.all(np.any(np.diff(nodes[:, :2], axis=0), axis=1)), "相邻控制点重复")
     if not layer.get("smooth"):
         return nodes
-    # Catmull-Rom passes through each waypoint. Interpolate Z linearly to avoid overshoot.
+    # Curve only XY. Linear elevation and radius keep narrow passes from overshooting.
     curve = []
     for i, (b, c) in enumerate(zip(nodes, nodes[1:])):
         a, d = nodes[max(0, i-1)], nodes[min(i+2, len(nodes)-1)]
         for t in np.arange(8) / 8:
             p = b + .5*t*((c-a) + t*(2*a-5*b+4*c-d + t*(-a+3*b-3*c+d)))
-            p[2] = b[2] + t*(c[2]-b[2])
+            p[2:] = b[2:] + t*(c[2:]-b[2:])
             curve.append(p)
     return np.array(curve + [nodes[-1]])
+
+
+def tapered_edge(u, v, dx, dy, r0, r1):
+    """Minimum distance to a moving disc, including its round end caps."""
+    length2 = dx*dx + dy*dy
+    dr = r1 - r0
+    if dr*dr >= length2:  # One end disc contains the entire segment.
+        return np.hypot(u-dx, v-dy)-r1 if dr > 0 else np.hypot(u, v)-r0
+    # Minimise |(u,v) - t*(dx,dy)| - (r0 + t*dr). Projecting only onto
+    # the centreline leaves notches where the radius changes quickly.
+    shift = dr * np.abs(u*dy - v*dx) / math.sqrt(length2 - dr*dr)
+    t = np.clip((u*dx + v*dy + shift) / length2, 0, 1)
+    return np.hypot(u-t*dx, v-t*dy) - (r0 + t*dr)
 
 
 def distance(layer, x, y):
     """Signed distance to the core footprint and optional nearest road elevation."""
     kind = layer.get("shape", "all")
+    check(kind == "path" or "widths" not in layer, "widths 仅适用于 path")
     shape = np.broadcast_shapes(x.shape, y.shape)
     if kind == "all":
         return np.full(shape, -np.inf), None
@@ -109,18 +128,26 @@ def distance(layer, x, y):
     check(kind in ("path", "polygon"), f"未知形状 {kind}")
     polygon = kind == "polygon"
     if polygon:
-        points = [(*pair(p), 0) for p in layer["points"]]
+        points = [(*pair(p), 0, 0) for p in layer["points"]]
         check(len(points) >= 3, "多边形至少需要三个顶点")
         points.append(points[0])
         inside = np.zeros(shape, bool)
     else:
         points = path_points(layer)
+    tapered = not polygon and np.any(points[:, 3] != points[0, 3])
+    if tapered:
+        edge = np.full(shape, np.inf)
     dist2 = np.full(shape, np.inf)
     profile = np.zeros(shape)
-    for (ax, ay, az), (bx, by, bz) in zip(points, points[1:]):
+    for (ax, ay, az, ar), (bx, by, bz, br) in zip(points, points[1:]):
         dx, dy = bx-ax, by-ay
         if dx == dy == 0:
             continue
+        if tapered:
+            np.minimum(edge, tapered_edge(x-ax, y-ay, dx, dy, ar, br), out=edge)
+            # Road elevation still follows the nearest centreline, even on a flare.
+            if "heights" not in layer:
+                continue
         t = np.clip(((x-ax)*dx + (y-ay)*dy) / (dx*dx + dy*dy), 0, 1)
         d2 = (x-ax-t*dx)**2 + (y-ay-t*dy)**2
         if polygon and dy:
@@ -130,7 +157,7 @@ def distance(layer, x, y):
         np.minimum(dist2, d2, out=dist2)
     if polygon:
         return np.where(inside, -1, 1)*np.sqrt(dist2), None
-    return np.sqrt(dist2) - number(layer["width"], 1)/2, profile
+    return (edge if tapered else np.sqrt(dist2) - points[0, 3]), profile
 
 
 def corners(a):
@@ -155,6 +182,7 @@ def draw_layers(bp, x, y, tiles, seed):
     tile = np.zeros_like(z, dtype=np.uint8)
     water = np.full_like(z, -np.inf)
     roads = np.zeros_like(z, bool)
+    reserve = np.zeros_like(z, bool)
     blight = np.zeros_like(z, bool)
     blocks, scatters = [], []
     ids = set()
@@ -165,6 +193,12 @@ def draw_layers(bp, x, y, tiles, seed):
         if layer.get("enabled", True) is False:
             continue
         op = layer["op"]
+        if "liteOnly" in layer:
+            check(op == "reserve" and type(layer["liteOnly"]) is bool,
+                  f"图层 {name}：liteOnly 只接受散布留白层的布尔值")
+            if layer["liteOnly"] and bp.get("quality") != "lite":
+                continue
+        check(op == "road" or "verge" not in layer, f"图层 {name}：verge 仅适用于道路")
         if op == "block":
             blocks.append(layer)
             continue
@@ -178,7 +212,10 @@ def draw_layers(bp, x, y, tiles, seed):
             if "noise" in layer or "jitter" in layer or "patch" in layer:
                 field = noise(x, y, number(layer.get("scale", 1024), 128), layer_seed(seed, layer))
                 dist += field * number(layer.get("jitter", 0))
-            weight = smooth(1 - dist/feather) if feather else (dist <= 0).astype(float)
+            # Grade and reserve the verge, but leave its original ground texture.
+            verge = number(layer.get("verge", 0), 0)
+            grade = dist - verge if verge else dist
+            weight = smooth(1 - grade/feather) if feather else (grade <= 0).astype(float)
             if "patch" in layer:
                 weight *= within(field, layer["patch"])
             if "altitude" in layer:
@@ -186,6 +223,10 @@ def draw_layers(bp, x, y, tiles, seed):
             if "slope" in layer:
                 weight *= within(np.pad(slopes(z), ((0, 1), (0, 1)), mode="edge"), layer["slope"])
             core = weight >= .5
+            if op == "reserve":
+                # Keep a sightline clear without painting, grading or blocking it.
+                reserve |= core
+                continue
             if op == "raise":
                 target = z + number(layer.get("height", 0))
             elif op == "level":
@@ -205,6 +246,8 @@ def draw_layers(bp, x, y, tiles, seed):
                 if "height" in layer:
                     target = number(layer["height"])
                 roads |= core
+                if verge:
+                    core &= dist <= feather/2
             else:
                 check(op == "paint", f"未知操作 {op}")
                 target = z
@@ -230,7 +273,7 @@ def draw_layers(bp, x, y, tiles, seed):
     padded = np.pad(raw_water, 1, constant_values=-np.inf)
     shore = np.maximum.reduce([padded[j:j+n, i:i+n] for j in range(3) for i in range(3)])
     wh = np.where(np.isfinite(raw_water), raw_water, np.where(np.isfinite(shore), shore, 8192))
-    return z, tile, blight, wet, wh.astype(int), roads, blocks, scatters
+    return z, tile, blight, wet, wh.astype(int), roads, reserve, blocks, scatters
 
 
 def sample(z, x, y, origin):
@@ -342,13 +385,75 @@ def scatter_candidates(bp, layer, origin, seed, z, tile, slope):
         yield choices.choice(kinds), x, y, choices.uniform(lo, hi), choices.random()*math.tau, spacing*.65
 
 
+def resolve_props(bp, z, origin):
+    """Bake local assemblies to ordinary DOO placements in authoring order."""
+    library = bp.get("assemblies", {})
+    check(isinstance(library, dict), "assemblies 应为名称到摆件数组的映射")
+
+    def validate(part, member):
+        check(isinstance(part, dict) and "assembly" not in part, "组合内只能放单件，不能嵌套组合")
+        kind = part.get("id")
+        check(kind in grove.TRIANGLES, f"装饰物未核验 {kind}")
+        pair(part.get("at"))
+        number(part.get("angle", 0))
+        number(part.get("dz", 0))
+        number(part.get("scale", 1), .25, 3)
+        if "scaleZ" in part:
+            number(part["scaleZ"], .25, 3)
+        if "ground" in part:
+            check(member and type(part["ground"]) is bool, "ground 只适用于组合成员，须为布尔值")
+        if kind in landmarks.BUILDINGS:
+            check(not member and "dz" not in part and "scaleZ" not in part, "原生建筑仅支持单独贴地摆放")
+        if "blocking" in part:
+            check(type(part["blocking"]) is bool and grove.bundled(kind),
+                  "只能为工坊自带的静态装饰设置布尔值 blocking")
+            check(not part["blocking"] or kind in grove.GATES or grove.radius(kind, base.DOODAD_BLOCK_RADIUS),
+                  f"{kind} 没有阻挡足迹，请使用 block 层")
+
+    for name, parts in library.items():
+        check(isinstance(name, str) and name.strip() and isinstance(parts, list) and parts,
+              "组合需要非空名称和成员数组")
+        for part in parts:
+            validate(part, True)
+    for prop in bp.get("props", []):
+        if "assembly" not in prop:
+            validate(prop, False)
+            yield prop
+            continue
+        name = prop["assembly"]
+        check(isinstance(name, str) and name in library, f"未知组合 {name}")
+        check(set(prop) <= {"assembly", "at", "angle", "scale", "dz"}, f"组合 {name} 的实例字段不合法")
+        x, y = pair(prop["at"])
+        check(max(abs(x), abs(y)) < -origin, f"组合中心越界 {name}")
+        pivot = sample(z, x, y, origin)
+        angle = number(prop.get("angle", 0))
+        size = number(prop.get("scale", 1), .25, 3)
+        dz = number(prop.get("dz", 0))
+        cs, sn = math.cos(math.radians(angle))*size, math.sin(math.radians(angle))*size
+        for part in library[name]:
+            u, v = part["at"]
+            at = [x + cs*u - sn*v, y + sn*u + cs*v]
+            check(max(map(abs, at)) < -origin, f"组合 {name} 成员越界")
+            local_z = sample(z, *at, origin)
+            offset = dz + size*part.get("dz", 0)
+            if not part.get("ground", False):
+                offset += pivot - local_z
+            item = dict(part, at=at, angle=angle+part.get("angle", 0), dz=offset,
+                        scale=number(size*part.get("scale", 1), .25, 3))
+            if "scaleZ" in part:
+                item["scaleZ"] = number(size*part["scaleZ"], .25, 3)
+            item.pop("ground", None)
+            yield item
+
+
 def place_props(bp, z, tile, wet, roads, slope, layers, wpm, origin, seed):
     rng = random.Random(seed)
     items, buckets = [], defaultdict(list)
     budget = ViewBudget(bp, origin)
     n = len(wpm)
 
-    def place(kind, x, y, size, angle, spacing, variant=None, *, fixed=False, source=None):
+    def place(kind, x, y, size, angle, spacing, variant=None, *, fixed=False, source=None,
+              dz=0, scale_z=None, blocking=True):
         check(kind in grove.TRIANGLES, f"装饰物未核验 {kind}")
         r = grove.radius(kind, base.DOODAD_BLOCK_RADIUS)*size
         # Understory has a visual footprint but does not create a collision circle.
@@ -384,6 +489,13 @@ def place_props(bp, z, tile, wet, roads, slope, layers, wpm, origin, seed):
         buckets[bx, by].append((x, y, footprint))
         items.append(dict(id=kind, var=variation, x=x, y=y, z=sample(z, x, y, origin),
                           angle=angle, scale=size, source=source))
+        if dz:
+            items[-1]["dz"] = dz
+        if scale_z is not None:
+            items[-1]["scaleZ"] = scale_z
+        if not blocking:
+            items[-1]["blocking"] = False
+            return
         if not r and not gate:
             return
         box = grove.DISTRICT_BOXES.get(kind, landmarks.BOXES.get(kind))
@@ -407,10 +519,11 @@ def place_props(bp, z, tile, wet, roads, slope, layers, wpm, origin, seed):
             hit = u*u + v*v <= r*r
         wpm[y0:y1, x0:x1][hit] = BLOCKED
 
-    for prop in bp.get("props", []):
+    for prop in resolve_props(bp, z, origin):
         place(prop["id"], *pair(prop["at"]), number(prop.get("scale", 1), .25, 3),
               math.radians(number(prop.get("angle", 270 if prop["id"] in landmarks.BUILDINGS else 0))),
-              0, prop.get("var"), fixed=True)
+              0, prop.get("var"), fixed=True, dz=prop.get("dz", 0),
+              scale_z=prop.get("scaleZ"), blocking=prop.get("blocking", True))
     for layer in layers:
         count = len(items)
         limit = number(layer.get("limit", budget.total), 0)
@@ -439,7 +552,7 @@ def compile_terrain(bp):
     origin = -cells*TILE//2
     axis = np.arange(origin, -origin+1, TILE, dtype=float)
     regions_out = regions(bp, -origin)
-    z, tile, blight, wet, wh, roads, blocks, scatters = draw_layers(bp, axis[None], axis[:, None], tiles, seed)
+    z, tile, blight, wet, wh, roads, reserve, blocks, scatters = draw_layers(bp, axis[None], axis[:, None], tiles, seed)
     slope = slopes(z)
     blocked = (slope > number(grid.get("max_slope", .65), .01)) | np.logical_or.reduce(corners(wet))
     wpm = np.repeat(np.repeat(np.where(blocked, BLOCKED, OPEN), 4, 0), 4, 1).astype(np.uint8)
@@ -449,7 +562,7 @@ def compile_terrain(bp):
     wpm[:, np.abs(pos) > -origin-margin] = BLOCKED
     for layer in blocks:
         wpm[distance(layer, pos[None], pos[:, None])[0] <= 0] = BLOCKED
-    props = place_props(bp, z, tile, wet, roads, slope, scatters, wpm, origin, seed)
+    props = place_props(bp, z, tile, wet, roads | reserve, slope, scatters, wpm, origin, seed)
     # W3E vertices and WPM cells carry separate blight bits. Preserve collision.
     blight &= ~wet
     cursed = blight[:-1,:-1] & ~np.logical_or.reduce(corners(wet))
@@ -457,8 +570,9 @@ def compile_terrain(bp):
     # Floating ice must sit on the quantized water plane, not on the riverbed.
     surface = (wh.astype(float)-8192)/4 + WATER_OFFSET
     for item in props:
-        if item["id"].startswith("NWi"):
+        if item["id"].startswith("NWi") or item["id"] == "Fflo":
             item["z"] = max(item["z"], sample(surface, item["x"], item["y"], origin))
+        item["z"] += item.get("dz", 0)
     variation = np.random.default_rng(seed).integers(0, 4, z.shape)
     return dict(blueprint=bp, mx=cells+1, my=cells+1, ox=origin, oy=origin,
                 ground_tiles=tiles, cliff_tiles=cliffs, gh=(8192+4*z).astype(int), wh=wh,

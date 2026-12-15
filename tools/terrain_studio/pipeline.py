@@ -12,8 +12,8 @@ import numpy as np
 from PIL import Image
 
 import spire_terrain_baker as base
-from . import grove, landmarks, navigation, render
-from .terrain import check, compile_terrain, slopes
+from . import grove, landmarks, navigation, packing, render
+from .terrain import check, compile_terrain, number, slopes
 
 
 def quality_profile(bp, lite):
@@ -34,7 +34,8 @@ def quality_profile(bp, lite):
         # placement cost intact and restrict only the remaining scatter budget.
         fixed = {**result, "layers": [l for l in result["layers"] if l["op"] != "scatter"]}
         placed = navigation.inspect(compile_terrain(fixed))
-        for key, target, field in (("peak", 34, "peak_props"), ("triangles", 1850, "peak_triangles")):
+        lite_triangles = number(budget.get("liteTriangles", 1850), 1)
+        for key, target, field in (("peak", 34, "peak_props"), ("triangles", lite_triangles, "peak_triangles")):
             limit = max(target, placed[field])
             budget[key] = min(limit, budget.get(key, limit))
     return result
@@ -42,8 +43,20 @@ def quality_profile(bp, lite):
 
 def compile_scene(bp):
     if bp.get("format") == "rpg-v1":
+        check(type(bp.get("compact",False)) is bool, "compact 必须为布尔值")
+        packing.limit(bp, "zipKiB")
+        limit = packing.limit(bp, "assetsKiB")
         t = compile_terrain(bp)
-        return t, navigation.inspect(t)
+        report = navigation.inspect(t)
+        if bp.get("compact") or limit:
+            # Measure the actual compressed BLP and selected MDX once per scene.
+            t["delivery_assets"] = resource_files(t)
+            report["assets"] = packing.stats(t["delivery_assets"])
+            try:
+                packing.check_size(bp, "assetsKiB", report["assets"]["total_bytes"])
+            except ValueError as exc:
+                report["issues"].append(str(exc))
+        return t, report
     check("rooms" in bp and "format" not in bp, "需要 rpg-v1 蓝图或原版房间蓝图")
     t = base.build_terrain(bp)
     if bp.get("art") == "astral_court":
@@ -56,24 +69,26 @@ def compile_scene(bp):
                    props=len(t["doodads"]), regions=len(t["regions"]), issues=[])
 
 
+def resource_files(t):
+    files = grove.assets(t)
+    compact = t["blueprint"].get("compact")
+    mini = render.map_image(t, "minimap" if compact else "terrain", 512).resize((256, 256), Image.Resampling.LANCZOS)
+    files["resource/war3mapMap.blp"] = packing.checked_jpeg(mini, 45 if compact else 93)
+    return files
+
+
 def native_files(t):
     """Produce a terrain-only overlay. Never replace player/scenario metadata."""
-    import war3_art_lib
     files = {"map/war3map."+ext: getattr(base, "encode_"+ext)(t)
              for ext in ("w3e", "wpm", "doo", "w3r")}
     files["map/war3map.shd"] = render.shadows(t)
-    files.update(grove.assets(t))
+    files.update(t["delivery_assets"] if "delivery_assets" in t else resource_files(t))
+    if "assetsKiB" in t["blueprint"].get("budget", {}):
+        packing.check_size(t["blueprint"], "assetsKiB", packing.stats(files)["total_bytes"])
     files.update(landmarks.files(t["buildings"]))
     blight = landmarks.blight_jass(t)
     if blight:
         files["TerrainBlight.j"] = blight.encode("ascii")
-    mini = render.map_image(t, size=512).resize((256, 256), Image.Resampling.LANCZOS)
-    blp = war3_art_lib.encode_blp1_jpeg(mini, quality=93)
-    with tempfile.TemporaryDirectory() as tmp:
-        p = Path(tmp)/"war3mapMap.blp"
-        p.write_bytes(blp)
-        war3_art_lib.decode_and_verify_blp1(p, mini)
-    files["resource/war3mapMap.blp"] = blp
     cells = t["mx"]-1
     half = cells*64 - t["blueprint"]["grid"].get("margin", 512)
     fragment = (f"[镜头]\n镜头范围 = {{{-half}, {-half}, {half}, {half}, {-half}, {half}, {half}, {-half}}}\n"
@@ -95,7 +110,40 @@ def png(image):
 def previews(t):
     for mode in ("terrain", "height", "slope", "pathing"):
         yield mode+".png", png(render.map_image(t, mode))
+    if t["blueprint"].get("format") == "rpg-v1":
+        yield "overview.png", png(render.map_image(t, "overview", 1600))
     yield "perspective.png", png(render.perspective(t))
+
+
+def terrain_archive(t, report, native):
+    bp = t["blueprint"]
+    check(not report["issues"], "请先修复地形检查问题")
+    files = {**native, "blueprint.json":as_json(bp), "report.json":as_json(report)}
+    if not bp.get("compact"):
+        files.update(previews(t))
+    return packing.archive(files, bp)
+
+
+def walk_archive(t, report, native):
+    """One copy of the runtime assets, plus editable sidecars outside the packer's root."""
+    from .sandbox import source_files
+    bp = t["blueprint"]
+    check(not report["issues"], "请先修复地形检查问题")
+    source, _ = source_files(t, native)
+    files = {"TerrainWalk/"+key:value for key,value in source.items()}
+    if bp.get("compact"):
+        files.update({key:data for key,data in native.items() if not key.startswith(("map/","resource/"))})
+        files["blueprint.json"] = as_json(bp)
+        files["report.json"] = as_json(report)
+        cameras = " ".join("-"+key for key in ["home",*bp.get("views",{})])
+        files["README.txt"] = (
+            f"{bp['name']} · 地形工坊单人试玩源工程\r\n"
+            "用地形工坊打开 blueprint.json 继续编辑。资源体积见 report.json 的 assets。\r\n"
+            "解压后保留隐藏文件 .w3x，在 Windows 使用 w3x2lni 的 obj 模式打包 TerrainWalk 子目录。\r\n"
+            "源工程不能直接当作游戏地图加载。地图和资源仅在 TerrainWalk/map 与 TerrainWalk/resource 中各存一份。\r\n"
+            "移植时核对物编 ID 并合并导入表，勿整包覆盖已有地图。\r\n"
+            f"试玩镜头命令　{cameras}\r\n").encode("utf-8-sig")
+    return packing.archive(files,bp)
 
 
 def destination(out, name):
@@ -132,22 +180,36 @@ def run(bp, args):
     if args.probe:
         print(json.dumps(navigation.probe(t, *args.probe), ensure_ascii=False))
     if args.preview:
-        write_files(out, {**dict(previews(t)), "report.json": as_json(report)})
-        print(f"[OK] 5 张预览与 report.json：{out}")
+        images = dict(previews(t))
+        write_files(out, {**images, "report.json": as_json(report)})
+        print(f"[OK] {len(images)} 张预览与 report.json：{out}")
     if report["issues"]:
         print("[FAIL] " + "\n".join(report["issues"]), file=sys.stderr)
         return 1
     if layered:
-        if args.bake or (args.verify_only and args.out):
+        if "assets" in report:
+            stats = report["assets"]
+            print(f"[OK] 资源 {stats['total_bytes']/1024:.1f} KiB，"
+                  f"MDX {stats['model_bytes']/1024:.1f} KiB，BLP {stats['texture_bytes']/1024:.1f} KiB")
+        if args.bake or (args.verify_only and (args.out or bp.get("compact"))):
             files = native_files(t)
+            exports = {}
+            if bp.get("compact"):
+                exports["Terrain.zip"] = terrain_archive(t,report,files)
+            if args.sandbox_source:
+                exports["TerrainWalk-source.zip"] = walk_archive(t,report,files)
             if args.bake:
-                write_files(out, {**files, "report.json": as_json(report), "blueprint.json": as_json(bp)})
-            verify_files(out, files)
+                write_files(out, {**files, **exports, "report.json": as_json(report), "blueprint.json": as_json(bp)})
+            if args.out:
+                verify_files(out, {**files, **exports})
+            for name,data in exports.items():
+                print(f"[OK] {out/name if args.out else name} 逐项回读通过，{len(data)/1024:.1f} KiB")
             if args.sandbox:
                 from .sandbox import pack
                 write_files(out, {"TerrainWalk.w3x": pack(t, files)})
                 print("[OK] TerrainWalk.w3x HM3W + MPQ verified")
-            print(f"[OK] 地形、通行、装饰、区域、阴影、小地图和尺寸片段逐字节回读通过：{out}")
+            if args.out:
+                print(f"[OK] 地形、通行、装饰、区域、阴影、小地图和尺寸片段逐字节回读通过：{out}")
         if args.bake or args.verify_only or args.preview:
             print(f"[OK] {report['cells']}x{report['cells']} | 高度 {report['height']} | 通行 {report['walkable_pct']}% | "
                   f"{report['props']} 个装饰 | {report['regions']} 个区域 | {len(report['routes'])} 条约束通过")

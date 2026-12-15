@@ -19,17 +19,26 @@
   <aside>
     <div class="tabs"><button id="layers">图层</button><button id="regions">区域</button><button id="props">摆件</button></div>
     <div class="row add"><select id="preset" aria-label="新建类型"></select><select id="kind" aria-label="摆件类型" hidden></select><button id="add">＋ 添加</button></div>
+    <div id="assemble" hidden><input id="groupName" placeholder="新组合名称" aria-label="新组合名称"><button id="group" disabled>组合 0</button></div>
     <div id="list"></div>
     <div class="row foot"><button id="up">↑ 上移</button><button id="down">↓ 下移</button><button id="remove">删除</button></div>
   </aside>
   <section>
     <nav id="modes"></nav>
+    <div id="conceptControls" hidden>
+      <button id="pickArt" title="只在本页显示，不随蓝图导出">选本地参考图</button>
+      <input id="artFile" type="file" hidden accept="image/png,image/jpeg,image/webp">
+      <label>原图 <input id="split" type="range" aria-label="原图分隔位置" min="0" max="100" value="42"> 地形</label>
+      <button id="blockout" aria-pressed="false">只看地表</button>
+    </div>
     <div id="districtControls" hidden>
       <select id="districtView" aria-label="近景机位"></select>
-      <span>本机模型离线预览 · 未模拟粒子和水面</span>
+      <select id="pitch" aria-label="俯角"><option value="38">38° 立面</option><option value="54" selected>54° 常规</option><option value="78">78° 俯视</option></select>
+      <select id="span" aria-label="取景宽度"><option value="1900">细部</option><option value="3280" selected>局部</option><option value="4600">全景</option></select>
+      <button id="grounded" aria-pressed="false" title="只改变预览，不影响导出和寻路">全部贴地对照</button>
     </div>
     <div id="stage">
-      <div id="map"><img id="image" alt="地形预览" draggable="false"><svg id="handles"></svg></div>
+      <div id="map"><img id="image" alt="地形预览" draggable="false"><img id="conceptArt" hidden alt="设计参考" draggable="false"><div id="splitLine" hidden></div><svg id="handles"></svg></div>
       <div id="zoom"><button id="minus">−</button><button id="fit">100%</button><button id="plus">＋</button></div>
       <div id="legend"></div>
     </div>
@@ -41,6 +50,15 @@
     <div class="sub"><b>通行检查</b><span id="gate"></span></div>
     <div id="issues" role="status"></div>
     <div id="stats"></div>
+    <div id="delivery">
+      <label><input id="compact" type="checkbox">精简导出 <span>压缩贴图 · 分离预览</span></label>
+      <div id="assetSize" aria-live="polite"></div>
+      <details><summary>体积预算与资源明细</summary>
+        <label>模型及贴图上限 <input id="assetsKiB" type="number" min="1" step="1" placeholder="不限"> KiB</label>
+        <label>单包上限 <input id="zipKiB" type="number" min="1" step="1" placeholder="不限"> KiB</label>
+        <div id="assetFiles"></div>
+      </details>
+    </div>
     <div class="row" id="quality"><button id="shadow">接地阴影</button><button id="lite">低负载版</button></div>
     <div id="routes"></div>
     <div id="connect">

@@ -1,5 +1,6 @@
 """Check the final WPM, including terrain, water, designer masks and prop footprints."""
 from collections import deque
+import math
 
 import numpy as np
 
@@ -47,6 +48,54 @@ def search(mask, start, end):
     return []
 
 
+def support_warnings(t):
+    """Approximate vertical contacts for the modular stonework. Never changes pathing."""
+    blocks = []
+    for obj in t["doodads"]:
+        kind = obj["id"]
+        if kind not in grove.RUINS and kind not in ("Fped","Fgem","Ffin","Fcol","Flin","Fbra","Fpos","Ften"):
+            continue
+        if kind in grove.COVER or kind in grove.TREES:
+            continue
+        lo, hi = grove.STRUCTURES[kind]["bounds"]
+        sz = obj.get("scaleZ",obj["scale"])
+        # The gold retaining claws rise above the flat face of the socket.
+        support = 222 if kind == "Fped" else hi[2]
+        blocks.append((obj,obj["z"]+sz*lo[2],obj["z"]+sz*support,
+                       math.cos(obj["angle"]),math.sin(obj["angle"])))
+
+    def contact(item, x, y, bottom):
+        if max(abs(x),abs(y)) >= -t["ox"]:
+            return False
+        if bottom <= sample(t["elevation"],x,y,t["ox"])+5:
+            return True
+        for other, low, high, cs, sn in blocks:
+            if other is item or low >= bottom or high < bottom-5:
+                continue
+            if other["id"] in ("Jarc","Jsun"):
+                continue  # Their bounding boxes include large openings.
+            dx,dy = x-other["x"],y-other["y"]
+            hx,hy = grove.STRUCTURES[other["id"]]["bounds"][1][:2]
+            if (abs(cs*dx+sn*dy) <= hx*other["scale"]+5 and
+                    abs(cs*dy-sn*dx) <= hy*other["scale"]+5):
+                return True
+        return False
+
+    warnings = []
+    for obj, bottom, _, cs, sn in blocks:
+        kind = obj["id"]
+        if kind not in ("Jarc","Jlin","Jbas","Jcol","Jcap","Jbrk","Jtab","Jurn",
+                        "Fped","Fgem","Ffin","Fcol","Flin","Fbra","Fpos","Ften"):
+            continue
+        points = {"Jarc":(-352,352), "Jlin":(-174,0,174), "Flin":(-218,218)}.get(kind,(0,))
+        hits = [contact(obj,obj["x"]+u*cs*obj["scale"],obj["y"]+u*sn*obj["scale"],bottom)
+                for u in points]
+        if not (all(hits) if kind in ("Jarc","Flin") else any(hits)):
+            warnings.append(dict(id=kind, x=round(obj["x"],1), y=round(obj["y"],1),
+                                 bottom=round(bottom,1)))
+    return warnings
+
+
 def inspect(t):
     bp = t["blueprint"]
     n = t["wpm_w"]
@@ -91,6 +140,10 @@ def inspect(t):
     if peak > view.peak or len(objects) > view.total or view.tris.max() > view.tri_limit:
         errors.append("固定摆件数量超过 budget 预算，请移动摆件或调整上限")
     return dict(name=bp["name"], cells=n//4, height=[float(z.min()), float(z.max())],
+                support_warnings=support_warnings(t),
+                assemblies=sum("assembly" in p for p in bp.get("props", [])),
+                raised=sum(p.get("dz", 0) > .01 for p in objects),
+                sunk=sum(p.get("dz", 0) < -.01 for p in objects),
                 trees=trees, steep_props=steep, peak_props=peak, p95_props=int(np.percentile(view.count, 95)),
                 window=[3072, 2304], shadows=bp.get("shadows", "contact"),
                 blight_cells=int(np.count_nonzero(flags & BLIGHT)),

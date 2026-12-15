@@ -28,18 +28,35 @@ aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;ga
 .item small{font-size:11px;color:var(--muted);margin-right:6px}
 .eye{color:var(--mint)}
 .off{opacity:.49}
-nav{height:56px;justify-content:center;gap:2px}
+nav{min-height:56px;justify-content:center;gap:2px;flex-wrap:wrap}
 nav button{padding:6px clamp(4px,.64vw,14px);background:none;border-color:transparent}
 #districtControls{padding:0 6px 6px;text-align:center;font-size:12px;color:var(--muted)}
 #districtView{margin-right:9px}
+#assemble:not([hidden]){display:flex;gap:6px}
+#assemble input{flex:1}
+#assemble button{white-space:nowrap}
+#fields .actions{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+#fields .actions button{flex:1;white-space:nowrap}
+#fields .parts{color:var(--gold);font-weight:600;padding-top:9px;border-top:1px solid var(--line)}
+#fields .parts select{max-width:67%}
+.item input[type=checkbox]{margin:0 5px;accent-color:var(--gold)}
+#handles .member{fill:#6fcebd;stroke:#122331;stroke-width:1;cursor:pointer}
+#handles .chosen{fill:var(--gold);stroke:#fff;stroke-width:2}
+#districtControls select{max-width:42%;font-size:12px;padding:5px}
 @media(max-width:970px){nav button{padding:4px 3px}nav{flex-wrap:wrap}}
 #stage{flex:1;position:relative;overflow:hidden;touch-action:none;cursor:grab;background-image:radial-gradient(#31434e 1px,transparent 1px);background-size:18px 18px}
 #map{position:absolute;inset:0;margin:auto;transform-origin:center}
-#image,#handles{position:absolute;width:100%;height:100%;user-select:none}
+#image,#handles,#conceptArt{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+#conceptControls:not([hidden]){display:flex;align-items:center;justify-content:center;gap:10px;padding:0 6px 7px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+#split{width:clamp(70px,13vw,220px);padding:0;vertical-align:middle;accent-color:var(--gold)}
+#conceptArt{pointer-events:none;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#splitLine{position:absolute;top:0;bottom:0;left:var(--split);width:2px;background:var(--gold);box-shadow:0 0 4px #13202e;pointer-events:none}
 #handles{overflow:visible}
 #handles circle{cursor:move;stroke:#fff;stroke-width:2px;fill:#bb612f}
 #handles .marker{cursor:pointer;fill:#ffda85;stroke:#122331}
+#handles .width-ring{fill:none;stroke:#fff4cd;stroke-width:1.5px;stroke-dasharray:4 3;pointer-events:none}
 #handles text{font:600 13px 'Microsoft YaHei',sans-serif;paint-order:stroke;stroke:#122331;stroke-width:4px;fill:white;pointer-events:none}
+#handles .point-index{font:600 11px sans-serif;text-anchor:middle;dominant-baseline:central;fill:#ffe2a1;stroke-width:3px}
 #zoom,#legend{position:absolute;bottom:13px;display:flex;background:#101d27e8;border:1px solid var(--line);border-radius:7px}
 #zoom{right:14px}
 #zoom button{border:none;background:none}
@@ -56,6 +73,15 @@ label input,label select{max-width:62%;flex:1;background:#101d27;color:var(--tex
 #issues,#err,.bad{color:#ffab91;overflow-wrap:anywhere;white-space:pre-wrap}
 #gate,#status,.ok{color:var(--mint)}
 #stats{color:var(--muted);white-space:pre-line}
+#delivery{font-size:12px;color:var(--muted);padding:7px 0;border-block:1px solid var(--line)}
+#delivery label{margin:3px 0;font-size:12px}
+#delivery label:first-child{justify-content:flex-start;color:var(--text)}
+#delivery label span{color:var(--muted);margin-left:auto}
+#compact{flex:none;margin:0;accent-color:var(--mint)}
+#delivery input[type=number]{max-width:74px;padding:4px;margin-left:auto}
+#delivery summary{cursor:pointer;padding:3px 0}
+#assetSize{font-variant-numeric:tabular-nums;color:var(--mint);white-space:pre-line}
+#assetFiles{max-height:132px;overflow:auto;overflow-wrap:anywhere;white-space:pre-line}
 #quality button{font-size:12px;flex:auto;padding:6px 4px}
 #routes div{padding:4px 0}
 #routes span{float:right;color:var(--muted);font-variant-numeric:tabular-nums}

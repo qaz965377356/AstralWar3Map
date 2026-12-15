@@ -3,10 +3,10 @@ from pathlib import Path
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import spire_terrain_baker as base
-from . import grove, landmarks
+from . import grove, landmarks, overview
 from .terrain import TILE, WATER_OFFSET, corners, sample, walkable
 
 COLORS = dict(base.TILE_COLORS, Lgrs=(139, 164, 96), Lgrd=(62, 116, 84),
@@ -46,6 +46,8 @@ def surface(t):
 
 def shaded(t):
     palette = np.array([COLORS.get(code, (148, 143, 128)) for code in t["ground_tiles"]], float)
+    if t["ground_tiles"][0] == "Wsnw":
+        palette = np.array(overview.terrain_palette(t, COLORS), float)
     color = palette[np.asarray(t["gt"], int)]
     color[np.asarray(t["blight"])] = (65, 63, 67)
     z = surface(t)
@@ -68,7 +70,7 @@ def shadows(t):
     draw = ImageDraw.Draw(img)
     for d in grove.objects(t):
         kind = d["id"]
-        if kind in grove.TREES or kind in grove.COVER or kind in WALLS:
+        if kind in grove.TREES or kind in grove.COVER or kind in WALLS or d.get("dz", 0) > 32:
             # Destructible trees already have a native shadow. Tiny plants need none.
             continue
         r = grove.radius(kind, base.DOODAD_BLOCK_RADIUS) * d["scale"]/32
@@ -86,6 +88,8 @@ def shadows(t):
 def map_image(t, mode="terrain", size=1280):
     n = t["wpm_w"]
     z = t["elevation"]
+    if mode == "overview":
+        return overview.draw(t, size, surface(t), COLORS)
     if mode == "tiles":
         # Unknown IDs are explicit, never silently presented as plausible ground.
         palette = np.array([TILE_SAMPLES.get(k, (255,0,180)) for k in t["ground_tiles"]], np.uint8)
@@ -115,13 +119,27 @@ def map_image(t, mode="terrain", size=1280):
         edge = (np.diff(bands, axis=0, prepend=bands[:1]) != 0) | (np.diff(bands, axis=1, prepend=bands[:, :1]) != 0)
         color[edge] *= .64
         return rgb(color)
-    img = rgb(shaded(t)[::-1]).resize((size, size), Image.Resampling.BILINEAR)
+    img = rgb(shaded(t)[::-1])
+    if mode == "minimap":
+        # Suppress sub-pixel rock / snow noise before JPEG, not after drawing
+        # the landmarks. Keep narrow water and walkable road surfaces distinct.
+        keep = np.asarray(t["water"]) | np.asarray(t["roads"])
+        soft = img.filter(ImageFilter.GaussianBlur(t["mx"]/100))
+        soft.paste(img, mask=Image.fromarray(keep[::-1]))
+        img = soft
+    img = img.resize((size, size), Image.Resampling.BILINEAR)
     draw = ImageDraw.Draw(img, "RGBA")
     scale = size / (-2*t["ox"])
     for d in sorted(grove.objects(t), key=lambda p: -p["y"]):
         u, v = (d["x"]-t["ox"])*scale, (-d["y"]-t["oy"])*scale
         kind = d["id"]
+        if mode == "minimap" and (kind in grove.COVER or kind in grove.ROCKS):
+            continue
         r = max(1, grove.radius(kind, base.DOODAD_BLOCK_RADIUS)*d["scale"]*scale)
+        if (kind in grove.RUINS and kind not in ("Jtre","Jfrn","Jivy","Jrbl")) or (
+                kind in grove.FROST and kind not in grove.COVER | grove.TREES | grove.ROCKS):
+            overview.structure(draw, d, u, v, d["scale"]*scale)
+            continue
         if kind in grove.DISTRICTS:
             w, h = grove.DISTRICTS[kind]["half"]
             w, h = (w or 255)*d["scale"]*scale, (h or 125)*d["scale"]*scale
@@ -134,7 +152,8 @@ def map_image(t, mode="terrain", size=1280):
             continue
         if kind in grove.COVER:
             r = max(1, 40*d["scale"]*scale)
-            tint = {"Qflw": (209, 168, 248), "Qbsh": (229, 239, 247), "LPwh": GOLD}.get(kind, (108, 137, 69))
+            tint = {"Qflw": (209, 168, 248), "Qbsh": (229, 239, 247), "LPwh": GOLD,
+                    "Fgrs":(173,139,81), "Fflo": (179,225,243), "Fsno":(231,240,248)}.get(kind, (108, 137, 69))
             draw.ellipse((u-r, v-r, u+r, v+r), fill=tint, outline=(70, 99, 81))
             continue
         tree = kind in grove.TREES
@@ -158,6 +177,7 @@ def map_image(t, mode="terrain", size=1280):
             continue
         draw.ellipse((u-r, v-r, u+r, v+r), fill=(31, 83, 62) if tree else (71, 77, 82))
         cap = {"WTst": (218, 232, 236), "NTtw": (83, 122, 118), "WTtw": (99, 119, 112),
+               "Ffir":(188,210,224), "Frok":(152,178,201), "Fcrg":(155,178,202),
                "Qsrk": (235, 244, 251), "IRrs": (207, 223, 235), "Qmrk": (127, 145, 66), "YOlp": GOLD}
         draw.ellipse((u-r*.9, v-r*.95, u+r*.52, v+r*.35),
                      fill=cap.get(kind, (88, 139, 76) if tree else (160, 164, 159)))
@@ -167,6 +187,7 @@ def map_image(t, mode="terrain", size=1280):
 def labels(img, t, project):
     font = None
     for path in ("C:/Windows/Fonts/msyhbd.ttc", "/System/Library/Fonts/PingFang.ttc",
+                 "/System/Library/Fonts/STHeiti Medium.ttc",
                  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
         if Path(path).is_file():
             font = ImageFont.truetype(path, 18)
@@ -228,6 +249,55 @@ def draw_building(draw, kind, x, y, r):
         turret(x,y,s*1.02,s*2.3,s*(2.55 if team==3 else 1.65))
 
 
+def structure_symbol(draw, obj, project, scale):
+    """Keep the assembly silhouette and Z offsets visible in the quick oblique view."""
+    kind, size = obj["id"], obj["scale"]
+    sz = obj.get("scaleZ",size)
+    cs, sn = math.cos(obj["angle"])*size, math.sin(obj["angle"])*size
+
+    def point(x,y,z):
+        return project(obj["x"]+x*cs-y*sn,obj["y"]+x*sn+y*cs,obj["z"]+z*sz)
+
+    if kind == "Fhex":
+        ring = [point(816*math.cos(a),816*math.sin(a),9) for a in np.linspace(0,math.tau,61)]
+        draw.polygon(ring,(61,77,107),outline=GOLD)
+        for a in np.arange(6)*math.pi/3:
+            draw.line([point(0,0,10),point(670*math.sin(a),670*math.cos(a),10)],(160,215,247),
+                      max(1,round(75*size*scale)))
+        return
+    if kind in ("Fgem","Ffin","Fshd"):
+        peak = 476 if kind=="Fshd" else 960
+        radius = 130 if kind=="Fshd" else 228
+        tip = point(126 if kind=="Ffin" else 0,0,peak)
+        for s,color in ((-1,(153,231,255)),(1,(37,120,199))):
+            draw.polygon([point(0,0,0),point(s*radius,0,peak*.35),tip,point(0,-radius,peak*.31)],color)
+        return
+    if kind == "Jarc":
+        arc=[point(352*math.cos(a),0,352*math.sin(a)) for a in np.linspace(0,math.pi,19)]
+        draw.line(arc,(82,80,67),max(1,round(142*size*scale)))
+        draw.line(arc,(197,182,138),max(1,round(101*size*scale)))
+        return
+    if kind == "Jsun":
+        ring=[point(145*math.cos(a),0,145*math.sin(a)) for a in np.linspace(0,math.tau,18)]
+        draw.line(ring,GOLD,max(1,round(46*size*scale)))
+        return
+    if kind == "Jivy":
+        draw.line((point(-52,0,0),point(-33,0,-146)),(44,87,43),max(1,round(71*size*scale)))
+        return
+    lo,hi=grove.STRUCTURES[kind]["bounds"]
+    rim=[(lo[0],lo[1]),(hi[0],lo[1]),(hi[0],hi[1]),(lo[0],hi[1])]
+    top=[point(x,y,hi[2]) for x,y in rim]
+    bottom=[point(x,y,lo[2]) for x,y in rim]
+    color=(150,87,49) if kind=="Jurn" else (137,128,99)
+    for i in range(4):
+        draw.polygon([bottom[i-1],bottom[i],top[i],top[i-1]],color)
+    if kind in grove.FROST:
+        draw.polygon(top,{"Fbra":(255,143,37),"Ften":(218,166,111),"Fped":GOLD,
+                          "Fstr":(74,90,114),"Fway":(98,112,134)}.get(kind,(210,227,248)))
+    else:
+        draw.polygon(top,(195,181,144) if kind!="Jurn" else (91,59,39))
+
+
 def perspective(t, size=1800, exaggeration=1.55, annotate=True):
     """Far-to-near orthographic terrain mesh. Each prop is anchored on its own tile."""
     n = t["mx"]-1
@@ -273,6 +343,9 @@ def perspective(t, size=1800, exaggeration=1.55, annotate=True):
             kind = obj["id"]
             if kind in landmarks.BUILDINGS:
                 buildings.append((kind, u, v, r))
+            elif ((kind in grove.RUINS and kind not in ("Jfrn","Jtre","Jrbl")) or
+                  (kind in grove.FROST and kind not in grove.COVER and kind!="Ffir")):
+                structure_symbol(draw,obj,project,scale)
             elif kind in WALLS:
                 angle=obj["angle"]
                 length=grove.DISTRICT_BOXES[kind][0]*obj["scale"]
@@ -303,7 +376,8 @@ def perspective(t, size=1800, exaggeration=1.55, annotate=True):
                 draw.line((left[0],left[1]-r*.42,right[0],right[1]-r*.42),
                           (223,213,193) if stone else (159,105,60), max(1,int(r*.44)))
             elif kind in grove.COVER:
-                tint = {"Qbsh": (224, 234, 243), "Qflw": (221, 177, 245), "LPwh": GOLD}.get(kind, (126, 151, 63))
+                tint = {"Qbsh": (224, 234, 243), "Qflw": (221, 177, 245), "LPwh": GOLD,
+                        "Fgrs":(178,145,93),"Fsno":(232,242,251),"Fflo":(151,218,247)}.get(kind, (126, 151, 63))
                 draw.ellipse((u-r*.5, v-r*.6, u+r*.5, v), tint)
             elif kind in grove.HOUSES:
                 r *= 1.85 if kind=="YSca" else 1.45
@@ -320,7 +394,7 @@ def perspective(t, size=1800, exaggeration=1.55, annotate=True):
                 draw.line((u, v, u, v-r*2), (62, 57, 45), max(1, int(r*.4)))
                 tip = (u, v-r*3.7)
                 lit, shade = (60, 120, 80), (24, 71, 60)
-                if kind in ("WTst", "YTst"):
+                if kind in ("WTst", "YTst", "Ffir"):
                     lit, shade = (224, 236, 243), (93, 134, 151)
                 elif kind in ("NTtw", "WTtw"):
                     lit, shade = (81, 128, 115), (42, 74, 84)

@@ -1,7 +1,6 @@
 """Pack a standalone one-player terrain walk-through. Does not load Astral Spire."""
 from pathlib import Path
 import re
-import shutil
 from . import landmarks
 import subprocess
 import tempfile
@@ -124,23 +123,29 @@ endfunction
             "map/war3mapUnits.doo": landmarks.units_doo(buildings)}
 
 
+def source_files(t, native):
+    """Produce a self-contained w3x2lni input directory on any authoring host."""
+    files = {k: v for k,v in native.items() if k.startswith(("map/", "resource/"))}
+    files.update(scene_files(t))
+    files[".w3x"] = (base.ROOT/"map/.w3x").read_bytes()
+    imports = sorted(key.removeprefix("resource/").replace("/", "\\\\")
+                     for key in files if key.startswith("resource/") and key != "resource/war3mapMap.blp")
+    if imports:
+        entries = ['    "' + name + '",' for name in imports]
+        files["table/imp.ini"] = "\n".join(["import = {", *entries, "}", ""]).encode("ascii")
+    return files, imports
+
+
 def pack(t, native):
     w2l = build_map.find_w2l_root()
     with tempfile.TemporaryDirectory(prefix="terrain_studio_") as tmp:
         stage = Path(tmp)/"scene"
         archive = Path(tmp)/"TerrainWalk.w3x"
-        files = {key: value for key, value in native.items() if key.startswith(("map/", "resource/"))}
-        files.update(scene_files(t))
-        imports = sorted(name.removeprefix("resource/").replace("/", "\\\\")
-                         for name in files if name.startswith(("resource/Grove/", "resource/Districts/")))
-        if imports:
-            entries = ['    "' + name + '",' for name in imports]
-            files["table/imp.ini"] = "\n".join(["import = {", *entries, "}", ""]).encode("ascii")
+        files, imports = source_files(t, native)
         for name, data in files.items():
             dst = stage/name
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(data)
-        shutil.copyfile(base.ROOT/"map/.w3x", stage/".w3x")
         build_map.run_w2l_obj(w2l, stage, archive)
         raw = archive.read_bytes()
         check(raw[:4] == b"HM3W", "试玩地图包头错误")
