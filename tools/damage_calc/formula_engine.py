@@ -663,6 +663,8 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
     if slot == "auto":
         raw_auto = float(max(1, lua_round(totals.get("dmg", hcfg["base"]["dmg"]))))
         attack_mult = 1.0 if is_ai else float(catalog["combat"]["autoEliteMult" if target_kind == "elite" else "autoMult"])
+        if hero_id == "H007" and hs.get("windArrow"):
+            attack_mult *= 1 + hcfg["skills"]["e"]["primaryBonus"]
         crit_cap = float(catalog["attrCaps"]["crit"])
         phys_crit_chance = min(crit_cap, max(0.0, float(totals.get("crit") or 0.0))) / 100.0
         base_crit_pct = float(catalog["combat"]["baseCritMult"]) * 100.0

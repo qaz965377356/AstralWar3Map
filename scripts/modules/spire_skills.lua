@@ -316,6 +316,15 @@ local function clearSwordFields(unit, st)
     setSwordForce(unit, st, 0, false)
 end
 
+local wind = Balance.heroes.H007.skills.e
+
+local function clearWind(unit, st)
+    if not st or st.heroId ~= "H007" then return end
+    st.windArrows, st.windCapacity = 0, nil
+    BuffManager.remove(unit, "ranger_windstep")
+    SpireSkills.syncHeroSpec(unit)
+end
+
 ---切房、重置或局终时安全回收全部升空扫射光波与巨鲸引导句柄并强制落地（按创建序号确定性回收）
 function SpireSkills.clearActiveChannels()
     local list = {}
@@ -338,7 +347,7 @@ function SpireSkills.clearActiveChannels()
     for u, st in pairs(_states) do
         st.combo = nil
         st.castSequence = (st.castSequence or 0) + 1
-        if st.waveJobs or st.heroId == "H012" then
+        if st.waveJobs or st.heroId == "H012" or st.heroId == "H007" then
             remUnits[#remUnits + 1] = { u = u, id = Bridge.Unit.handleId(u) or 0 }
         end
     end
@@ -346,6 +355,7 @@ function SpireSkills.clearActiveChannels()
     for i = 1, #remUnits do
         local u = remUnits[i].u
         Wave.clear(_states[u])
+        clearWind(u, _states[u])
         if _states[u].heroId == "H012" then clearSwordFields(u, _states[u]) end
     end
 end
@@ -510,11 +520,10 @@ function SpireSkills.syncHeroSpec(unit)
         spec.shieldRemain = math.floor(st.shield or 0)
     elseif st.heroId == "H007" then
         local spec = Entity.ensureHeroSpec(pid, "ranger", {})
-        spec.stacks = math.min(6, (st.qiStacks or 0) + 1)
-        spec.maxStacks = 6
-        spec.hits = (st.qiStacks or 0) % 3
-        spec.hasteRemain = st.teamDmgAmpRemain or 0
-        spec.bonusSplit = (st.skills.e or 0) >= 3 and 2 or 0
+        spec.stacks = st.windArrows or 0
+        spec.maxStacks = st.windCapacity or wind.charges[math.max(1, st.skills.e or 0)]
+        local haste = BuffManager.get(unit, "ranger_windstep")
+        spec.hasteRemain = haste and haste.expireTick * 0.1 or 0
     elseif st.heroId == "H004" then
         local spec = Entity.ensureHeroSpec(pid, "hawke", {})
         spec.shieldRemain = math.floor(st.shield or 0)
@@ -798,6 +807,7 @@ end
 
 function SpireSkills.unregisterUnit(unit, opts)
     Wave.clear(_states[unit])
+    clearWind(unit, _states[unit])
     clearSwordFields(unit, _states[unit])
     stopAstralBeam(unit, true)
     stopWhaleUlt(unit, true)
@@ -1086,17 +1096,59 @@ function SpireSkills.grantSkillPoints(unit, count)
     st.skillPoints = st.skillPoints + math.max(0, math.floor(count or 1))
 end
 
----推进冷却与赤龙形态耗蓝（每 0.5s 确定性节拍调用）
--- 只由主普攻落地回调计数，分裂箭、装备追伤和法术命中不能代替普攻。
-function SpireSkills.onBasicHit(unit)
+-- 原生主箭只增幅一次。贯穿沿用这次暴击，逐个结算副目标抗性，不复制主目标的易伤或护盾。
+function SpireSkills.basicHitMultiplier(unit)
+    local st = _states[unit]
+    if st and (st.windArrows or 0) > 0 and Bridge.Unit.isAlive(unit) then
+        return 1 + wind.primaryBonus
+    end
+    return 1
+end
+
+function SpireSkills.onBasicHit(unit, target, raw)
     local st = _states[unit]
     Wave.onBasicHit(st)
+    if not st or (st.windArrows or 0) <= 0 or not target or (raw or 0) <= 0
+        or not Bridge.Unit.isAlive(unit) or Match.isOver() then return end
+    local owner = Bridge.Player.owner(unit)
+    if not Bridge.Unit.isEnemy(target, owner) then return end
+    local x, y = Bridge.Unit.getXY(unit)
+    local tx, ty = Bridge.Unit.getXY(target)
+    local dx, dy = tx-x, ty-y
+    local angle = (dx == 0 and dy == 0) and math.rad(Bridge.Unit.getFacing(unit)) or math.atan(dy, dx)
+    local c, s = math.cos(angle), math.sin(angle)
+    st.windArrows = st.windArrows - 1
+    if st.windArrows == 0 then st.windCapacity = nil end
+    SpireSkills.syncHeroSpec(unit)
+    local hits = {}
+    local reach, width = wind.reach, wind.pierceWidth
+    for _, enemy in ipairs(sortedEnemies(owner, x, y, math.sqrt(reach^2 + width^2))) do
+        if enemy ~= target and Bridge.Unit.isEnemy(enemy, owner) then
+            local ex, ey = Bridge.Unit.getXY(enemy)
+            local along = (ex-x)*c + (ey-y)*s
+            if along > 0 and along <= reach and math.abs((ey-y)*c - (ex-x)*s) <= width + 1e-6 then
+                hits[#hits+1] = {unit=enemy, x=ex, y=ey, distance=along}
+            end
+        end
+    end
+    table.sort(hits, function(a,b)
+        if a.distance == b.distance then return Bridge.Unit.handleId(a.unit) < Bridge.Unit.handleId(b.unit) end
+        return a.distance < b.distance
+    end)
+    EventBus.emit("ON_RANGER_PIERCE", {unit=unit, x=x, y=y, tx=tx, ty=ty, yaw=math.deg(angle),
+        reach=reach, halfWidth=width, hits=hits, remaining=st.windArrows})
+    for _, hit in ipairs(hits) do
+        local mult = st.isAI and 1 or (Entity.hasTag(hit.unit, "elite") and Balance.combat.autoEliteMult or Balance.combat.autoMult)
+        Damage.fire({source=unit, target=hit.unit, amount=raw * wind.pierceRatio * mult,
+            type=Damage.TYPE_PHYSICAL, isSecondary=true})
+    end
 end
 
 function SpireSkills.onUnitDeath(unit)
     local st = _states[unit]
     if not st then return end
     st.combo = nil
+    clearWind(unit, st)
     Wave.clear(st)
     clearSwordFields(unit, st)
 end
@@ -1115,6 +1167,7 @@ function SpireSkills.tick(dt)
         local st = _states[u]
         if st then Wave.tick(st, dt) end
         if st and not Bridge.Unit.isAlive(u) then
+            if (st.windArrows or 0) > 0 then clearWind(u, st) end
             clearSwordFields(u, st)
         end
         if st and st.combo then
@@ -1175,6 +1228,7 @@ function SpireSkills.onRoomCleared(unit)
         return
     end
     clearSwordFields(unit, st)
+    clearWind(unit, st)
     Wave.clear(st)
     st.combo = nil
     local prevCd = { q = st.cooldowns.q, w = st.cooldowns.w, e = st.cooldowns.e, d = st.cooldowns.d }
@@ -1683,19 +1737,21 @@ function SpireSkills.cast(unit, slot, opts)
         elseif slot == "w" then
             if st.flags.ranger_e_reset then extraMult = extraMult * 1.25 end
         elseif slot == "e" then
-            -- 逐风步：施加移速/攻速/暴击增益 Buff + 触发分裂风箭伤害
+            -- 余箭按普攻次数保留，独立于短时加速。再次开启只补满。
+            st.windArrows = scfg.charges[slv]
+            st.windCapacity = st.windArrows
             local dur = scfg.dur or 4.5
             local spdB = (scfg.spdBonus or 60) + (slv >= 3 and 25 or 0)
             local aspdB = (scfg.aspdPct or 35) + (slv >= 5 and 20 or 0)
             local critB = st.flags.ranger_e_reset and 20 or 0
             st.teamDmgAmpRemain = math.max(st.teamDmgAmpRemain or 0, dur)
+            local function applyWind()
+                AttrManager.setSource(st.attrKey, "spire_skill_buff", { spd = spdB, aspd = aspdB, crit = critB, spellCrit = critB })
+                SpireSkills.syncHeroBaseStats(unit)
+            end
             BuffManager.apply(unit, {
-                key = "ranger_windstep",
-                duration = dur,
-                onAttach = function()
-                    AttrManager.setSource(st.attrKey, "spire_skill_buff", { spd = spdB, aspd = aspdB, crit = critB, spellCrit = critB })
-                    SpireSkills.syncHeroBaseStats(unit)
-                end,
+                key = "ranger_windstep", duration = dur,
+                onAttach = applyWind, onRefresh = applyWind,
                 onDetach = function()
                     AttrManager.removeSource(st.attrKey, "spire_skill_buff")
                     if Bridge.Unit.isAlive(unit) then SpireSkills.syncHeroBaseStats(unit) end

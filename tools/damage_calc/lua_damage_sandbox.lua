@@ -643,6 +643,7 @@ local function simulateSingle(req, critMode)
 
     -- Apply hero state overrides (dragonForm, stacks, tokens, teamDmgAmp, heroHpPct)
     local hs = req.heroState or {}
+    if heroId == "H007" and hs.windArrow == true then stHero.windArrows = 1 end
     if heroId == "H012" then
         stHero.swordForce = math.max(0, math.min(6, math.floor(tonumber(hs.swordForce) or 0)))
         stHero.mindRealm = hs.mindRealm == true
@@ -779,7 +780,7 @@ local function simulateSingle(req, critMode)
             local eu = enemiesList[ti]
             CombatNative.watchUnit(eu, function(amount, source, target)
                 if not amount or amount <= 0 then return end
-                local finalDmg = amount * Tactics.mult(source, target)
+                local finalDmg = amount * Tactics.mult(source, target) * SpireSkills.basicHitMultiplier(source)
                 local isPhysCrit = false
                 if source ~= nil and Entity.hasTag(source, "hero") then
                     local sSt = SpireSkills.getState(source)

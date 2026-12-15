@@ -813,7 +813,8 @@ local function watchEnemyNativeHit(u, isBoss)
         if not amount or amount <= 0 then
             return
         end
-        local finalDmg = amount * Tactics.mult(source, target)
+        local attackRaw = amount
+        local finalDmg = amount * Tactics.mult(source, target) * SpireSkills.basicHitMultiplier(source)
         local isPhysCrit = false
         if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") then
             local st = SpireSkills.getState(source)
@@ -825,6 +826,7 @@ local function watchEnemyNativeHit(u, isBoss)
                 local triggered, mult = Damage.rollPhysicalCrit(stats)
                 if triggered and mult > 1 then
                     isPhysCrit = true
+                    attackRaw = amount * mult
                     finalDmg = finalDmg * mult
                 end
             end
@@ -856,7 +858,7 @@ local function watchEnemyNativeHit(u, isBoss)
         if source ~= nil and Entity.hasTag and Entity.hasTag(source, "hero") and finalDmg >= 1 then
             local srcPid = Entity.getHeroPid(source)
             applyLeech(source, finalDmg)
-            SpireSkills.onBasicHit(source)
+            SpireSkills.onBasicHit(source, target, attackRaw)
             Resonance.attack(_state.resonance[srcPid], source, target, amount)
             Damage.showFloatText(target, finalDmg, {
                 isCrit = isPhysCrit,

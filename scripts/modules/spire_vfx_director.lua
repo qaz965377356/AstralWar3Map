@@ -48,11 +48,14 @@ local VFX = {
     dkDomain      = [[dragonknight\models\DragonDomainAura.mdx]],
     dkUlt         = [[dragonknight\models\DragonCataclysm.mdx]],
     -- 逐风游侠·希尔维娅 H007
+    rgDraw        = [[ranger\models\KestrelDraw.mdx]],
+    rgArrow       = [[ranger\models\KestrelPierce.mdx]],
+    rgHit         = [[ranger\models\KestrelHit.mdx]],
     rgSplit       = [[ranger\models\RangerSplitArrow.mdx]],
     rgPierce      = [[ranger\models\RangerWindLance.mdx]],
-    rgVolley      = [[ranger\models\RangerFrostVolley.mdx]],
+    rgVolley      = [[ranger\models\KestrelRime.mdx]],
     rgTrap        = [[wave\vfx\WindCrease.mdx]],
-    rgUlt         = [[ranger\models\RangerStarfallRain.mdx]],
+    rgUlt         = [[ranger\models\KestrelSunfall.mdx]],
     -- 星穹圣女·露米娜 H009
     asBeamRay     = [[astral\models\AstralBeamRay.mdx]],
     asBeamImp     = [[astral\models\AstralBeamImpact.mdx]],
@@ -658,6 +661,16 @@ end
 -- ============================================================================
 -- 4. 逐风游侠·希尔维娅 (H007)
 -- ============================================================================
+function Director.playRangerPierce(evt)
+    pathFx(VFX.rgArrow, evt.x, evt.y, evt.yaw, evt.reach, evt.halfWidth, {length=600, duration=.41})
+    timed(VFX.rgHit, evt.tx, evt.ty, .36, 1)
+    -- 仅压缩密集怪群中的副目标火花，不影响命中和结算。
+    for i = 1, math.min(5, #evt.hits) do
+        local hit = evt.hits[i]
+        timed(VFX.rgHit, hit.x, hit.y, .36, .8, false)
+    end
+end
+
 local function playRanger(caster, slot, tx, ty, opts)
     local hx, hy = getUnitXY(caster, tx, ty)
     local deg = angleDeg(hx, hy, tx, ty)
@@ -667,6 +680,7 @@ local function playRanger(caster, slot, tx, ty, opts)
         local distance = opts.actualReach or 920
         deg = opts.castYaw or deg
         pathFx(VFX.rgPierce, hx, hy, deg, distance, opts.actualHalfW or 92)
+        pathFx(VFX.rgArrow, hx, hy, deg, distance, opts.actualHalfW or 92, {length=600, duration=.41})
         after(0.12, function()
             sfx(SFX.arrowHit, tx, ty, 0.05)
             if not opts.combo then timed(VFX.galeSeal, tx, ty, 0.72, (opts.actualRadius or 260) / 185) end
@@ -677,13 +691,12 @@ local function playRanger(caster, slot, tx, ty, opts)
         for wi = 1, 3 do
             after((wi - 1) * 0.22, function()
                 sfx(SFX.arrow, tx, ty, 0.05)
-                timed(VFX.rgVolley, tx, ty, 0.54, { scale = .89, yawDeg = wi * 60 })
-                local ox, oy = polar(tx, ty, 95, wi * 120)
-                timed(VFX.frostNova, ox, oy, 0.65, 1.05)
+                timed(VFX.rgVolley, tx, ty, .63, {scale = (opts.actualRadius or 340)/300, yawDeg = wi * 41})
             end)
         end
     elseif slot == "e" then
         sfx(SFX.shockwave, hx, hy, 0.06)
+        timed(VFX.rgDraw, hx, hy, .66, 1)
         timed(VFX.rgTrap, tx, ty, 0.54, 1.38)
         timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 320) / 185)
         for _, link in ipairs(opts.links or {}) do
@@ -701,10 +714,7 @@ local function playRanger(caster, slot, tx, ty, opts)
         for wi = 1, 5 do
             after((wi - 1) * 0.20, function()
                 sfx(SFX.arrowHit, tx, ty, 0.05)
-                timed(VFX.rgUlt, tx, ty, 0.72, { scale = 1.35, yawDeg = wi * 72 })
-                local ox, oy = polar(tx, ty, 110, wi * 72)
-                timed(VFX.starfallHit, ox, oy, 0.68, 1.15)
-                if wi == 5 then timed(VFX.galeSeal, tx, ty, 0.86, (opts.actualRadius or 420) / 185) end
+                timed(VFX.rgUlt, tx, ty, .63, {scale = (opts.actualRadius or 420)/300, yawDeg = wi * 53})
             end)
         end
     end

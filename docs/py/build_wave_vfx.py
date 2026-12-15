@@ -5,6 +5,7 @@ from pathlib import Path
 import mdx800_codec as codec
 import fang_vfx
 import fang_aim_models
+import void_rail
 from sword_wave import strips
 
 DEST = Path(__file__).resolve().parents[2] / "map/resource/wave/vfx"
@@ -38,28 +39,6 @@ def write(name, palette, curves, *, transform=None, duration=520, idle=False, fl
     raw = codec.compile_model(spec)[1]
     assert codec.parse_mdx_binary(raw)["format_version"] == 800
     (folder / (name + ".mdx")).write_bytes(raw)
-
-
-def wind_lance(w):
-    # Local 273 x 254, then scaled to the real corridor. A raised tip and
-    # two swept vanes keep the silhouette readable from the side as well.
-    def shaft(t, k):
-        return 273*t, 11*w*k*sin(pi*t)**.5, 48+12*t+6*w*k*sin(pi*t)
-    yield 36, shaft
-    for side in (-1, 1):
-        def blade(t, k, side=side):
-            return 273-63*t, side*(52*t**1.5+15*k*w*sin(pi*t)), 60-13*t+7*k*w*sin(pi*t)
-        yield 28, blade
-        def wind(t, k, side=side):
-            return 257*t, side*(10+76*sin(pi*t)**1.45+6*k*w*sin(pi*t)), 37+22*cos(t*pi*2)
-        yield 40, wind
-        def rim(t, k, side=side):
-            return 273*t, side*(124+3*k*w*sin(pi*t)), 8+4*sin(pi*t)
-        yield 24, rim
-        for j in range(3):
-            def vane(t, k, j=j, side=side):
-                return 74+15*j-27*t, side*(46*t + 7*w*k*sin(pi*t)), 52+side*15*t
-            yield 12, vane
 
 
 def trail(color, name):
@@ -126,8 +105,7 @@ def guard(w):
 
 def build():
     DEST.mkdir(parents=True, exist_ok=True)
-    write("RangerWindLance", ((.01,.64,.58),(.62,1,.85)), wind_lance, duration=415, bound=320,
-          folder=DEST.parents[1] / "ranger/models")
+    void_rail.build()
     for color, name in ((VIOLET,"WingPath"),(GOLD,"LampPath")):
         trail(color,name)
     sweep("WingArc", VIOLET, 55, 300, 2)

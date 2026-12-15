@@ -203,7 +203,7 @@ Balance.heroes = {
         roleLabel = "敏捷射手",
         combatStyle = "ranged",
         styleLabel = "远程",
-        tag = "敏捷 · 远程箭雨 · 穿刺风筝",
+        tag = "敏捷 · 普攻贯穿 · 霜印爆发",
         evoPassive = {
             id = "evo_h007",
             name = "逐风贯星矢",
@@ -224,8 +224,10 @@ Balance.heroes = {
         skills = {
             q = { id = "A041", aim = "pierce", castRange = 920, animation = "attack", halfWidth = 92, name = "穿云裂箭", icon = [[common\icons\BTNH007Q.blp]], cd = 4.5, mp = 20, baseDmg = 84, radius = 260, markBonus = 0.35, tip = "贯穿 920 码并在选点炸开 · Lv.3 增伤 20% · Lv.5 必定暴击" },
             w = { id = "A042", castRange = 850, animation = "spell", name = "霜风箭雨", icon = [[common\icons\BTNH007W.blp]], cd = 7.5, mp = 35, baseDmg = 104, radius = 340, element = "frost", tip = "落下冰霜箭雨，给命中的敌人留下霜印" },
-            e = { id = "A043", castRange = 800, animation = "spell", radius = 320, name = "逐风步", icon = [[common\icons\BTNH007E.blp]], cd = 9.5, mp = 22, aspdPct = 35, spdBonus = 60, dur = 4.5, tip = "用风之陷阱牵制敌人，向选点附近最多 3 名敌人射出分裂箭" },
-            r = { id = "A044", castRange = 900, animation = "spell", name = "星陨万箭", icon = [[common\icons\BTNH007R.blp]], cd = 24.0, mp = 68, baseDmg = 260, radius = 420, tip = "五轮星陨箭雨覆盖指定区域" },
+            e = { id = "A043", castRange = 800, animation = "spell", radius = 320, name = "逐风步", icon = [[common\icons\BTNH007E.blp]], cd = 9.5, mp = 22, aspdPct = 35, spdBonus = 60, dur = 4.5,
+                charges = {4,4,5,5,6}, reach = 1000, pierceWidth = 68, pierceRatio = .75, primaryBonus = .20,
+                tip = "向选点附近至多 3 敌发射分裂箭，攻速和移速提高 4.5 秒。接下来 4 次普攻主目标增伤 20%，沿直线贯穿 1000 码，对其余敌人造成 75% 物理伤害。Lv.3 / 5 增至 5 / 6 次，重放刷新" },
+            r = { id = "A044", castRange = 900, animation = "spell", name = "星陨万箭", icon = [[common\icons\BTNH007R.blp]], cd = 24.0, mp = 68, baseDmg = 260, radius = 420, tip = "星陨箭雨在选点爆发，五轮箭影覆盖区域，伤害结算一次" },
         },
     },
     H008 = {

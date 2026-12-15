@@ -110,7 +110,8 @@ function renderHeroStateControls() {
     const { opener, finisher } = CATALOG.heroes[heroId].combo;
     const combo = `${opener.toUpperCase()} → ${finisher.toUpperCase()}`;
     html = `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCombo" /> ${combo} 起手已中，仅算收招</label>`;
-    if (heroId !== "H007") html += `
+    if (heroId === "H007") html += `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsWind" /> E 强化普攻（仅主目标）</label>`;
+    else html += `
       <label>主目标距离<input type="number" id="hsDistance" min="1" max="1200" value="260" /></label>
       <label>紧邻目标总数 (1~10)<input type="number" id="hsTargets" min="1" max="10" value="1" /></label>
     `;
@@ -152,6 +153,7 @@ function collectPayload() {
     dafeiyuTokens: Number(el("hsTokens")?.value || 0),
     swordForce: Number(el("hsForce")?.value || 0),
     mindRealm: Boolean(el("hsMindRealm")?.checked),
+    windArrow: slot === "auto" && Boolean(el("hsWind")?.checked),
     comboReady: Boolean(combo?.checked && !combo.disabled),
     teamDmgAmp: el("teamDmgAmp").checked,
     heroHpPct: Number(el("heroHpPct").value) / 100,

@@ -716,6 +716,7 @@ function SpireWorld.init(opts)
     end, 15)
 
     EventBus.on("ON_SWORD_FIELD_STEP", VfxDirector.playSwordFieldStep, 15)
+    EventBus.on("ON_RANGER_PIERCE", VfxDirector.playRangerPierce, 15)
     EventBus.on("ON_WAVE_STEP", VfxDirector.playWaveStep, 15)
 
     EventBus.on("ON_SYNERGY_PROC", function(evt)
