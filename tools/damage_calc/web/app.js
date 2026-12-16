@@ -108,7 +108,7 @@ function renderHeroStateControls() {
       <label>青溟剑势 (0~6)<input type="number" id="hsForce" min="0" max="6" value="6" /></label>
       <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsMindRealm" /> 已入明心境</label>
     `;
-  } else if (["H007", "H013", "H014", "H015", "H016", "H017"].includes(heroId)) {
+  } else if (["H007", "H013", "H014", "H015", "H016", "H017", "H018"].includes(heroId)) {
     const { opener, finisher } = CATALOG.heroes[heroId].combo;
     const combo = `${opener.toUpperCase()} → ${finisher.toUpperCase()}`;
     html = `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCombo" /> ${combo} 起手已中，仅算收招</label>`;

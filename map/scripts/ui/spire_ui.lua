@@ -1161,11 +1161,12 @@ local function buildLobby()
     local diffInfo = label("diff_info", "", 0.145, 0.313, 0.524, 0.022, UiLayoutCfg.fonts.sub, Bridge.UI.Align.RIGHT)
     local heroBtns = {}
     for i, hid in ipairs(Balance.heroOrder) do
+        local longName = #shortName(hid) > 9
         local btn = UiKit.CreateButton({
             name = "spire_lobby_h_" .. hid, parent = panel.root,
             w = heroPitch - cfg.gap, h = cfg.heroH,
-            icon = Balance.heroes[hid].icon, iconSize = 0.034, iconPad = 0.005,
-            text = shortName(hid), fontSize = UiLayoutCfg.fonts.heading, heading = true,
+            icon = Balance.heroes[hid].icon, iconSize = longName and 0.026 or 0.031, iconPad = 0.003,
+            text = shortName(hid), fontSize = longName and UiLayoutCfg.fonts.sub or UiLayoutCfg.fonts.heading, heading = true,
             onClick = function() UiSync.request("spire_lobby_cfg", "hero=" .. hid) end,
         })
         place(btn, i, heroPitch, cfg.heroTop, cfg.heroH)
@@ -1219,7 +1220,7 @@ local function buildLobby()
         borderTex = UiLayoutCfg.tex.borderDim, fillTex = UiLayoutCfg.tex.fillInset, ignoreTrack = true,
     })
     Bridge.UI.setRelPos(ruleBox.root, topLeft, panel.root, topLeft, cfg.inset, -0.380)
-    label("rules", "|cffedcf96挑战|r    |cffc3d3df首领每 5 分钟降临。队长可点「提前挑战」或输入 -boss，依次击败四位首领即可通关。|r",
+    label("rules", "|cffedcf96挑战|r    |cffc3d3df每 5 分钟一位首领，打完四位通关。队长 -boss 提前挑战，-remi 邀战蕾咪。首通解锁蕾咪。|r",
         0.031, 0.386, 0.628, 0.021, UiLayoutCfg.fonts.sub)
     label("growth", "|cffedcf96进化|r    |cffc3d3df全队首轮 30 杀后可觉醒、融合或转职。精英与首领掉落遗物，六件装备满级后可用金币星铸。|r",
         0.031, 0.408, 0.628, 0.021, UiLayoutCfg.fonts.sub)
@@ -2158,11 +2159,21 @@ function SpireUI.refresh()
         local lb = _frames.lobby
         local isMulti = (snap.humanCount or 1) > 1
         local isLeader = (snap.pid == snap.leaderPid)
-        for id, btn in pairs(lb.heroBtns) do btn.setActive(snap.heroId == id) end
+        local clears = tonumber((snap.metaRecord or {}).clears) or 0
+        for id, btn in pairs(lb.heroBtns) do
+            btn.setActive(snap.heroId == id)
+            if Balance.heroes[id].requiresClears then
+                local open = clears >= Balance.heroes[id].requiresClears
+                btn.setEnabledStyle(open)
+                btn.setIcon(open and Balance.heroes[id].icon or [[ReplaceableTextures\CommandButtonsDisabled\DISBTNH018Hero.blp]])
+            end
+        end
         local activeAiKey = snap.aiEnabled and Balance.getPartnerHeroId(snap.aiHeroId, snap.heroId) or "SOLO"
         for id, btn in pairs(lb.aiBtns) do
             btn.setVisible(not isMulti)
             btn.setActive(id == activeAiKey)
+            local hero = Balance.heroes[id]
+            if hero and hero.requiresClears then btn.setEnabledStyle(clears >= hero.requiresClears) end
         end
         for d = 1, 4 do lb.diffBtns[d].setActive(snap.difficulty == d) end
         lb.readyBtn.setVisible(isMulti)
@@ -2462,6 +2473,10 @@ function SpireUI.refresh()
                 if snap.shieldHp > 0 then
                     heading = string.format("|cff94cbe4护盾 %d|r", math.ceil(snap.shieldHp))
                 end
+            elseif fight and fight.fstats.boss.optional then
+                heading = snap.bossHpPct <= 50 and "|cffff799c红月 · 远离光柱|r" or "|cffff799c绯棘 · 躲开星阵|r"
+                detail = "-remi off 送别"
+                if fight.staggerVulnRemain > 0 then heading, detail = "|cffffbcaa月蚀 · 易伤20%|r", "立即反击" end
             elseif fight and fight.act == 1 then
                 if fight.staggerVulnRemain > 0 then
                     heading, detail = "|cff91ebc5失衡 · 易伤20%|r", "立即集火首领"

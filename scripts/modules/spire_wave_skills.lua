@@ -1,4 +1,4 @@
--- 鸦翎、弥萝、杀生丸、琴里和天狐共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
+-- 鸦翎、弥萝、杀生丸、琴里、天狐和蕾咪共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
 -- 以下只负责判定与时序。ON_WAVE_STEP 只携带表现快照，不能反过来决定命中。
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
@@ -17,7 +17,7 @@ function Wave.bind(helpers)
 end
 
 function Wave.handles(id)
-    return id == "H013" or id == "H014" or id == "H015" or id == "H016" or id == "H017"
+    return id == "H013" or id == "H014" or id == "H015" or id == "H016" or id == "H017" or id == "H018"
 end
 
 local function emit(st, slot, phase, info)
@@ -86,6 +86,15 @@ function Wave.onSkillHit(st, token)
         if p.wick == 0 then
             st.mana = math.min(st.maxMana, st.mana + 10)
             api.syncMana(st.unit, st)
+        end
+    end
+    if st.heroId == "H018" or st.flags.evo_feast then
+        local p = progress(st)
+        p.feast = ((p.feast or 0) + 1) % 3
+        if p.feast == 0 then
+            restored = restored + heal(st, .06)
+            local x, y = Bridge.Unit.getXY(st.unit)
+            emit(st, nil, "feast", { tx = x, ty = y })
         end
     end
     if st.heroId == "H017" or st.flags.evo_chimes then
@@ -220,7 +229,7 @@ local function timeline(cast, fn)
         end
         frame = frame + 1
         if frame == 4 and cast.slot == "r" and st.castSequence == cast.sequence
-            and st.heroId ~= "H015" and st.heroId ~= "H017" and Bridge.Unit.setAnimation then
+            and st.heroId ~= "H015" and st.heroId ~= "H017" and st.heroId ~= "H018" and Bridge.Unit.setAnimation then
             Bridge.Unit.setAnimation(st.unit, cast.cfg.animation)
         end
         if fn(frame) == false then
@@ -771,6 +780,42 @@ local function tenko(c)
     end
 end
 
+local function remi(c)
+    local st, cfg, ev = c.st, c.cfg, c.event
+    local function area(phase, weight)
+        emit(st, c.slot, phase, { tx = ev.tx, ty = ev.ty, radius = cfg.radius })
+        return hit(c, nearby(c, ev.tx, ev.ty, cfg.radius), weight)
+    end
+    if c.slot == "q" then
+        combo(c, area("vesper"))
+    elseif c.slot == "w" then
+        ev.tx, ev.ty = api.leap(st.unit, st, c.ux, c.uy, ev.tx, ev.ty)
+        ev.actualReach = math.sqrt((ev.tx-c.ux)^2 + (ev.ty-c.uy)^2)
+        ev.actualHalfW = cfg.halfWidth
+        emit(st, "w", "flight", { fromX = c.ux, fromY = c.uy, tx = ev.tx, ty = ev.ty, halfWidth = cfg.halfWidth })
+        hit(c, segment(c, c.ux, c.uy, ev.tx, ev.ty, cfg.halfWidth))
+    else
+        -- E、R 可同时存在。锁地，不锁单位，落下时重新取敌。
+        emit(st, c.slot, "omen", { tx = ev.tx, ty = ev.ty, radius = cfg.radius })
+        if c.slot == "r" then area("vesper", .25) end
+        timeline(c, function(frame)
+            if frame < cfg.step then return end
+            if c.slot == "e" then
+                local marks = st.combo and st.combo.marks
+                local bonus = st.flags.red_briar and .90 or cfg.comboBonus
+                local hits = area("briar", function(u) return marks and marks[u] and 1 + bonus or 1 end)
+                combo(c, hits)
+                if current(c) then
+                    emit(st, "e", "impact", { tx = ev.tx, ty = ev.ty, combo = ev.combo, hits = #hits })
+                end
+            else
+                area("coronation", st.flags.red_eclipse and 1.05 or .75)
+            end
+            return false
+        end)
+    end
+end
+
 function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     local cfg = Balance.heroes[st.heroId].skills[slot]
     local angle, yaw = api.angle(st.unit, ux, uy, tx, ty, opts.fromNative)
@@ -792,6 +837,7 @@ function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     elseif st.heroId == "H014" then lamps(c)
     elseif st.heroId == "H016" then kotori(c)
     elseif st.heroId == "H017" then tenko(c)
+    elseif st.heroId == "H018" then remi(c)
     else warden(c) end
     if current(c) then
         api.skills.syncHeroSpec(st.unit)

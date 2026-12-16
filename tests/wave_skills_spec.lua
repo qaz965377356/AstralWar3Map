@@ -917,4 +917,55 @@ for _,cancel in ipairs({false,true}) do
     eq(st.waveProgress.chimes,1)
 end
 
-print("PASS  H011-H017 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")
+-- 血印只作用于 Q 实际命中的单位，E 锁地，W 保持原生命令。三次命中只回复一次。
+do
+    local w,skills = world()
+    local u, st = w.hero("H018",0)
+    u.hp = 150
+    local a,b,c = w.enemy(400),w.enemy(400,260),w.enemy(400,280)
+    local foes = {a,a,b,c}
+    eq(w.cast(u,"q",400,0,foes).targetsHit,1)
+    eq(st.waveProgress.feast,1)
+    w.cast(u,"e",400,0,foes)
+    w.advance(8)
+    local hp = a.hp
+    b.y, c.y = 271, 270
+    w.advance(1)
+    assert(hp-a.hp > c.maxHp-c.hp and c.hp<c.maxHp and b.hp==b.maxHp)
+    eq(st.waveProgress.feast,2)
+    assert(not st.combo)
+    eq(w.cast(u,"w",800,0,foes,true).targetsHit,1)
+    eq(u.keptOrderMoves,1)
+    eq(u.x,480)
+    assert(not skills.cast(u,"w",{fromNative=true,tx=0,ty=0}))
+    eq(st.waveProgress.feast,0)
+    eq(u.hp,150+math.floor(u.maxHp*.06))
+end
+
+-- 重叠施法时 E 单独回收，R 只标记一次。转职/死亡时取消落柱和两种预兆。
+for _,cancel in ipairs({"none","clear","death"}) do
+    local w,skills = world()
+    local u,st = w.hero("H018",0)
+    local fx = w.B.Effect
+    w.load("core.event_bus").on("ON_WAVE_STEP", w.load("modules.spire_vfx_director").playWaveStep, 15)
+    local a,b = w.enemy(380,380), w.enemy(380,381)
+    w.cast(u,"r",380,0,{a,b})
+    w.cast(u,"e",0,0,{})
+    eq(fx._active,3)
+    local hp = a.hp
+    assert(hp<a.maxHp and b.hp==b.maxHp)
+    a.y,b.y=381,380
+    w.advance(9)
+    eq(fx._active,2)
+    if cancel=="clear" then skills.clearActiveChannels()
+    elseif cancel=="death" then u.hp=0 end
+    w.advance(9)
+    eq(b.hp,b.maxHp)
+    w.advance(1)
+    eq(b.hp<b.maxHp,cancel=="none")
+    eq(a.hp,hp)
+    eq(st.waveProgress.feast,1)
+    eq(fx._active,0)
+end
+
+print("PASS  H011-H018 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")

@@ -1285,6 +1285,9 @@ def render_skill_storyboard(
         ("H014", "r"): (.10, .28, .49, 1.39, 2.32),
         ("H014", "qwr"): (.15, .90, 1.70, 2.60, 3.50),
         ("H014", "qre"): (.18, 1.10, 1.30, 2.00, 2.90),
+        ("H018", "qwer"): (.19, .53, .83, 1.62, 2.02, 2.61, 3.30, 3.77),
+        ("H018", "r"): (.12, .42, .64, .83, 1.05, 1.21, 1.44, 1.93),
+        ("H018", "e"): (.12, .36, .59, .76, .91, 1.09),
         ("H017", "qwer"): (.16, .70, .97, 1.54, 1.83, 2.73, 3.32, 3.94),
         ("H017", "r"): (.12, .34, .76, 1.00, 1.32, 1.56),
         ("H016", "wqer"): (.57, 1.00, 1.50, 2.32, 3.01, 5.21, 5.78, 6.18),
@@ -1390,6 +1393,12 @@ def render_skill_storyboard(
         cx, cy, span = 0., 0., 1220.
     elif kit[0] == "H014" and kit[1] in ("w", "r", "qwr", "qre"):
         cx, cy, span = (float(tgt["x"]), float(tgt["y"]), 1240.) if kit[1].startswith("q") else (0., 0., 1240.)
+    elif kit[0] == "H018":
+        ratio = .53 if kit[1] == "w" else .80
+        cx, cy, cz = tgt["x"]*ratio, tgt["y"]*ratio, 122.
+        span = max(930., math.hypot(tgt["x"],tgt["y"])+500.)
+        if kit[1] in ("qwer", "r"):
+            span = max(span, 1420.)
     elif kit[0] == "H017":
         radius = {"e":235, "w":85, "q":210}.get(kit[1],330)
         reach = 0. if kit[1] == "e" else math.hypot(tgt["x"], tgt["y"])

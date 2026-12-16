@@ -59,6 +59,8 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
         ("H014", "w", "Q→W 中心斜照", True, "b_h014_w", 260, 1),
         ("H014", "w", "起手未中，斜照落空", False, "b_h014_w", 260, 1),
         ("H014", "r", "三轮交点不叠伤", False, "b_h014_e", 50, 3),
+        ("H018", "e", "穿心棘血印", True, "b_h018_e", 550, 1),
+        ("H018", "r", "月蚀光柱", False, "b_h018_r", 550, 1),
         ("H017", "e", "离开近身圈无式神", False, None, 400, 1),
         ("H017", "e", "回契重叠只命中一次", True, None, 150, 1),
         ("H017", "e", "远距绾心", True, "b_h017_e", 510, 1),

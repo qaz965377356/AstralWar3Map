@@ -88,6 +88,7 @@ local ICON_BY_TYPE = {
     H011 = [[jinhsi\icons\BTNJinhsiHero.blp]],
     H013 = [[common\icons\BTNH013Hero.blp]],
     H014 = [[common\icons\BTNH014Hero.blp]],
+    H018 = [[common\icons\BTNH018Hero.blp]],
     H017 = [[common\icons\BTNH017Hero.blp]],
     H016 = [[common\icons\BTNH016Hero.blp]],
     H015 = [[common\icons\BTNH015Hero.blp]],
@@ -689,6 +690,10 @@ local function renderSpec(d)
             tag = "灯芯 " .. (st.wick or 0) .. "/3"
             detail = (st.lampRemain or 0) > 0 and string.format("灯偶 %.1fs · E 移灯", st.lampRemain)
                 or "Q 落子 · W 照局"
+        elseif st.heroId == "H018" then
+            ratio = (st.feast or 0) / 3
+            tag = "夜宴 " .. (st.feast or 0) .. "/3"
+            detail = ratio >= 2/3 and "下次命中回血 6%" or "Q 留血印 · E 穿心"
         elseif st.heroId == "H017" then
             ratio = (st.chimes or 0) / 3
             tag = "三响铃 " .. (st.chimes or 0) .. "/3"

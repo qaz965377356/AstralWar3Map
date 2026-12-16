@@ -1415,7 +1415,7 @@ do
     local Content = w.load("config.spire_content_cfg")
 
     -- 1) 上阵名单与 3 枚 H010 专属觉醒祝福齐全
-    eq(#Balance.heroOrder, 14, "Balance.heroOrder contains all 14 heroes")
+    eq(#Balance.heroOrder, 15, "Balance.heroOrder contains all 15 heroes")
     local hasH010 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H010" then hasH010 = true end
@@ -1493,7 +1493,7 @@ do
     local Skills = w.load("modules.spire_skills")
     local Balance = w.load("config.spire_balance_cfg")
     local cfg = Balance.heroes.H011
-    eq(#Balance.skillHeroOrder, 14)
+    eq(#Balance.skillHeroOrder, 15)
     assert(cfg.combo and cfg.evoPassive and Balance.survival.awakenings.H011)
     eq(Balance.getPartnerHeroId("H011", "H004"), "H011")
     assert(Balance.getPartnerHeroId("H011", "H011") ~= "H011")
@@ -1757,6 +1757,7 @@ do
     local state = mode.getState()
     local hero = entity.getHero(0)
     local record = state.resonance[0]
+    world.load("core.archive").set(0, "clears", 1)
     for _, heroId in ipairs(balance.skillHeroOrder) do
         if heroId ~= "H007" then assert(mode.fusePassive(0, heroId)) end
         assert(skills.hasFlag(hero, balance.heroes[heroId].evoPassive.procKey))
@@ -1800,8 +1801,10 @@ for _, heroId in ipairs(dofile("scripts/config/spire_balance_cfg.lua").skillHero
     local skills = world.load("modules.spire_skills")
     local entity = world.load("core.entity")
     local state = mode.getState()
-    mode.configureLobby({ heroId = heroId })
+    world.load("core.archive").set(0, "clears", 1)
+    assert(mode.configureLobby({ heroId = heroId }))
     assert(mode.beginClimb())
+    eq(state.heroChoices[0], heroId)
     local hero = entity.getHero(0)
     world.load("modules.spire_ai_partner").step = noop
     local firstTimer = #world.timers + 1

@@ -1923,6 +1923,9 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         cards = kits()
         cache = BlpCache(RESOURCE_DIR)
         models = {row[0]: row[-1] for row in properties()}
+        self.assertEqual(units["U0RM"]["umdl"], units["H018"]["umdl"])
+        self.assertEqual(units["U0RM"]["uabi"], "")
+        self.assertEqual(units["U0RM"]["uhab"], "")
         for hero, (_, name, _, _, passive) in HEROES.items():
             if models[hero] != "-":
                 name = models[hero]
@@ -1971,6 +1974,27 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         for row in cards:
             if row[0] == "H012":
                 self.assertEqual(abilities[row[3]]["anam"], row[5])
+
+    def test_remi_impact_frames_and_dash_alignment(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        for x,y in ((365,45),(-460,140),(70,-480)):
+            rec = client.record_skill("H018","qwer",target_x=x,target_y=y,
+                                      terrain_mode="slope",dummy_mode="none")
+            self.assertEqual(rec["audit"]["errors"],0,rec["audit"])
+            self.assertGreater(rec["audit"]["beamMetrics"]["samples"],0)
+            self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"],2)
+            first = {}
+            for frame in rec["frames"]:
+                for fx in frame["effects"]:
+                    first.setdefault(Path(fx["modelPath"]).stem,frame["t"])
+            self.assertEqual(set(first), {"H018_"+n for n in
+                             ("Vesper","CrimsonStep","Omen","Briar","Eclipse","Coronation")})
+            self.assertAlmostEqual(first["H018_Briar"]-first["H018_Omen"], .45)
+            self.assertAlmostEqual(first["H018_Coronation"]-first["H018_Eclipse"], .95)
+            self.assertEqual(rec["telemetry"]["totalEffectsCreated"],rec["telemetry"]["totalEffectsDestroyed"])
+        warning = parse_mdx_file(RESOURCE_DIR/"wave/vfx/H018_Warning.mdx",RESOURCE_DIR)
+        self.assertGreaterEqual(warning["seqs"][0]["end"],1950)
 
     def test_kotori_combustion_assets(self):
         for name in ("Axe", "Brand", "Crater", "Crown", "Rekindle", "Salvo", "Sunfire", "Fault"):

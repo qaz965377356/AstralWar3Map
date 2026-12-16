@@ -1592,6 +1592,8 @@ local function startCombatBase(w, opts)
 
     local heroId = opts.heroId or w.heroId or "H001"
     w.heroId = heroId
+    -- Explicit post-clear combat preview. The lobby still exercises the real gate.
+    if heroId == "H018" then w.load("core.archive").set(0, "clears", 1) end
     UiSync.request("spire_lobby_cfg", "hero=" .. heroId .. ";ai=H004;diff=" .. tostring(opts.diff or 2))
     UiSync.request("spire_start", "1")
 

@@ -897,7 +897,7 @@ local function simulateSingle(req, critMode)
 
     -- Aim the stationary sandbox at its primary dummy. Stage only the opener's
     -- state, so its mana use, damage, procs and cooldown do not pollute this cast.
-    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" or heroId == "H016" or heroId == "H017" then
+    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" or heroId == "H016" or heroId == "H017" or heroId == "H018" then
         local bearing = math.atan(ty, tx)
         w.B.Unit.setFacing(hero, math.deg(bearing))
         if hs.comboReady and slot == hcfg.combo.finisher then

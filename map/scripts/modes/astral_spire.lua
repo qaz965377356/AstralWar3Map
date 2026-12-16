@@ -155,7 +155,14 @@ local function evolutionEffect(passive)
     return table.concat(lines, "\n") .. "\n|cffc0d0df" .. trigger .. "|r"
 end
 
----根据当前英雄与历史已选英雄构建 3 选 1 进化候选（确保至少 1 名近战 + 1 名远程，排除当前英雄）
+-- 权限逐玩家验证，旧档缺失记录时按零通关处理。
+local function unlocked(pid, id)
+    local hero = Balance.heroes[id]
+    if not hero then return false end
+    return not hero.requiresClears or (tonumber((Meta.getRecord(pid) or {}).clears) or 0) >= hero.requiresClears
+end
+
+---首发、转职、融合使用同一套通关限制。
 local function buildEvolutionChoices(pid, previousChoices)
     local curHeroId = (_state and _state.heroChoices[pid]) or Balance.defaultHeroId
     local previous, owned = {}, {}
@@ -164,7 +171,7 @@ local function buildEvolutionChoices(pid, previousChoices)
     local melees, rangeds, unowned = {}, {}, {}
     for i = 1, #Balance.skillHeroOrder do
         local hid = Balance.skillHeroOrder[i]
-        if hid ~= curHeroId then
+        if hid ~= curHeroId and unlocked(pid, hid) then
             local hc = Balance.heroes[hid]
             if hc then
                 if not owned[hid] then unowned[#unowned + 1] = hid end
@@ -190,7 +197,7 @@ local function buildEvolutionChoices(pid, previousChoices)
     else
         local rest = {}
         for _, hid in ipairs(Balance.skillHeroOrder) do
-            if hid ~= curHeroId and hid ~= pickedIds[1] and hid ~= pickedIds[2] then rest[#rest + 1] = hid end
+            if unlocked(pid, hid) and hid ~= curHeroId and hid ~= pickedIds[1] and hid ~= pickedIds[2] then rest[#rest + 1] = hid end
         end
         pickedIds[3] = chooseHero(rest, previous)
     end
@@ -237,6 +244,10 @@ function Mode.configureLobby(opts)
     end
     opts = opts or {}
     local pid = opts.pid ~= nil and opts.pid or _state.leaderPid
+    if (opts.heroId and Balance.isSelectableHero(opts.heroId) and not unlocked(pid, opts.heroId))
+        or (opts.aiHeroId and Balance.isSelectableHero(opts.aiHeroId) and not unlocked(_state.leaderPid, opts.aiHeroId)) then
+        return false, "first_clear_required"
+    end
     if opts.heroId and Balance.isSelectableHero(opts.heroId) then
         _state.heroChoices[pid] = opts.heroId
     end
@@ -377,7 +388,7 @@ end
 
 function Mode.fusePassive(pid, heroId)
     local hero = Entity.getHero(pid)
-    if not _state or Match.isOver() or not hero or not Balance.heroes[heroId] then return false end
+    if not _state or Match.isOver() or not hero or not unlocked(pid, heroId) then return false end
     local list = _state.inheritedPassives[pid]
     local count = #list
     grantInheritedPassive(pid, heroId)
@@ -396,7 +407,7 @@ function Mode.evolveHero(pid, targetHeroId)
         return false, "invalid_state"
     end
     local newHcfg = Balance.heroes[targetHeroId]
-    if not newHcfg or newHcfg.reservedSkills then
+    if not newHcfg or newHcfg.reservedSkills or not unlocked(pid, targetHeroId) then
         return false, "invalid_hero"
     end
     local oldHero = Entity.getHero(pid)
@@ -628,6 +639,10 @@ function Mode.beginClimb()
     if not _state or _state.floor > 0 then
         return false, "already_started"
     end
+    for _, pid in ipairs(_state.humanPids) do
+        if not unlocked(pid, _state.heroChoices[pid]) then return false, "first_clear_required" end
+    end
+    if _state.aiEnabled and not unlocked(_state.leaderPid, _state.aiHeroId) then return false, "first_clear_required" end
     local arena = RoomsCfg.byId.arena_main
     _state.floor = 1
     _state.started = true
@@ -1196,13 +1211,14 @@ function Mode.spawnHordeWave(countOverride, includeElite, opts)
     return spawned, spawnedElite
 end
 
----生成第 bossIdx 位定时首领（1=5m, 2=10m, 3=15m, 4=20m终焉魔王）
+---生成定时首领（1～4）或额外邀请的蕾咪（"remi"）。
 function Mode.spawnScheduledBoss(bossIdx)
     if not _state or Match.isOver() then
         return nil
     end
-    local sched = Balance.survival.bossSchedule[bossIdx]
-    if not sched then
+    local sched = bossIdx == "remi" and Balance.survival.remi or Balance.survival.bossSchedule[bossIdx]
+    if not sched or (_state.activeBossCfg and _state.activeBossCfg.optional)
+        or (sched.optional and (_state.activeBoss or _state.remiAttempted or _state.floor <= 0)) then
         return nil
     end
     local room = RoomsCfg.byId.arena_main
@@ -1237,6 +1253,7 @@ function Mode.spawnScheduledBoss(bossIdx)
         id = sched.id,
         name = sched.name,
         act = sched.act,
+        optional = sched.optional,
         isFinal = sched.isFinal == true,
         hp = scaledHp,
         atk = scaledAtk,
@@ -1250,7 +1267,11 @@ function Mode.spawnScheduledBoss(bossIdx)
     }
     _state.activeBoss = boss
     _state.activeBossCfg = bcfg
-    _state.bossesSpawned = bossIdx
+    if sched.optional then
+        _state.remiAttempted = true
+    else
+        _state.bossesSpawned = bossIdx
+    end
     _state.finalPhase = nil
     _state.bossPhaseTriggered = false
     _state.bossStaggerRemain = 0
@@ -1280,8 +1301,12 @@ function Mode.spawnScheduledBoss(bossIdx)
         Bridge.Player.shakeAll(10, 14, 0.35)
     end
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-        local prefix = sched.isFinal and "|cffff3333【终焉降临 · 最终首领】|r" or "|cffff6644【首领降临！】|r"
-        Bridge.Player.broadcast(string.format("%s%s 已降临战场！（%d/4）", prefix, sched.name, bossIdx), 5.5)
+        if sched.optional then
+            Bridge.Player.broadcast("|cffff7397【红月夜宴】|r蕾咪应邀降临。避开星阵，半血后小心红月。下位首领登场时退场。", 5.5)
+        else
+            local prefix = sched.isFinal and "|cffff3333【终焉降临 · 最终首领】|r" or "|cffff6644【首领降临！】|r"
+            Bridge.Player.broadcast(string.format("%s%s 已降临战场！（%d/4）", prefix, sched.name, bossIdx), 5.5)
+        end
     end
     SpireUI.refresh()
     return boss
@@ -1297,6 +1322,43 @@ local function advanceBoss(expected)
     if not boss then return false end
     if Bridge.Player.pingObjective then Bridge.Player.pingObjective(Bridge.Unit.getXY(boss)) end
     return true
+end
+
+-- 共用首领血条和战斗状态。退场不走死亡/掉落路径，也不推迟主线。
+local function dismissRemi()
+    local u = _state.activeBoss
+    local meta = _state.enemyMeta[u]
+    BossAI.clear()
+    if meta and meta.unwatch then meta.unwatch() end
+    _state.enemyMeta[u] = nil
+    _state.activeBoss, _state.activeBossCfg = nil, nil
+    for i = #_state.roomEnemies, 1, -1 do
+        if _state.roomEnemies[i] == u then table.remove(_state.roomEnemies, i); break end
+    end
+    BuffManager.removeAll(u)
+    AttrManager.clearTarget(u)
+    Arena.detachUnit(u)
+    Entity.unregister(u)
+    Bridge.Unit.remove(u)
+    Bridge.Player.broadcast("红月消隐，蕾咪已退场。主线进度保持不变。", 3.5)
+end
+
+local function challengeRemi(player, leave)
+    if not _state or Match.isOver() or _state.floor <= 0 then return end
+    local nextBoss = Balance.survival.bossSchedule[_state.bossesSpawned + 1]
+    if Bridge.Player.idOf(player) ~= _state.leaderPid then
+        Bridge.Player.msg(player, "仅队长可邀请或送别蕾咪。", 2.5)
+    elseif leave then
+        if _state.activeBossCfg and _state.activeBossCfg.optional then dismissRemi() end
+        SpireUI.refresh()
+    elseif _state.remiAttempted then
+        Bridge.Player.msg(player, "每局限邀一次。挑战中输入 -remi off 可送别蕾咪。", 3)
+    elseif _state.activeBoss or not nextBoss or nextBoss.time <= _state.elapsedSec then
+        Bridge.Player.msg(player, "请在两场首领战之间输入 -remi。", 3)
+    else
+        local u = Mode.spawnScheduledBoss("remi")
+        if u and Bridge.Player.pingObjective then Bridge.Player.pingObjective(Bridge.Unit.getXY(u)) end
+    end
 end
 
 local function challengeBoss(player, expected)
@@ -1422,6 +1484,8 @@ function Mode.stepSimulation(dt)
     -- 1. 检测定时 Boss 降临 (5 / 10 / 15 / 20 分钟)
     local sched = Balance.survival.bossSchedule
     local nextIdx = _state.bossesSpawned + 1
+    if _state.activeBossCfg and _state.activeBossCfg.optional
+        and sched[nextIdx] and _state.elapsedSec >= sched[nextIdx].time then dismissRemi() end
     if not _state.activeBoss and sched[nextIdx] and _state.elapsedSec >= sched[nextIdx].time then
         advanceBoss(nextIdx)
     end
@@ -1995,13 +2059,23 @@ function Mode.start()
                 local bcfg = _state.activeBossCfg
                 _state.activeBoss = nil
                 _state.activeBossCfg = nil
-                _state.bossesKilled = (_state.bossesKilled or 0) + 1
                 BossAI.clear()
+                if bcfg and bcfg.optional then
+                    _state.remiDefeated = true
+                    Rewards.enqueue(_state, true)
+                    Bridge.Player.broadcast("|cffff95a6【夜宴落幕】|r击败蕾咪，全队各得 " .. bcfg.goldReward .. " 金币与首领遗物选择。", 4.5)
+                    SpireUI.refresh()
+                    return
+                end
+                _state.bossesKilled = (_state.bossesKilled or 0) + 1
                 if bcfg and bcfg.isFinal then
                     _state.victoryCleared = true
                     Mode.finishMatch("victory")
                     return
                 else
+                    if _state.bossesKilled == 2 and not _state.remiAttempted then
+                        Bridge.Player.broadcast("可选挑战 · 队长输入 -remi 邀请蕾咪，-remi off 送别。击败她不计入主线。", 6)
+                    end
                     Rewards.enqueue(_state, true)
                     for i = 1, #_state.humanPids do
                         local pid = _state.humanPids[i]
@@ -2102,7 +2176,10 @@ function Mode.start()
                 end
             end
         end
-        Mode.configureLobby(opts)
+        local ok, why = Mode.configureLobby(opts)
+        if not ok and why == "first_clear_required" then
+            Bridge.Player.msg(player, "蕾咪 · 通关任意难度一次后解锁，无需击败可选首领。", 4)
+        end
         SpireUI.refresh()
     end)
     UiSync.register("spire_dash", function(player, raw)
@@ -2229,6 +2306,8 @@ function Mode.start()
             local cmd, arg1 = text:match("^%-(%w+)%s*(%S*)")
             if cmd == "start" and pid == _state.leaderPid and _state.floor == 0 then
                 Mode.beginClimb()
+            elseif text:lower():match("^%-remi%s*$") or text:lower():match("^%-remi%s+off%s*$") then
+                challengeRemi(player, arg1:lower() == "off")
             elseif text:lower():match("^%-boss%s*$") then
                 challengeBoss(player, _state.bossesSpawned + 1)
             elseif cmd == "up" and arg1 ~= "" then

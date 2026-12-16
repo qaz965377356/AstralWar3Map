@@ -1,4 +1,4 @@
-"""Idempotent native objects for H013–H017, the two gatekeepers and the web scout."""
+"""Idempotent native objects for H013–H018, the two gatekeepers and the web scout."""
 import subprocess
 
 from add_jinhsi_obj import alib, ulib, W3A_PATH, W3U_PATH, ROOT
@@ -8,6 +8,7 @@ from build_spire_regalia import kits
 HEROES = {
     "H013": ("H008", "Nocturne", .88, "Warden", "A079"),
     "H014": ("H009", "Lamplighter", 1.38, "Sorceress", "A084"),
+    "H018": ("H008", None, .88, "Warden", "A104"),
     "H017": ("H008", "Tenko", .73, "Warden", "A099"),
     "H016": ("H008", "Kotori", .82, "Sorceress", "A094"),
     "H015": ("H008", "Sesshomaru", 1.12, "HeroBladeMaster", "A089"),
@@ -22,7 +23,7 @@ ENEMIES = {
 def properties():
     script = """
 local c = dofile("scripts/config/spire_balance_cfg.lua")
-for _, id in ipairs({"H013","H014","H015","H016","H017"}) do
+for _, id in ipairs({"H013","H014","H015","H016","H017","H018"}) do
     local h = c.heroes[id]
     local b, p = h.base, h.perLevel
     print(id,h.name,h.primary:upper(),b.hp,b.mp,b.str,b.agi,b.int,b.spd,b.armor,b.atkInterval,
@@ -70,6 +71,10 @@ def build(only=None):
                     uagi=int(agi), uint=int(intel), umvs=int(speed), udef=int(armor))
         unit_values(mods, 1, usca=scale, ucpt=.22, ucbs=.26)
         unit_values(mods, 2, ua1c=float(cd), ustp=float(ps), uagp=float(pa), uinp=float(pi))
+        if hid == "H018":
+            # The challenge unit shares the skin but has no hero command card.
+            enemy = clone(units[1], hid, "U0RM")
+            unit_values(enemy, 3, uabi="", uhab="")
         for i, (_, _, slot, aid, art, name, text, cooldown, cost, reach, _, radius, anim) in enumerate(rows):
             channel = clone(abilities[1], "A068", aid)
             targeted = float(reach) > 0
@@ -113,9 +118,9 @@ def build(only=None):
     alib.parse_w3a(raw_a)
     W3U_PATH.write_bytes(raw_u)
     W3A_PATH.write_bytes(raw_a)
-    print(only or "H013-H017 A075-A099 U0SW U0FR nWeb", "OK")
+    print(only or "H013-H018 A075-A104 U0SW U0FR nWeb", "OK")
 
 
 if __name__ == "__main__":
     import sys
-    build("H017" if "--tenko" in sys.argv else "H016" if "--kotori" in sys.argv else None)
+    build("H018" if "--remi" in sys.argv else "H017" if "--tenko" in sys.argv else "H016" if "--kotori" in sys.argv else None)

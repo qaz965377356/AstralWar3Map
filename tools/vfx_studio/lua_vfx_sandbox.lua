@@ -27,6 +27,7 @@ local HERO_MODEL_BY_ID = {
     H011 = "jinhsi/models/Jinhsi.mdx",
     H013 = "wave/models/Nocturne.mdx",
     H014 = "wave/models/Lamplighter.mdx",
+    H018 = "wave/models/" .. require("config.spire_balance_cfg").heroes.H018.model .. ".mdx",
     H017 = "wave/models/Tenko.mdx",
     H016 = "wave/models/Kotori.mdx",
     H015 = "wave/models/Sesshomaru.mdx",
@@ -108,6 +109,7 @@ local chains = {
         { slot = "qwr", name = "落子 → 照局 → 长明局", defaultDuration = 4.5 },
         { slot = "qre", name = "长明局 · 首轮后移灯", defaultDuration = 3.5 },
     },
+    H018 = {{ slot = "qwer", name = "夜蝠 → 瞬身 → 绯棘 → 红月加冕", interval = .72, defaultDuration = 4.8 }},
     H017 = {{ slot = "qwer", name = "寄灵 → 跨步 → 回契 → 百灯夜行", interval = .85, defaultDuration = 4.8 }},
     H016 = {{ slot = "wqer", name = "落日 → 爆芯 → 三连 → 炮之冠", interval = 1.1, defaultDuration = 7.2 }},
     H015 = {{ slot = "wqr", name = "光鞭 → 毒华爪 → 爆碎牙", defaultDuration = 4.0 }},
@@ -822,7 +824,9 @@ local function recordSkill(req)
     end, 15)
     EventBus.on("ON_WAVE_STEP", Director.playWaveStep, 20)
     EventBus.on("ON_WAVE_STEP", function(evt)
-        if evt.heroId == "H017" then
+        if evt.heroId == "H018" then
+            if not evt.slot or not evt.radius and not evt.halfWidth then return end
+        elseif evt.heroId == "H017" then
             if not evt.slot or evt.phase == "fox_clear" then return end
         elseif evt.phase ~= "lock" and evt.phase ~= "impact" and evt.phase ~= "recall" then return end
         telemetry.castAreas[#telemetry.castAreas + 1] = {

@@ -576,6 +576,14 @@ def _skill_phases(
             if distance > skill["radius"]:
                 return []
             return [(t, 1 / 3, f"R 第{i}轮") for i, t in enumerate((0.4, 1.3, 2.2), 1)]
+    elif hero_id == "H018":
+        if distance > skill["castRange"] + skill["radius"]:
+            return []
+        if slot == "e":
+            bonus = .90 if flags.get("red_briar") else skill["comboBonus"]
+            return [(skill["step"]/20, 1 + bonus if combo else 1, "E 绯棘庭园")]
+        if slot == "r":
+            return [(0, .25, "R 蝠群"), (skill["step"]/20, 1.05 if flags.get("red_eclipse") else .75, "R 红月加冕")]
     elif hero_id == "H017":
         if slot == "e":
             # A staged opener places the spirit along the aim ray at Q's capped reach.

@@ -131,13 +131,22 @@ function AIPartner.setTactic(tactic)
 end
 
 ---登记 Boss 红圈危险区，供 AI 自动闪避
-function AIPartner.registerDangerZone(x, y, radius, duration)
+function AIPartner.registerDangerZone(x, y, radius, duration, source, laneYaw)
     if not _partner then
         return
     end
     _partner.dangerZones[#_partner.dangerZones + 1] = {
-        x = x, y = y, radius = radius or 240, remain = duration or 1.8,
+        x = x, y = y, radius = radius or 240, remain = duration or 1.8, source = source, laneYaw = laneYaw,
     }
+end
+
+-- 只撤销当前施法者留下的预警，保留场地和精英的危险区。
+function AIPartner.clearDangerZones(source)
+    if not _partner or not source then return end
+    local zones = _partner.dangerZones
+    for i = #zones, 1, -1 do
+        if zones[i].source == source then table.remove(zones, i) end
+    end
 end
 
 ---随房传送并重置每房救援次数与冷却
@@ -259,6 +268,12 @@ function AIPartner.step(dt, opts)
                 local dx, dy = px - dz.x, py - dz.y
                 local d = math.sqrt(dx * dx + dy * dy)
                 if d < 1 then dx, dy, d = 1, 0, 1 end
+                if dz.laneYaw then
+                    -- 成排爆点沿法线跑出，避免顺着下一颗爆点跑。
+                    local nx,ny = -math.sin(dz.laneYaw), math.cos(dz.laneYaw)
+                    local side = dx*nx+dy*ny < 0 and -1 or 1
+                    dx,dy,d = nx*side,ny*side,1
+                end
                 local safeX, safeY = clampXY(
                     dz.x + (dx / d) * (dz.radius + 140),
                     dz.y + (dy / d) * (dz.radius + 140)
@@ -407,7 +422,9 @@ function AIPartner.step(dt, opts)
         -- 通用输出型 AI 伙伴技能轮转
         local castOrder = { "r", "w", "q", "e" }
         local hid = _partner.heroId
-        if hid == "H017" then
+        if hid == "H018" then
+            castOrder = casterState.combo and { "e", "r", "q", "w" } or { "q", "r", "e", "w" }
+        elseif hid == "H017" then
             castOrder = casterState.familiar and { "e", "r", "w", "q" } or { "q", "r", "w", "e" }
         elseif hid == "H014" then
             castOrder = { "q", "w", "r", "e" }
@@ -419,7 +436,7 @@ function AIPartner.step(dt, opts)
         for i = 1, #castOrder do
             local s = castOrder[i]
             local safe = true
-            if (hid == "H013" or hid == "H016" or hid == "H017") and s == "w" then
+            if (hid == "H013" or hid == "H016" or hid == "H017" or hid == "H018") and s == "w" then
                 for j = 1, #kept do
                     local zone = kept[j]
                     if dist(castTx, castTy, zone.x, zone.y) <= zone.radius + 40 then safe = false end

@@ -13,7 +13,8 @@ local _rooms = {} -- [scope] = { owner = any, units = unit[], cleared = false, a
 local _unitScope = {} -- [unit] = scope
 local _deathBound = false
 
-local function onUnitKilled(deadUnit)
+-- 无死亡事件的撤离也需要移出存活计数。
+function Arena.detachUnit(deadUnit)
     if deadUnit == nil then
         return
     end
@@ -32,7 +33,13 @@ local function onUnitKilled(deadUnit)
             break
         end
     end
-    if #room.units == 0 and not room.cleared then
+    return room
+end
+
+local function onUnitKilled(deadUnit)
+    local scope = _unitScope[deadUnit]
+    local room = Arena.detachUnit(deadUnit)
+    if room and #room.units == 0 and not room.cleared then
         if room.autoClear ~= false then
             room.cleared = true
             if type(room.onClear) == "function" then

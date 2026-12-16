@@ -19,7 +19,7 @@ local function arena(id)
     end
     local lampImpact
     w.load("core.event_bus").on("ON_WAVE_STEP", function(event)
-        if event.unit == hero and (event.slot == "w" or id == "H016") and event.phase == "impact" then lampImpact = event end
+        if event.unit == hero and (event.slot == "w" or id == "H016" or id == "H018") and event.phase == "impact" then lampImpact = event end
     end, 1)
     local function cast(key, pool, x, y)
         lampImpact = nil
@@ -30,6 +30,12 @@ local function arena(id)
             assert(not res.combo and not lampImpact)
             w.step(cfg.heroes[id].skills[key].step * .05)
             return assert(lampImpact, "Kotori combo requires actual contact")
+        end
+        if id == "H018" and key == "e" then
+            w.step(.40)
+            assert(not res.combo and not lampImpact, "blood marks are consumed at contact")
+            w.step(.05)
+            return assert(lampImpact, "E must settle at 0.45s")
         end
         if id == "H014" and key == "w" then
             assert(not res.combo and not lampImpact, "W waits for actual impact")

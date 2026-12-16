@@ -490,6 +490,7 @@ function SpireSkills.syncHeroSpec(unit)
         spec.heroId = st.heroId
         spec.embers = p.embers or 0
         spec.chimes = p.chimes or 0
+        spec.feast = p.feast or 0
         spec.foxRemain = st.familiar and st.familiar.left or 0
         spec.ignition = st.heroId == "H016" and st.combo and st.combo.left or 0
         spec.roost, spec.wick = p.roost or 0, p.wick or 0
@@ -845,7 +846,7 @@ function SpireSkills.transferState(oldStateSnap, newUnit, newHeroId, opts)
     -- 1. 恢复已继承被动与祝福标记
     if oldStateSnap.waveProgress then
         local p = oldStateSnap.waveProgress
-        newSt.waveProgress = { chimes = p.chimes, embers = p.embers, roost = p.roost, wick = p.wick, guardCd = p.guardCd, low = p.low }
+        newSt.waveProgress = { feast = p.feast, chimes = p.chimes, embers = p.embers, roost = p.roost, wick = p.wick, guardCd = p.guardCd, low = p.low }
     end
     if type(oldStateSnap.flags) == "table" then
         for k, v in pairs(oldStateSnap.flags) do
@@ -1570,7 +1571,7 @@ function SpireSkills.cast(unit, slot, opts)
     if Wave.handles(st.heroId) then
         return Wave.cast(st, slot, opts, ux, uy, tx, ty)
     end
-    local passiveToken = (st.flags.evo_roost or st.flags.evo_wick or st.flags.evo_rekindle or st.flags.evo_chimes) and {} or nil
+    local passiveToken = (st.flags.evo_roost or st.flags.evo_wick or st.flags.evo_rekindle or st.flags.evo_chimes or st.flags.evo_feast) and {} or nil
     if (st.heroId == "H001" or st.heroId == "H012") and slot == "w" and not st.isAI then
         tx, ty = safeLeap(unit, st, ux, uy, tx, ty)
     end

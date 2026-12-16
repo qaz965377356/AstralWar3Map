@@ -47,9 +47,11 @@ local function clampToRoom(x, y, room)
     return math.max(minX, math.min(maxX, x)), math.max(minY, math.min(maxY, y))
 end
 
-local function trackFx(path, x, y, scale)
+local function trackFx(path, x, y, scale, yawDeg, scaleX, speed)
     if Bridge.Effect and type(Bridge.Effect.create) == "function" then
-        local fx = Bridge.Effect.create(path, x, y, { scale = scale or 1.0, core = true })
+        local fx = Bridge.Effect.create(path, x, y, {
+            scale = scale or 1.0, core = true, yawDeg = yawDeg, scaleX = scaleX, speed = speed,
+        })
         if fx ~= nil then
             _effects[#_effects + 1] = fx
         end
@@ -184,6 +186,10 @@ end
 
 ---清理全部 Boss 机制定时器、临时特效与残余冰牢
 function BossAI.clear()
+    if _ctx and _ctx.castSounds then
+        for _,stop in ipairs(_ctx.castSounds) do stop() end
+    end
+    if _ctx and _ctx.fstats.boss.optional then AIPartner.clearDangerZones(_ctx.boss) end
     for i = #_timers, 1, -1 do
         local h = _timers[i]
         if h and h.cancel then
@@ -247,7 +253,7 @@ local finalFraction = 0.44
 
 function BossAI.previewHeavyHit(target)
     local cfg = _ctx.fstats.boss
-    local raw = cfg.isFinal and heavyHit(target, 0, finalFraction)
+    local raw = (cfg.isFinal or cfg.optional) and heavyHit(target, 0, finalFraction)
         or heavyHit(target, math.floor(cfg.atk * cfg.shockMult), shockFraction[_ctx.act])
     local stats = Damage.getTargetStats(target)
     return mitigateHeavy(target, raw * (1 - (stats and stats.dmgReduce or 0) / 100))
@@ -705,6 +711,169 @@ local function tickFinal(c, dt, state, humans)
     telegraph(c, points, 320, "终焉冲击", c.finalPhase == 4 and finalFraction or 0.34)
 end
 
+-- 白齿圈给出判定边界。镜头里的光、蝠群与碎屑可以越过圈沿。
+-- contact 对齐伤害；life 覆盖模型和音轨的完整尾段，单位为秒。
+local remiAttacks = {
+    { hint = "散开", radius = 220, delay = 1.4, fraction = .26, clips = {
+        { name="Eclipse", title="蝠群结界", scale=.79, contact=1.40, life=4.99, impact="Undertow" },
+        { name="Crescent", title="绯月旋斩", scale=1.13, contact=.55, life=1.86, impact="Cleave" },
+        { name="Vortex", title="猩红绞旋", scale=1.16, contact=1.32, life=3.88, impact="Fault", burst=1.33 },
+        { name="Shift", title="瞬影", scale=1.22, contact=.31, life=1.60, travel=624, impact="Shatter", burst=.77 },
+        { name="Comet", title="红翼掠地", scale=.94, contact=1.40, life=3.70, impact="Wake", burst=.94 },
+    }},
+    { hint = "前后避让", radius = 195, delay = 1.55, fraction = .32, clips = {
+        { name="Thorns", title="绯棘绽放", scale=.58, contact=.74, life=2.64, impact="Shatter", burst=.91 },
+        { name="Rupture", title="暗影坠击", scale=.58, contact=.19, life=2.22, impact="Fault" },
+        { name="Crater", title="崩月", scale=.50, contact=1.22, life=3.38, turn=193.43, impact="Fault", burst=1.12 },
+    }},
+    { hint = "离开星阵", radius = 335, delay = 1.95, fraction = .44, clips = {
+        { name="Nightfall", title="冈格尼尔", scale=1.04, contact=1.95, life=6.39, travel=1135, impact="Fallout" },
+        { name="Judgment", title="红月审判", scale=.83, contact=1.95, life=5.522, impact="Tribunal" },
+    }},
+}
+
+local function playRemiClip(c, attack, clip, points, x, y, bx, by)
+    local effects, stopSound = {}, nil
+    local function spawn(path, px, py, scale, yaw, sx)
+        local fx = trackFx(path, px, py, scale, yaw, sx)
+        if fx then effects[#effects+1] = fx end
+    end
+    local function begin()
+        if _ctx ~= c or not Bridge.Unit.isAlive(c.boss) then return end
+        local model = [[Crimson\FX\]]..clip.name
+        for _,p in ipairs(points) do
+            local angle = math.atan(p.y-by, p.x-bx)
+            p.yaw = math.deg(angle) + (clip.turn or 0)
+            local sx
+            if clip.travel then
+                sx = math.max(.41, dist(bx,by,p.x,p.y)/clip.travel)
+            end
+            if clip.name == "Nightfall" then
+                local offset = sx * clip.travel
+                spawn(model.."Charge.mdx", p.x-offset*math.cos(angle), p.y-offset*math.sin(angle), 1.12, p.yaw)
+                spawn(model.."Impact.mdx", p.x, p.y, clip.scale, p.yaw)
+            end
+            spawn(model..".mdx", p.x, p.y, clip.scale, p.yaw, sx)
+        end
+        -- 双阵共用一条音轨。长招余音可跨入下一拍，每次施法独立回收。
+        stopSound = Bridge.startCastSound([[resource\Crimson\Audio\]]..clip.name..".wav", x, y, 86)
+        if stopSound then
+            c.castSounds = c.castSounds or {}
+            c.castSounds[#c.castSounds+1] = stopSound
+        end
+    end
+    local lead = attack.delay - clip.contact
+    if lead > 0 then scheduleAfter(lead, begin) else begin() end
+    scheduleAfter(lead + clip.life, function()
+        if _ctx ~= c then return end
+        for _,fx in ipairs(effects) do destroyTrackedFx(fx) end
+        if stopSound then
+            for i,stop in ipairs(c.castSounds) do
+                if stop == stopSound then
+                    table.remove(c.castSounds,i)
+                    stop()
+                    break
+                end
+            end
+        end
+    end)
+    return function()
+        for _,p in ipairs(points) do
+            spawn([[wave\vfx\Remi]]..clip.impact..".mdx", p.x, p.y, clip.burst or 1, p.yaw)
+        end
+    end
+end
+
+-- 红翼掠地的六个爆点烘焙在同一模型里，各自预警。其余招式每个落点一个圈。
+local function remiWaves(attack, clip, points, yaw)
+    if clip.name ~= "Comet" then
+        return {{points=points, radius=attack.radius, delay=attack.delay}}
+    end
+    local waves, origin = {}, points[1]
+    for i=0,5 do
+        local dx = (423-198*i)*clip.scale
+        local p = {x=origin.x+dx*math.cos(yaw),y=origin.y+dx*math.sin(yaw)}
+        waves[#waves+1] = {points={p}, radius=96, delay=attack.delay+.083*i}
+    end
+    return waves
+end
+
+-- 第一拍记下脚下位置。第二拍封左右两翼，沿朝向进退可穿过空隙。
+-- 半血后每三拍以红月收束，命中时给玩家反攻窗口。
+local function tickRemi(c, dt, humans)
+    if #humans == 0 or BuffManager.isPaused(c.boss) then return end
+    c.remiCd = (c.remiCd or 2) - dt
+    if c.remiCd > 0 then return end
+    local low = Bridge.Unit.getHp(c.boss) <= .5 * Bridge.Unit.getMaxHp(c.boss)
+    if low and not c.redMoon then
+        c.redMoon, c.beat = true, 2
+        Bridge.Player.broadcast("|cffff7397红月升起|r · 离开星阵，爆发后反击！", 3.5)
+    end
+    c.beat = (c.beat or 0) % (low and 3 or 2) + 1
+    c.remiCd = low and 4.5 or 5.5
+    c.targetCursor = c.targetCursor % #humans + 1
+    local x,y = Bridge.Unit.getXY(humans[c.targetCursor])
+    local bx,by = Bridge.Unit.getXY(c.boss)
+    local yaw = math.atan(y-by,x-bx)
+    local spell = c.beat
+    local attack = remiAttacks[spell]
+    c.remiClips = c.remiClips or {}
+    local index = (c.remiClips[spell] or 0) % #attack.clips + 1
+    c.remiClips[spell] = index
+    local clip = attack.clips[index]
+    local points = {{x=x, y=y}}
+    if spell == 2 then
+        points = {}
+        for _, side in ipairs({-1,1}) do
+            local px,py = clampToRoom(x-side*306*math.sin(yaw), y+side*306*math.cos(yaw), c.room)
+            points[#points+1] = {x=px, y=py}
+        end
+    end
+    if Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(c.boss, spell == 3 and "spell slam" or "spell two") end
+    local waves = remiWaves(attack,clip,points,yaw)
+    if Bridge.Effect.floatText then
+        local hint = #waves>1 and "横向闪避" or attack.hint
+        Bridge.Effect.floatText(clip.title.." · "..hint, x,y,
+            {r=255,g=134,b=163,size=.023,lifespan=attack.delay,fadepoint=attack.delay-.35})
+    end
+    for _,wave in ipairs(waves) do
+        for _,p in ipairs(wave.points) do
+            -- 动画在 1800ms 收至圆心，外圈始终标记真实半径。
+            p.fx = trackFx([[wave\vfx\H018_Warning.mdx]],p.x,p.y,wave.radius/300,nil,nil,1.8/wave.delay)
+            AIPartner.registerDangerZone(p.x,p.y,wave.radius,wave.delay,c.boss,#waves>1 and yaw or nil)
+        end
+    end
+    local burst = playRemiClip(c,attack,clip,points,x,y,bx,by)
+    local hit = {}
+    for i,wave in ipairs(waves) do
+        scheduleAfter(wave.delay, function()
+            if _ctx ~= c or not Bridge.Unit.isAlive(c.boss) then return end
+            for _,p in ipairs(wave.points) do destroyTrackedFx(p.fx) end
+            if i == #waves then AIPartner.clearDangerZones(c.boss) end
+            if i == 1 then
+                burst()
+                if spell == 3 then c.staggerVulnRemain = 2.5 end
+                if Bridge.Player.shakeAll then
+                    Bridge.Player.shakeAll(spell == 3 and 13 or 6, 18, spell == 3 and .28 or .15)
+                end
+            end
+            for _,u in ipairs(collectAliveAllies(c.humanPids,true)) do
+                if _ctx ~= c or not Bridge.Unit.isAlive(c.boss) then return end
+                if not hit[u] then
+                    local ux,uy = Bridge.Unit.getXY(u)
+                    for _,p in ipairs(wave.points) do
+                        if dist(p.x,p.y,ux,uy) <= wave.radius then
+                            hit[u] = true
+                            dealBossSkillDamage(c.boss,u,heavyHit(u,0,attack.fraction),true)
+                            break
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end
+
 function BossAI.tick(dt, modeState)
     if not _ctx or Match.isOver() then
         return
@@ -769,6 +938,10 @@ function BossAI.tick(dt, modeState)
     pursue(c, dt)
     local aliveHumans = collectAliveAllies(c.humanPids, false, boss)
 
+    if c.fstats.boss.optional then
+        tickRemi(c, dt, aliveHumans)
+        return
+    end
     if c.fstats.boss.isFinal then
         tickFinal(c, dt, modeState, aliveHumans)
         return

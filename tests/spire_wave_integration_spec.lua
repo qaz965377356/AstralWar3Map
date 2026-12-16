@@ -61,15 +61,15 @@ do
     local legacy = "010203040506070809"
     archive.set(0, "wins", legacy)
     local state = { fallen={}, changedHero={}, eventsWon=0, heroChoices={}, resonance={[0]={best=0}} }
-    for i, id in ipairs({"H013","H014","H015","H016","H017"}) do
+    for i, id in ipairs({"H013","H014","H015","H016","H017","H018"}) do
         state.heroChoices[0] = id
         for _=1,i do journal.settle(state, 0, true) end
         journal.settle(state, 0, false)
     end
     local rec = archive.getAll(0)
-    assert(rec.wins == legacy .. "0102030405", "keep all nine legacy slots and append wins without counting defeats")
+    assert(rec.wins == legacy .. "010203040506", "keep all nine legacy slots and append wins without counting defeats")
     local pages = table.concat(journal.pages(rec)," ")
-    for _, text in ipairs({"14/14","叶瞬光 9","鸦翎 1","弥萝 2","杀生丸 3","琴里 4","铃绡 5"}) do
+    for _, text in ipairs({"15/15","叶瞬光 9","鸦翎 1","弥萝 2","杀生丸 3","琴里 4","铃绡 5","蕾咪 6"}) do
         assert(pages:find(text,1,true), text)
     end
     assert(#w.errors == 0, w.errors[1])
@@ -78,4 +78,4 @@ do
     local _,_,_,_,step = party("H017")
     assert(step() == "cast_q" and step() == "cast_e")
 end
-print("PASS  wave partner decisions and 9-to-14 hero journal migration")
+print("PASS  wave partner decisions and 9-to-15 hero journal migration")

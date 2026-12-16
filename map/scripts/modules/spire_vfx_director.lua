@@ -123,6 +123,7 @@ local SFX = {
 
 local _timers = {}
 local _handles = {}
+local _omens = {}
 local _anchors = {}
 local _kotori = { w = {}, r = {} }
 local _seq = 0
@@ -320,6 +321,7 @@ function Director.playStreak(hero, count, refund)
 end
 
 function Director.clearAll()
+    _omens = {}
     _anchors = {}
     _kotori = { w = {}, r = {} }
     local timerPairs = {}
@@ -985,9 +987,63 @@ local function kotoriStep(ev)
     end
 end
 
+-- 每个施法单位的两种落点预兆独立回收，避免 E 抢走 R 的双翼。
+local function remiStep(evt)
+    local u, slot, phase = evt.unit, evt.slot, evt.phase
+    local x, y, r = evt.tx, evt.ty, evt.radius
+    local function release(key)
+        local list = _omens[u]
+        if not list then return end
+        for _, fx in ipairs(list[key] or {}) do safeDestroy(fx) end
+        list[key] = nil
+        if not list.e and not list.r then _omens[u] = nil end
+    end
+    if phase == "clear" then
+        release("e")
+        release("r")
+    elseif phase == "omen" then
+        release(slot)
+        local group = {}
+        _omens[u] = _omens[u] or {}
+        _omens[u][slot] = group
+        local function hold(name, base)
+            if not (Bridge.Effect and Bridge.Effect.create) then return end
+            local fx = Bridge.Effect.create(waveModel("H018_" .. name), x, y, { scale = r/base, core = true })
+            if fx then
+                group[#group + 1] = fx
+                _handles[fx] = nextSeq()
+            end
+        end
+        hold("Omen", 300)
+        if slot == "r" then hold("Eclipse", 380) end
+    elseif phase == "vesper" then
+        timed(waveModel("H018_Vesper"), x, y, 1.10, r/245)
+        sfx(SFX.slice, x, y, .05)
+    elseif phase == "flight" then
+        local ax, ay = evt.fromX, evt.fromY
+        pathFx(waveModel("H018_CrimsonStep"), ax, ay, angleDeg(ax, ay, x, y),
+            math.sqrt((x-ax)^2+(y-ay)^2), evt.halfWidth, {length=600, duration=.70})
+        sfx(SFX.shockwave, x, y, .06)
+    elseif phase == "briar" then
+        release(slot)
+        timed(waveModel("H018_Briar"), x, y, .90, r/270)
+        sfx(SFX.cleave, x, y, .06)
+    elseif phase == "impact" and evt.combo then
+        floatText(evt.combo.name, evt.combo.x, evt.combo.y, "ff9aab")
+    elseif phase == "coronation" then
+        release(slot)
+        timed(waveModel("H018_Coronation"), x, y, 1.38, r/380)
+        sfx(SFX.cataclysm, x, y, .08)
+    end
+end
+
 function Director.playWaveStep(evt)
     local x, y, phase = evt.tx, evt.ty, evt.phase
-    if phase == "chimes" then
+    if phase == "feast" then
+        floatText("夜宴", x, y, "ff7397")
+    elseif evt.heroId == "H018" then
+        remiStep(evt)
+    elseif phase == "chimes" then
         floatText("三响铃", x, y, "ffdd82")
     elseif evt.heroId == "H017" then
         if phase == "place" then
@@ -1138,7 +1194,7 @@ function Director.playHeroSkill(heroId, slot, tx, ty, opts)
         if opts and opts.combo then floatText(opts.combo.name, opts.combo.x, opts.combo.y, "ffd581") end
         return
     end
-    if heroId == "H016" or (hero and hero.reservedSkills) then return end
+    if heroId == "H018" or heroId == "H016" or (hero and hero.reservedSkills) then return end
     opts = opts or {}
     local caster = opts.caster
     local model = signatures[heroId]

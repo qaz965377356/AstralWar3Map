@@ -29,7 +29,9 @@ local function simulate(id, difficulty, humans, ai, kpm)
     local draft = w.load("systems.draft_system")
     local attack, gear = {}, {}
     for _, pid in ipairs(pids) do
-        mode.configureLobby({pid=pid, heroId=id, difficulty=difficulty, aiEnabled=ai})
+        local clears = Balance.heroes[id].requiresClears
+        if clears then w.load("core.archive").set(pid, "clears", clears) end
+        assert(mode.configureLobby({pid=pid, heroId=id, difficulty=difficulty, aiEnabled=ai}))
         attack[pid], gear[pid] = 0, 0
     end
     assert(mode.beginClimb())

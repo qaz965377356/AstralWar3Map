@@ -134,6 +134,10 @@ export function areaOutlines(hero, area) {
   const yaw = (area.yaw || 0) * Math.PI / 180;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const rotate = (x0, y0, xy) => xy.map(([a, b]) => [x0 + a*c - b*s, y0 + a*s + b*c]);
+  if (hero === "H018") {
+    if (phase === "flight" && w) return [capsule(fromX, fromY, x, y, w)];
+    return r && phase !== "cast" ? [arc(x, y, r)] : [];
+  }
   if (hero === "H017") {
     if (phase === "stride" && w) return [capsule(fromX, fromY, x, y, w)];
     if (phase === "gather" && r) {

@@ -4,8 +4,8 @@ local Relics = require "systems.relic_system"
 local Content = require "config.spire_content_cfg"
 local Journal = {}
 
-local heroes = {"H001","H004","H005","H007","H008","H009","H010","H011","H012","H013","H014","H015","H016","H017"}
-local names = {"破军","霍克","龙骑","游侠","剑仙","圣女","大肥鱼","今汐","叶瞬光","鸦翎","弥萝","杀生丸","琴里","铃绡"}
+local heroes = {"H001","H004","H005","H007","H008","H009","H010","H011","H012","H013","H014","H015","H016","H017","H018"}
+local names = {"破军","霍克","龙骑","游侠","剑仙","圣女","大肥鱼","今汐","叶瞬光","鸦翎","弥萝","杀生丸","琴里","铃绡","蕾咪"}
 local groups = {"flame","thunder","frost","blood","arcane","dual"}
 local titles = {"独行者","不屈者","专精者","巡星者","收藏家","群星之主"}
 local relics, offsets = {}, {}

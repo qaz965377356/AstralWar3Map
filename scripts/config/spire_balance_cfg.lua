@@ -508,6 +508,36 @@ Balance.heroes = {
                 tip = "在指定位置展开半径 330 码的灯阵，立即、0.6 秒、1.2 秒依次落火，造成 25%、25%、50% 伤害。可离阵移动" },
         },
     },
+    H018 = {
+        id = "H018", name = "红月之主·蕾咪", role = "vampire", roleLabel = "血印爆发",
+        model = "Nocturne", requiresClears = 1, -- 占位，物编生成和工坊共用。
+        combatStyle = "melee", styleLabel = "近战", tag = "敏捷 · 夜蝠留印 · 红月处刑",
+        evoPassive = {
+            id = "evo_h018", name = "夜宴", shortName = "夜宴", icon = [[common\icons\PASBTNH018.blp]],
+            desc = "敏捷 +14、生命 +80。每三次施法命中，回复 6% 最大生命。群体和多段只记一次",
+            card = { benefit = "敏捷 +14    生命 +80", trigger = "每三次施法命中，回复 6% 最大生命" },
+            stats = { agi = 14, hp = 80 }, procKey = "evo_feast",
+        },
+        icon = [[common\icons\BTNH018Hero.blp]], primary = "agi", specWidget = "wave", recommendedForAI = false,
+        base = { hp = 590, mp = 340, dmg = 34, armor = 4, physRes = 15, magRes = 12, atkInterval = 1.46, spd = 325, str = 18, agi = 23, int = 15 },
+        perLevel = { hp = 82, mp = 24, dmg = 5.6, armor = 0.8, physRes = 9.5, magRes = 1.2, str = 2.4, agi = 4.6, int = 3.0 },
+        aiScale = { hp = .74, dmg = .57, armor = .76, healPower = .55, floorGrowth = .04 },
+        combo = { opener = "q", finisher = "e", name = "穿心", tip = "E 对血印目标增伤 50%" },
+        skills = {
+            q = { id = "A100", name = "夜蝠回廊", icon = [[common\icons\BTNH018Q.blp]], animation = "attack",
+                element = "fire", aim = "area", castRange = 620, radius = 245, cd = 4.5, mp = 22, baseDmg = 106,
+                tip = "蝠群掠过指定位置，对半径 245 码内的敌人造成伤害，留下 4 秒血印" },
+            w = { id = "A101", name = "绯影瞬身", icon = [[common\icons\BTNH018W.blp]], animation = "spell three",
+                element = "fire", aim = "dash", castRange = 480, halfWidth = 90, radius = 90, cd = 8, mp = 28, baseDmg = 88,
+                tip = "化作绯影突进至多 480 码，撕裂路径两侧 90 码内的敌人" },
+            e = { id = "A102", name = "绯棘庭园", icon = [[common\icons\BTNH018E.blp]], animation = "spell two",
+                element = "fire", aim = "area", castRange = 650, radius = 270, cd = 10, mp = 34, baseDmg = 128, step = 9, comboBonus = .5,
+                tip = "指定位置展开星阵，0.45 秒后荆棘刺穿半径 270 码内的敌人" },
+            r = { id = "A103", name = "红月加冕", icon = [[common\icons\BTNH018R.blp]], animation = "spell slam",
+                element = "fire", aim = "area", castRange = 730, radius = 380, cd = 28, mp = 78, baseDmg = 365, step = 19,
+                tip = "展开红月双翼，蝠群先造成 25% 伤害。0.95 秒后光柱轰击半径 380 码内的敌人，造成 75% 伤害。施放后可移动" },
+        },
+    },
 }
 
 -- 有明确半径的点目标默认画落点圈。单位锁定 / 自身施放无自由选点阶段。
@@ -531,7 +561,7 @@ function Balance.fangAim(slot, awakened)
 end
 
 Balance.comboWindow = 4
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016", "H017" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016", "H017", "H018" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 
@@ -730,6 +760,8 @@ Balance.survival = {
     durationSec = 1200, -- 20 分钟总时长
     -- 多人围攻单体的效率高于清潮，给守关首领独立的队伍系数。
     bossPartyHp = { [2] = 1.55, [3] = 2.10, [4] = 2.70 },
+    remi = { act = 3, id = "U0RM", name = Balance.heroes.H018.name, optional = true,
+        hp = 820000, atk = 615, armor = 13, scale = 1.55, goldReward = 850 },
     bossSchedule = {
         { time = 300, act = 1, id = "U0SW", name = "冰丝蛛后·织夜", scale = 1.42,
           hp = 108000, atk = 215, armor = 6, shockMult = 2.05, goldReward = 420 },
@@ -756,6 +788,7 @@ Balance.survival = {
         H012 = { flag = "sg_mirror", label = "映月", text = "W 命中获得额外剑势，护盾强化" },
         H013 = { flag = "wing_trail", label = "余翎", text = "Q 回切为沿途敌人施加 1 秒减速" },
         H014 = { flag = "lamp_diagonal", label = "斜照", text = "W 在 0.4 秒后追加一次倾斜光路" },
+        H018 = { flag = "red_eclipse", label = "月蚀", text = "R 光柱伤害由 75% 提升至 105%" },
         H017 = { flag = "fox_finale", label = "千灯", text = "R 第三轮伤害由 50% 提升至 80%" },
         H016 = { flag = "crown_afterburn", label = "复燃", text = "R 弹道再爆伤害翻倍" },
         H015 = { flag = "frost_isolate", label = "崩解", text = "R 末轮只命中一名敌人时，该轮增伤 50%" },
