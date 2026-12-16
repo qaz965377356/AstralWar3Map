@@ -20,6 +20,7 @@ def skeleton(h):
     f = FORMS[h]
     a, w, r = f.shoulder, f.chest, f.waist
     x = 9 if h == 6 else 0
+    wrist_z = a - (39 if h == 4 else 34)
     joints, ids = [], {}
 
     def add(name, parent, pivot):
@@ -36,8 +37,8 @@ def skeleton(h):
         add("Train" + k, "Head", f.head)
         add("Arm" + k, "Chest", (x, y, a))
         add("Pad" + k, "Chest", (x, y, a))
-        add("LowerArm" + k, "Arm" + k, (x, y, a - 16))
-        add("Hand" + k, "LowerArm" + k, (x, y, a - 34))
+        add("LowerArm" + k, "Arm" + k, (x, y, a - (18 if h == 4 else 16)))
+        add("Hand" + k, "LowerArm" + k, (x, y, wrist_z))
         add("Thigh" + k, "Pelvis", (0, s * r * 0.59, f.hip))
         add("Calf" + k, "Thigh" + k, (0, s * f.stride * 0.86, (f.hip + 8) / 2))
         add("Foot" + k, "Calf" + k, (0, s * f.stride, 8))
@@ -49,11 +50,15 @@ def skeleton(h):
         add("Tip", "Tail", (-44, 0, 34))
         add("Jaw", "Head", (28, 0, 78))
     else:
-        add("MainSword", "HandR", (0, -w - 3, a - 34))
+        add("MainSword", "HandR", (0, -w - 3, wrist_z))
+    if h == 4:
+        add("Cape","Chest",(-6,0,90))
+        for s,k in SIDES:
+            add("Tail"+k,"Cape",(-25,s*9,56))
     return joints, ids
 
 
-def step(f, s, t, period, drop, speed):
+def step(f, s, t, period, drop, speed, *, offset=0):
     """Solve the two equal sagittal segments, ankle counter-rotates to hold the sole."""
     q = (
         (t + (period // 2 if s < 0 else 0) + period // 2) % period - period // 2
@@ -62,6 +67,7 @@ def step(f, s, t, period, drop, speed):
     dx = -q * speed + np.sign(q) * period / 2000 * speed * swing * swing * (
         3 - 2 * swing
     )
+    dx += offset
     dz = f.hip - 8 - drop - 12 * sin(swing * tau / 4) ** 2
     bend = degrees(acos(min(1, hypot(dx, dz) / (f.hip - 8))))
     hip = -degrees(atan2(dx, dz)) - bend
@@ -118,8 +124,10 @@ def motion(h, rig, ids):
         )
         if cast:
             times = [0, 65, 120, 168, 220, 250, 285, 350, 446, 590, dur]
+            if h == 4:
+                times = sorted(set(times + [45, 68, 86, 139, 153, 185, 205, 228, 253, 318, 390, 510, dur-110]))
             if channel:
-                times = times[:-1] + [850, 1140, dur]
+                times = sorted(set(times + [850, 1140]))
         for t in times:
             phase = 0 if death else t * tau / dur
             breath = sin(phase)
@@ -154,6 +162,13 @@ def motion(h, rig, ids):
             )
             if walk:
                 drop = 5.3 + 6 * breath**2
+            drive = 0
+            stagger = 0
+            if h == 4 and not walk and not death:
+                # Plant the forward shield foot and solve both legs around the shifting pelvis.
+                stagger = 7
+                drive = (5.2 if attack else 2.3)*hit - 2.5*wind + .52*breath
+                drop += 1.45*wind + .62*hit
             height = -drop + fall * (drop + 13)
             if name == "Decay":
                 height -= t / dur * 37
@@ -250,7 +265,7 @@ def motion(h, rig, ids):
                 leg = (
                     step(f, s, t, period, drop, speed)
                     if walk
-                    else step(f, 1, 0, period, drop, 0)
+                    else step(f, 1, 0, period, drop, 0, offset=s*stagger-drive)
                 )
                 for key, angle in zip(("Thigh", "Calf", "Foot"), leg):
                     angles[key + k] = (0, angle, 0)
@@ -264,6 +279,9 @@ def motion(h, rig, ids):
                 angles["MainSword"] = (back * 12 * hit, 0, 0)
                 if h == 8:
                     angles["MainSword"] = (28 + back * 39 * hit, 0, -31 * (1 - hit))
+            if h == 4:
+                from hawke_sculpt import pose
+                pose(angles, name, t, dur)
             for key, value in angles.items():
                 rig.bones[ids[key]]["rot"].append((start + t, *value))
             # Keep the root/Origin and selection sphere fixed while the knees flex.
@@ -272,7 +290,7 @@ def motion(h, rig, ids):
                 ("Pelvis", 0 if death else height),
             ):
                 rig.bones[ids[joint]].setdefault("trn", []).append(
-                    (start + t, 0, 0, dz)
+                    (start + t, drive if joint == "Pelvis" else 0, 0, dz)
                 )
     return clips
 
@@ -296,7 +314,7 @@ def build(h, folder):
         else (ids["MainSword"], (9, -f.chest - 3, f.shoulder - 34))
     )
     if h == 4:
-        weapon = (ids["HandL"], (14, f.chest + 6.5, f.shoulder - 28))
+        weapon = (ids["HandL"], (14, f.chest + 6.5, f.shoulder - 33))
     plan = HeroPlan(
         f.name,
         f.folder,
@@ -321,9 +339,9 @@ def build(h, folder):
         portrait_cut=z - 25,
         collision=((0, 0, f.hip), 43),
         camera=portrait_camera(
-            (x + 62, -67, z + 17) if h == 6 else (x + 80, -28, z + 5) if h == 8 else (x + 83, -17, z + 6),
-            (x + 7, 0, z + (5 if h in (5, 6) else 3)),
-            0.70 if h == 6 else 0.67 if h == 5 else 0.58,
+            (x + 62, -67, z + 17) if h == 6 else (x + 80, -28, z + 5) if h == 8 else (x + 83, -9 if h == 4 else -17, z + 6),
+            (x + 7, 0, z + (4 if h == 4 else 5 if h in (5, 6) else 3)),
+            0.70 if h == 6 else 0.67 if h == 5 else 0.45 if h == 4 else 0.58,
         ),
         sockets={
             "Weapon": weapon,

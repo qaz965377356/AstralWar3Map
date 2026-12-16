@@ -92,7 +92,7 @@ def facets(n, radius, height):
 
 def seals(folder):
     for name, palette, n, inset, curl in [
-            ("RiftSeal", RIFT, 4, 46, 0), ("AegisSeal", SUN, 8, 16, 0),
+            ("RiftSeal", RIFT, 4, 46, 0),
             ("GaleSeal", ICE, 3, 6, 33),
             ("LotusSeal", JADE, 6, 56, 0), ("Sunfall", GOLD, 5, 34, 0),
             ("LotusAxis", JADE, 8, 49, 0)]:
@@ -101,11 +101,6 @@ def seals(folder):
                  rot=[(0, 0, 0, 0), (560, 0, 0, 21 if curl else 0)])
         g.stroke("Contact", spikes(n, 11, 90, 10, 18, curl*.012), stop=300,
                  scl=scale((0,.57,1), (85,1,1), (300,1.42,.28)))
-        g.save(folder)
-    for i, opacity in enumerate((.92, .65, .41)):
-        g = Glyph("Edict"+str(i+1), SUN, 620, 195)
-        g.stroke("Crown", rim(8, 19) + spikes(8, 116, 165, 6, 11), alpha=opacity,
-                 rot=[(0,0,0,i*22.5), (620,0,0,i*22.5)])
         g.save(folder)
 
 
@@ -121,7 +116,7 @@ def guards(folder):
     g.save(folder)
 
     for name, palette, count, r, h, turn in [
-            ("BloodPlate", RIFT, 4, 79, 107, 32), ("Bulwark", SUN, 6, 85, 109, 12),
+            ("BloodPlate", RIFT, 4, 79, 107, 32),
             ("Mend", GOLD, 3, 56, 62, 27),
             ("Rime", ICE, 5, 49, 48, 0), ("Fracture", SUN, 3, 58, 64, -20)]:
         end = 545 if name == "Rime" else 740
@@ -154,15 +149,6 @@ def warlord(folder):
                      scl=scale((0,1,1), (210,.35,.64), (490,.24,.1)),
                      rot=[(0,0,0,0), (310,0,0,59)])
         g.save(folder)
-    g = Glyph("BashAegisSeal", SUN, 560, 195)
-    g.stroke("Boundary", rim(8, 16), alpha=.93)
-    def lip(t,k,i):
-        b = taper(t)
-        return polar((t-.5)*2.87, 68-18*i+16*k*b, 0, 10+b*(52-21*i)+10*k*b)
-    g.stroke("Lip", [(32,lambda t,k,i=i: lip(t,k,i)) for i in (0,1)],
-             palette=GOLD, stop=325, trn=[(0,-68,0,0), (72,-31,0,0), (325,0,0,0)],
-             scl=scale((0,.82,.5), (98,1,1), (325,1,.08)))
-    g.save(folder)
 
 
 def dragon(folder):
@@ -215,7 +201,8 @@ def build(folder=DEST):
         a = (1 - abs(y-31.5)/31.5)**1.8
         mask.paste((255, 255, 255, round(255*a)), (0, y, 64, y+1))
     (folder / "Feather.blp").write_bytes(encode_blp1_paletted(mask))
-    for group in (seals, guards, warlord, dragon, swords):
+    from hawke_vfx import build as hawke
+    for group in (seals, guards, warlord, dragon, swords, hawke):
         group(folder)
 
 

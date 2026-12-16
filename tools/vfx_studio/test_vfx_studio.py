@@ -78,6 +78,89 @@ class TestArtReview(unittest.TestCase):
         self.assertTrue(np.array_equal(render(lambda path, model: model), full))
 
 
+class TestHawke(unittest.TestCase):
+    def test_open_helm_and_shield_contact(self):
+        from art_review import face_section, motion_peaks
+        from preview_founders import record
+        m = parse_mdx_file(RESOURCE_DIR/"aegis/models/SunBastion.mdx", RESOURCE_DIR)
+        face, = [g for g in m["geosets"] if m["textures"][
+            m["materials"][g["materialId"]]["layers"][0]["textureId"]]["path"].endswith("Visage.blp")]
+        widths = [face_section(face, z)["width"] for z in (105.7, 104.3, 100.8, 99.4, 98)]
+        np.testing.assert_allclose(widths, np.array([18.3, 18, 14.5, 12.1, 8.3])*.65, atol=.12)
+        pivots = {b["name"]: b["pivot"] for b in m["bones"]}
+        for joint, height in {"Pelvis":57,"ArmL":91,"HandL":52,"CalfL":32.5}.items():
+            self.assertAlmostEqual(pivots[joint][2], height)
+        self.assertLess(pivots["ArmL"][1]-pivots["ArmR"][1], 36)
+        self.assertTrue({"Cape","TailL","TailR"} <= pivots.keys())
+        sockets = record(m, 1)["posed"]
+        for name in ("Attack - 1", "Attack - 2"):
+            seq = next(s for s in m["seqs"] if s["name"] == name)
+            peaks = motion_peaks(m, (seq["start"], seq["end"]))
+            self.assertLess(peaks["Spine"]["ms"][0], peaks["LowerArmL"]["ms"][0])
+            self.assertLess(peaks["LowerArmL"]["ms"][0], peaks["HemL"]["ms"][0])
+            for ms in (220,285):
+                pos = sockets[f"{name} +{ms}ms"]["Weapon Ref"]
+                self.assertGreater(pos[0], sockets["Stand +0ms"]["Weapon Ref"][0]+10)
+                self.assertGreater(pos[2], 40)
+
+    def test_hawke_weight_transfer_keeps_planted_feet(self):
+        m = parse_mdx_file(RESOURCE_DIR/"aegis/models/SunBastion.mdx", RESOURCE_DIR)
+        ids = {b["name"]:b["objectId"] for b in m["bones"]}
+        for seq in m["seqs"]:
+            if not seq["name"].startswith(("Stand","Spell","Attack")):
+                continue
+            a, b = seq["start"], seq["end"]
+            for t in range(a,b+1,10):
+                mats = eval_node_matrices(m,t,(a,b))
+                for foot,side in (("FootL",1),("FootR",-1)):
+                    x,_,z,_ = mats[ids[foot]] @ [0,side*10,0,1]
+                    self.assertAlmostEqual(x,7*side,delta=.35)
+                    self.assertAlmostEqual(z,0,delta=.10)
+
+    def test_hawke_particles_finish_before_release(self):
+        times = {"BashAegisSeal":600, "AegisSeal":600, "AegisRend":600,
+                 "SunCrash":700, "SunShatter":720, "SunMantle":2160,
+                 "Bulwark":780, "Edict1":660, "Edict2":660, "Edict3":660}
+        for name, lifetime in times.items():
+            with self.subTest(model=name):
+                m = parse_mdx_file(RESOURCE_DIR/f"founders/vfx/{name}.mdx", RESOURCE_DIR)
+                self.assertTrue(m["texAnims"] and m["emitters"])
+                self.assertLessEqual(m["seqs"][0]["end"], lifetime)
+                for em in m["emitters"]:
+                    last = max(k["t"] for k in em["tracks"]["KP2E"]["keys"] if k["v"]>0)
+                    self.assertLess(last + em["lifespan"]*1000, m["seqs"][0]["end"])
+                    self.assertEqual(em["segmentAlphas"][-1], 0)
+                    self.assertTrue(em["squirt"])
+
+    def test_hawke_terrain_and_attachments(self):
+        from contextlib import closing
+        cases = [("q","BashAegisSeal","SunCrash"), ("w","AegisSeal","Bulwark"),
+                 ("e","AegisRend","SunShatter"), ("r","Edict1","SunMantle")]
+        with closing(SkillReplayClient(RESOURCE_DIR)) as client:
+            for slot, ground, air in cases:
+                rec = client.record_skill("H004",slot,terrain_mode="slope",duration=4)
+                records = [e for f in rec["frames"] for e in f["effects"]]
+                floor = [e for e in records if Path(e["modelPath"]).stem == ground]
+                airborne = [e for e in records if Path(e["modelPath"]).stem == air]
+                self.assertTrue(floor and airborne)
+                self.assertTrue(all(e.get("groundPlane") for e in floor))
+                self.assertFalse(any(e.get("groundPlane") for e in airborne))
+                self.assertEqual(len({e["id"] for e in airborne}),1)
+                self.assertFalse(rec["telemetry"]["leakedEffects"])
+
+    def test_hawke_combo_uses_real_casts(self):
+        from contextlib import closing
+        with closing(SkillReplayClient(RESOURCE_DIR)) as client:
+            for mode in ("pack", "none"):
+                rec = client.record_skill("H004", "eq", target_x=240, target_y=90,
+                                          terrain_mode="slope", dummy_mode=mode)
+                self.assertTrue(rec["castOk"])
+                self.assertFalse(rec["audit"]["errors"] or rec["telemetry"]["leakedEffects"])
+                models = set(Path(p).stem for p in rec["modelsUsed"])
+                self.assertTrue({"AegisRend", "BashAegisSeal", "SunCrash", "SunShatter"} <= models)
+                self.assertEqual("Daze" in models, mode == "pack")
+
+
 class TestKestrel(unittest.TestCase):
     def test_ranger_native_draw_and_release(self):
         from add_astral_maiden_obj import W3A_PATH, W3U_PATH, parse_w3u, w3a_lib

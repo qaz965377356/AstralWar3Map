@@ -573,6 +573,18 @@ local function playRanger(caster, slot, tx, ty, opts)
     end
 end
 
+local function jadeGround(x, y)
+    return Bridge.Effect and Bridge.Effect.getTerrainZ and Bridge.Effect.getTerrainZ(x, y) or 0
+end
+
+-- 单独倾斜地面层，不把坡度传给空中部件或命中判定。
+local function jadePlane(x,y,z,scale)
+    local dx = (jadeGround(x+160,y)-jadeGround(x-160,y))/320
+    local dy = (jadeGround(x,y+160)-jadeGround(x,y-160))/320
+    return { groundPlane=true, z=z, scale=scale or 1, yawDeg=math.deg(math.atan(dy,dx)),
+        pitchDeg=-math.deg(math.atan(math.sqrt(dx*dx+dy*dy))) }
+end
+
 -- ============================================================================
 -- 5. 铁幕统帅·霍克 (H004 · 守护抗伤辅助 / AI 默认搭档)
 -- ============================================================================
@@ -580,29 +592,35 @@ local function playHawke(caster, slot, tx, ty, opts)
     local hx, hy = getUnitXY(caster, tx, ty)
     if slot == "q" then
         sfx(SFX.slam, tx, ty, 0.05)
-        timed(founder("BashAegisSeal"), tx, ty, .60, {
-            scale = (opts.actualRadius or 290) / 185, yawDeg = resolveVisualYaw(caster, hx, hy, tx, ty, opts)})
+        local yaw = resolveVisualYaw(caster, hx, hy, tx, ty, opts)
+        local scale = (opts.actualRadius or 290) / 185
+        timed(founder("BashAegisSeal"), tx, ty, .60, jadePlane(tx, ty, jadeGround(tx, ty), scale))
+        timed(founder("SunCrash"), tx, ty, .70, { scale = scale, yawDeg = yaw })
         onUnit(founder("Glint"), caster, "weapon", .30)
         for _, u in ipairs(opts.stunned or {}) do
             onUnit(founder("Daze"), u, "origin", .78)
         end
     elseif slot == "w" then
         sfx(SFX.holy, hx, hy, 0.05)
-        timed(founder("AegisSeal"), hx, hy, .60, (opts.actualRadius or 340) / 185)
+        timed(founder("AegisSeal"), hx, hy, .60, jadePlane(hx, hy, jadeGround(hx, hy), (opts.actualRadius or 340) / 185))
         onUnit(founder("Bulwark"), caster, "origin", .78)
         for _, u in ipairs(opts.healedAllies or {}) do
             onUnit(founder("Mend"), u, "origin", .78)
         end
     elseif slot == "e" then
         sfx(SFX.roar, tx, ty, 0.05)
-        timed(founder("AegisSeal"), tx, ty, .60, (opts.actualRadius or 420) / 185)
+        local scale = (opts.actualRadius or 420) / 185
+        timed(founder("AegisRend"), tx, ty, .60, jadePlane(tx, ty, jadeGround(tx, ty), scale))
+        timed(founder("SunShatter"), tx, ty, .72, scale)
     elseif slot == "r" then
         sfx(SFX.roar, hx, hy, 0.05)
         sfx(SFX.holy, hx, hy, 0.05)
         onUnit(founder("Bulwark"), caster, "origin", .78)
+        -- 金翼固定在号令中心，跨三拍只创建一次。
+        timed(founder("SunMantle"), hx, hy, 2.16, (opts.actualRadius or 560) / 560)
         for p = 1, 3 do
             after((p - 1) * 0.75, function()
-                timed(founder("Edict" .. p), hx, hy, .66, (opts.actualRadius or 560) / 185)
+                timed(founder("Edict" .. p), hx, hy, .66, jadePlane(hx, hy, jadeGround(hx, hy), (opts.actualRadius or 560) / 185))
             end)
         end
     end
@@ -768,18 +786,6 @@ local function playDafeiyu(caster, slot, tx, ty, opts)
         timed(VFX.dfSpiritUlt, tx, ty, 2.15, { scale = rRad / 245.0, yawDeg = yaw, z = terZ(tx, ty) + 8 }, true)
         floatText("|cff7ceeff巨鲸吞海·深度共振！|r", tx, ty, "7ceeff")
     end
-end
-
-local function jadeGround(x, y)
-    return Bridge.Effect and Bridge.Effect.getTerrainZ and Bridge.Effect.getTerrainZ(x, y) or 0
-end
-
--- 单独倾斜地面层，不把坡度传给龙身或命中判定。
-local function jadePlane(x,y,z,scale)
-    local dx = (jadeGround(x+160,y)-jadeGround(x-160,y))/320
-    local dy = (jadeGround(x,y+160)-jadeGround(x,y-160))/320
-    return { groundPlane=true, z=z, scale=scale or 1, yawDeg=math.deg(math.atan(dy,dx)),
-        pitchDeg=-math.deg(math.atan(math.sqrt(dx*dx+dy*dy))) }
 end
 
 local function playJinhsi(slot, x, y, opts)

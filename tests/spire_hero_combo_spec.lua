@@ -88,15 +88,16 @@ do
     local mob, boss, outside = enemy(180,0), enemy(200,0), enemy(421,0)
     w.load("core.entity").register(boss, {tags = {boss = true}})
     cast("e", {mob, boss, outside})
-    assert(#seen.Fracture == 2)
+    assert(#seen.Fracture == 2 and find("AegisRend") and find("SunShatter") and not find("AegisSeal"))
     cast("q", {mob, boss})
-    assert(seen.Glint[1].socket == "weapon" and find("BashAegisSeal"))
+    assert(seen.Glint[1].socket == "weapon" and find("BashAegisSeal") and find("SunCrash"))
     assert(#seen.Daze == 1 and seen.Daze[1].unit == mob)
     local ally = w.B.Unit.create(0,"H001",50,0,0)
     local full = w.B.Unit.create(0,"H001",80,0,0)
     ally.hp, full.hp = 10, full.maxHp
     assert(api.cast(hero, "w", {allies={hero, ally, full}, enemies={}}))
     assert(#seen.Mend == 1 and seen.Mend[1].unit == ally)
+    assert(find([[\AegisSeal]]) and seen.Bulwark[1].socket == "origin")
 end
 for _, dragon in ipairs({true,false}) do
     local w, _, _, st, enemy, cast = arena("H005")

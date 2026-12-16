@@ -1252,6 +1252,11 @@ def render_skill_storyboard(
     # Persistent wing/lamp anchors and elemental status marks outlive the cast.
     # Pick the actual contacts rather than five evenly spaced idle frames.
     highlights = {
+        ("H004", "q"): (.00, .05, .15, .30, .50),
+        ("H004", "w"): (.00, .10, .20, .40, .65),
+        ("H004", "e"): (.00, .10, .20, .35, .55),
+        ("H004", "r"): (.10, .35, .85, 1.10, 1.60, 1.95),
+        ("H004", "eq"): (.10, .30, .65, .75, .95, 1.20),
         ("H001", "q"): (.00, .05, .13, .23, .44),
         ("H001", "w"): (.00, .08, .17, .31, .51),
         ("H001", "e"): (.00, .10, .23, .48, .85),
@@ -1367,6 +1372,13 @@ def render_skill_storyboard(
             cx, cy, cz, span = tgt["x"]*.2, tgt["y"]*.2, 135., max(1130., reach+860.)
         else:
             cx, cy, cz, span = tgt["x"]*.7, tgt["y"]*.7, 192., max(1400., reach+910.)
+    elif kit[0] == "H004":
+        if kit[1] in ("q", "eq"):
+            cx, cy = tgt["x"]*.64, tgt["y"]*.64
+            span = max(968., math.hypot(tgt["x"],tgt["y"])+685.)
+        else:
+            cx, cy = 0., 0.
+            span = {"w": 860., "e": 1030., "r": 1360.}.get(kit[1],span)
     elif kit[0] == "H008":
         radius = {"r":430, "wqer":430, "w":300, "q":320}.get(kit[1],100)
         reach = math.hypot(tgt["x"],tgt["y"])

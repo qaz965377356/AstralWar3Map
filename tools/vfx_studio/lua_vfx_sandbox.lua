@@ -89,6 +89,7 @@ local function terrainHeightAt(mode, x, y)
 end
 
 local chains = {
+    H004 = {{ slot = "eq", name = "震慑 · 威慑破甲 → 裂阵盾击", defaultDuration = 2.5, interval = .65 }},
     H001 = {{ slot = "ewqr", name = "燃血 → 跃击 → 浴血斩 → 天崩", defaultDuration = 3.6, interval = .65 }},
     H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 },
         {slot = "ea", name = "逐风步 → 贯穿普攻", defaultDuration = 2.1} },

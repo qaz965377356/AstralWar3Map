@@ -45,11 +45,11 @@ FORMS = {
     4: Form(
         "SunBastion",
         "aegis",
-        49,
-        78,
-        20,
+        57,
+        91,
         14,
-        16,
+        10,
+        10,
         290,
         "102039 295289 182b52 edaf47 fff4d6 34bfff aafcff e7e6e3",
     ),
@@ -132,6 +132,9 @@ def paint(h, folder):
         if h in (5, 6):
             from dragon_sculpt import enamel
             tile = enamel(h, i, u, v)
+        if h == 4:
+            from hawke_sculpt import enamel
+            tile = enamel(i, u, v, tile)
         if h == 8:
             from qingxuan_sculpt import silk
             tile = silk(i, u, v, tile)
@@ -145,6 +148,9 @@ def paint(h, folder):
         )
     )
     images = {"Enamel": atlas, "Ember": glow}
+    if h == 4:
+        from hawke_sculpt import face_paint
+        images["Visage"] = face_paint()
     if h == 8:
         from qingxuan_sculpt import portrait
         images["JadeFace"] = portrait()
@@ -509,6 +515,9 @@ def body(c, h, f):
 
 
 def crown(c, h, f):
+    if h == 4:
+        from hawke_sculpt import helm
+        return helm(c, f)
     x, _, z = f.head
 
     def band(tile, rows, n=16, bone="Head"):
@@ -630,29 +639,6 @@ def crown(c, h, f):
                 (8, 0, -13, 0.1, 0.1),
             ],
         )
-    if h == 4:
-        band(
-            2,
-            [
-                (3, 0, -2, 9, 10),
-                (4, 0, -6, 9, 10),
-                (5, 0, -11, 8, 9),
-                (6, 0, -13, 6, 7),
-            ],
-        )
-        band(3, [(5, 0, -11, 8.3, 9.2), (6, 0, -12.5, 7, 8)])
-        for i in range(-2, 3):
-            y = i * 2.7
-            xx = 13 - 0.044 * y * y
-            plume(
-                3,
-                "Head",
-                [
-                    (xx - 0.4, y, -3, 0.55, 0.6),
-                    (xx + 0.3, y, -7, 0.68, 0.55),
-                    (xx, y, -12, 0.33, 0.42),
-                ],
-            )
     if h in (5, 6):
         for s, k in SIDES:
             plume(
@@ -725,18 +711,6 @@ def crown(c, h, f):
                         (-43, s * 14, 12 - i * 5, 2, 1),
                         (-53 + i * 6, s * 18, -6 - i * 8, 0.1, 0.1),
                     ],
-                )
-        if h == 4:
-            for i in range(3):
-                plume(
-                    3,
-                    "Train" + k,
-                    [
-                        (0, s * 5, 5, 2, 1),
-                        (-3, s * (7 + 3 * i), 12 - 2 * i, 3, 1.6),
-                        (-6, s * (8 + 7 * i), 26 - 6 * i, 0.1, 0.1),
-                    ],
-                    (1, 0, 0),
                 )
         if h in (5, 6):
             for i in (0, 1):
@@ -877,7 +851,7 @@ def wings(c, h, f):
 
 def arms(c, h, f):
     a, y = f.shoulder, -f.chest - 3
-    z = a - 34
+    z = a - (39 if h == 4 else 34)
     if h == 6:
         for s, k in SIDES:
             for i in (-1, 0, 1):
@@ -895,6 +869,7 @@ def arms(c, h, f):
     if h == 4:
         # Faceted kite shield with a turned face, raised boss and four inset fields.
         def shield(u, v, d):
+            u, v, d = .79*u, .79*v, .79*d
             return (
                 5 - 0.36 * u - 0.57 * v + 0.8 * d,
                 -y + 0.92 * u + 0.32 * d,
@@ -937,7 +912,8 @@ def arms(c, h, f):
                     for j, (r, d) in enumerate(levels)
                 ]
             )
-        c.gem("Steel", "HandL", *shield(0, 0, 11), 4.3)
+        from hawke_sculpt import heraldry
+        heraldry(c, shield)
     length = {1: 70, 4: 46, 5: 62, 8: 68}[h]
     width = {1: 7, 4: 4, 5: 5, 8: 2.50}[h]
 
@@ -1008,6 +984,9 @@ def sculpt(h, ids, detail=1):
         if h == 8:
             from qingxuan_sculpt import robes
             robes(c, f)
+        elif h == 4:
+            from hawke_sculpt import harness
+            harness(c, f)
         else:
             body(c, h, f)
         crown(c, h, f)
@@ -1019,7 +998,7 @@ def sculpt(h, ids, detail=1):
         if h == 6:
             flash.glow(48, 0, 81, 14, "Head")
         elif h == 4:
-            flash.glow(18, 30, 47, 16, "HandL")
+            flash.glow(15, 21, 58, 13, "HandL")
         else:
             length = 70 if h == 1 else 62
             for axis in (0, 1):

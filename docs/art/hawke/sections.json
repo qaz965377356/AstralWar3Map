@@ -1,0 +1,326 @@
+{
+  "model": "aegis/models/SunBastion.mdx",
+  "clip": "Attack - 1",
+  "times": [
+    0,
+    100,
+    168,
+    220,
+    285,
+    350,
+    590
+  ],
+  "peaks": {
+    "Spine": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 176.41
+    },
+    "Chest": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 322.59
+    },
+    "Head": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 269.54
+    },
+    "TrainL": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 139.94
+    },
+    "ArmL": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 723.33
+    },
+    "PadL": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 144.13
+    },
+    "LowerArmL": {
+      "ms": [
+        140,
+        160
+      ],
+      "degPerSec": 451.73
+    },
+    "HandL": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 386.47
+    },
+    "ThighL": {
+      "ms": [
+        200,
+        220
+      ],
+      "degPerSec": 76.22
+    },
+    "CalfL": {
+      "ms": [
+        180,
+        200
+      ],
+      "degPerSec": 128.04
+    },
+    "FootL": {
+      "ms": [
+        200,
+        220
+      ],
+      "degPerSec": 199.21
+    },
+    "HemL": {
+      "ms": [
+        200,
+        220
+      ],
+      "degPerSec": 139.86
+    },
+    "TrainR": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 139.94
+    },
+    "ArmR": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 511.35
+    },
+    "PadR": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 144.13
+    },
+    "LowerArmR": {
+      "ms": [
+        220,
+        240
+      ],
+      "degPerSec": 162.23
+    },
+    "HandR": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 296.58
+    },
+    "ThighR": {
+      "ms": [
+        180,
+        200
+      ],
+      "degPerSec": 157.82
+    },
+    "CalfR": {
+      "ms": [
+        0,
+        20
+      ],
+      "degPerSec": 125.94
+    },
+    "FootR": {
+      "ms": [
+        200,
+        220
+      ],
+      "degPerSec": 111.48
+    },
+    "HemR": {
+      "ms": [
+        200,
+        220
+      ],
+      "degPerSec": 139.86
+    },
+    "MainSword": {
+      "ms": [
+        200,
+        220
+      ],
+      "degPerSec": 159.23
+    },
+    "Cape": {
+      "ms": [
+        120,
+        140
+      ],
+      "degPerSec": 130.37
+    },
+    "TailL": {
+      "ms": [
+        180,
+        200
+      ],
+      "degPerSec": 134.61
+    },
+    "TailR": {
+      "ms": [
+        180,
+        200
+      ],
+      "degPerSec": 134.61
+    }
+  },
+  "geosets": [
+    {
+      "id": 0,
+      "z": [
+        -32.6556282043457,
+        134.00637817382812
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEnamel.blp"
+      ]
+    },
+    {
+      "id": 1,
+      "z": [
+        -32.33545684814453,
+        132.73001098632812
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEnamel.blp"
+      ]
+    },
+    {
+      "id": 2,
+      "z": [
+        -29.23038101196289,
+        134.65911865234375
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEnamel.blp"
+      ]
+    },
+    {
+      "id": 3,
+      "z": [
+        -70.32395935058594,
+        141.66871643066406
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEnamel.blp"
+      ]
+    },
+    {
+      "id": 4,
+      "z": [
+        -31.686275482177734,
+        142.0131072998047
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEnamel.blp"
+      ]
+    },
+    {
+      "id": 5,
+      "z": [
+        -22.643646240234375,
+        172.1614532470703
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEnamel.blp"
+      ]
+    },
+    {
+      "id": 6,
+      "z": [
+        -14.370874404907227,
+        159.39102172851562
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEmber.blp"
+      ]
+    },
+    {
+      "id": 7,
+      "z": [
+        -18.354930877685547,
+        132.96533203125
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionVisage.blp"
+      ]
+    },
+    {
+      "id": 8,
+      "z": [
+        9.05004596710205,
+        154.84912109375
+      ],
+      "textures": [
+        "aegis\\textures\\SunBastionEmber.blp"
+      ]
+    }
+  ],
+  "face": 7,
+  "sections": [
+    {
+      "z": 105.7,
+      "width": 11.895000174386041,
+      "minY": -5.947500087193021,
+      "maxY": 5.947500087193021,
+      "frontX": 9.27999932607172
+    },
+    {
+      "z": 104.3,
+      "width": 11.699998392379955,
+      "minY": -5.8499991961899775,
+      "maxY": 5.8499991961899775,
+      "frontX": 9.910001449584547
+    },
+    {
+      "z": 100.8,
+      "width": 9.424996790207517,
+      "minY": -4.712498395103759,
+      "maxY": 4.712498395103759,
+      "frontX": 9.629999122620875
+    },
+    {
+      "z": 99.4,
+      "width": 7.864997079034981,
+      "minY": -3.9324985395174905,
+      "maxY": 3.9324985395174905,
+      "frontX": 9.175
+    },
+    {
+      "z": 98.0,
+      "width": 5.394999980926514,
+      "minY": -2.697499990463257,
+      "maxY": 2.697499990463257,
+      "frontX": 9.0
+    }
+  ],
+  "center": [
+    2.0,
+    0.0,
+    105.0
+  ],
+  "span": 25.0
+}
