@@ -1,4 +1,4 @@
-"""Idempotent native objects for H013–H016, the two gatekeepers and the web scout."""
+"""Idempotent native objects for H013–H017, the two gatekeepers and the web scout."""
 import subprocess
 
 from add_jinhsi_obj import alib, ulib, W3A_PATH, W3U_PATH, ROOT
@@ -8,6 +8,7 @@ from build_spire_regalia import kits
 HEROES = {
     "H013": ("H008", "Nocturne", .88, "Warden", "A079"),
     "H014": ("H009", "Lamplighter", 1.38, "Sorceress", "A084"),
+    "H017": ("H008", "Tenko", .73, "Warden", "A099"),
     "H016": ("H008", "Kotori", .82, "Sorceress", "A094"),
     "H015": ("H008", "Sesshomaru", 1.12, "HeroBladeMaster", "A089"),
 }
@@ -21,11 +22,11 @@ ENEMIES = {
 def properties():
     script = """
 local c = dofile("scripts/config/spire_balance_cfg.lua")
-for _, id in ipairs({"H013","H014","H015","H016"}) do
+for _, id in ipairs({"H013","H014","H015","H016","H017"}) do
     local h = c.heroes[id]
     local b, p = h.base, h.perLevel
     print(id,h.name,h.primary:upper(),b.hp,b.mp,b.str,b.agi,b.int,b.spd,b.armor,b.atkInterval,
-          p.str,p.agi,p.int,h.evoPassive.name,h.evoPassive.card.trigger)
+          p.str,p.agi,p.int,h.evoPassive.name,h.evoPassive.card.trigger,h.model or "-")
 end
 """
     res = subprocess.run(["lua", "-"], cwd=ROOT, input=script, encoding="utf8", capture_output=True, check=True)
@@ -49,11 +50,14 @@ def build(only=None):
         for key, value in dict(anam=name, atp1=f"{name} [|cffffd880{slot.upper()}|r]",
                                aub1=text + f"|n|n|cff8fcaff法力 {cost}    冷却 {float(cooldown):g} 秒|r").items():
             alib.set_mod(by_id[aid], key, value, vt=3, lvl=int(key != "anam"), col=0)
-    alib.set_mod(by_id["A074"], "aub1", "Q、W 命中积攒剑势。满势接 Q 或常态 R 进入明心境。境内 E 贯穿，R 收招。", vt=3, lvl=1, col=0)
-    for hid, title, primary, hp, mp, strength, agi, intel, speed, armor, cd, ps, pa, pi, passive, tip in properties():
+    if not only:
+        alib.set_mod(by_id["A074"], "aub1", "Q、W 命中积攒剑势。满势接 Q 或常态 R 进入明心境。境内 E 贯穿，R 收招。", vt=3, lvl=1, col=0)
+    for hid, title, primary, hp, mp, strength, agi, intel, speed, armor, cd, ps, pa, pi, passive, tip, override in properties():
         if only and only != hid:
             continue
         base, model, scale, voice, innate = HEROES[hid]
+        if override != "-":
+            model = override
         rows = [r for r in spells if r[0] == hid]
         assert "".join(r[2] for r in rows) == "qwer"
         ids = [r[3] for r in rows] + [innate]
@@ -109,9 +113,9 @@ def build(only=None):
     alib.parse_w3a(raw_a)
     W3U_PATH.write_bytes(raw_u)
     W3A_PATH.write_bytes(raw_a)
-    print(only or "H013-H016 A075-A094 U0SW U0FR nWeb", "OK")
+    print(only or "H013-H017 A075-A099 U0SW U0FR nWeb", "OK")
 
 
 if __name__ == "__main__":
     import sys
-    build("H016" if "--kotori" in sys.argv else None)
+    build("H017" if "--tenko" in sys.argv else "H016" if "--kotori" in sys.argv else None)

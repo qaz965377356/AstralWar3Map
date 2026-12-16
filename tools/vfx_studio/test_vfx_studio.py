@@ -1914,7 +1914,7 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                     self.assertEqual((root / card["path"]).read_bytes()[:4], b"BLP1")
 
     def test_wave_native_objects_and_reduced_masters(self):
-        from add_wave_obj import HEROES, ENEMIES, alib, ulib, W3A_PATH, W3U_PATH, kits
+        from add_wave_obj import HEROES, ENEMIES, alib, ulib, W3A_PATH, W3U_PATH, kits, properties
         def table(rows, value):
             self.assertEqual(len({r["cust"] for r in rows}), len(rows))
             return {r["cust"]: {m[0]: m[value] for m in r["mods"]} for r in rows}
@@ -1922,7 +1922,10 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         abilities = table(alib.parse_w3a(W3A_PATH.read_bytes())[1][1], 4)
         cards = kits()
         cache = BlpCache(RESOURCE_DIR)
+        models = {row[0]: row[-1] for row in properties()}
         for hero, (_, name, _, _, passive) in HEROES.items():
+            if models[hero] != "-":
+                name = models[hero]
             unit = units[hero]
             self.assertAlmostEqual(unit["ucpt"], .22, places=5)
             model = RESOURCE_DIR / unit["umdl"].replace("\\", "/")
@@ -1999,6 +2002,37 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 self.assertFalse(rec["frames"][-1]["effects"])
         finally:
             client.close()
+
+    def test_tenko_familiar_and_recall(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        model = parse_mdx_file(RESOURCE_DIR / "wave/models/Tenko.mdx", RESOURCE_DIR)
+        self.assertTrue(model["collisions"])
+        self.assertTrue({"Walk","Attack","Spell","Spell One","Spell Two","Spell Channel","Death","Decay"}
+                        <= {s["name"] for s in model["seqs"]})
+        def wrist(clip, ms):
+            seq = next(s for s in model["seqs"] if s["name"] == clip)
+            bounds = seq["start"], seq["end"]
+            hand = next(b["objectId"] for b in model["bones"] if b["name"] == "Bone_Hand_R")
+            matrix = eval_node_matrices(model, bounds[0] + ms, bounds)[hand]
+            return (matrix @ np.array([*model["pivots"][hand], 1.]))[:3]
+
+        self.assertGreater(wrist("Attack", 285)[0], 50, "Hand must reach forward at udp1")
+        self.assertLess(np.linalg.norm(wrist("Spell", 0) - wrist("Stand", 0)), 1)
+        for mode in ("single","pack","none"):
+            rec = client.record_skill("H017", "qwer", target_x=470, target_y=90,
+                                      terrain_mode="slope", dummy_mode=mode)
+            self.assertEqual(rec["errors"] + rec["audit"]["issues"], [])
+            self.assertFalse(rec["telemetry"]["leakedEffects"])
+            # Targets still carry the combat system's six-second elemental status.
+            for fx in rec["frames"][-1]["effects"]:
+                self.assertIn(Path(fx["modelPath"]).stem, {"ElementMarkFire", "ElementEnchantFire"})
+            self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+            self.assertGreater(rec["audit"]["beamMetrics"]["samples"], 0)
+            beats = [a["time"] for a in rec["telemetry"]["castAreas"] if a["phase"] == "festival"]
+            self.assertEqual(beats, [2.55, 3.15, 3.75])
+            for name in ("Familiar", "Knot", "Recall", "Stride", "Foxfire", "Festival", "Lanterns", "Converge", "NineTails"):
+                self.assertIn(f"wave/vfx/H017_{name}.mdx", rec["modelsUsed"])
 
     def test_kotori_salvo_aim_and_rekindle(self):
         client = SkillReplayClient(RESOURCE_DIR)

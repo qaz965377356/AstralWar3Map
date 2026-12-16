@@ -1,4 +1,4 @@
--- 鸦翎、弥萝、杀生丸和琴里共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
+-- 鸦翎、弥萝、杀生丸、琴里和天狐共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
 -- 以下只负责判定与时序。ON_WAVE_STEP 只携带表现快照，不能反过来决定命中。
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
@@ -17,7 +17,7 @@ function Wave.bind(helpers)
 end
 
 function Wave.handles(id)
-    return id == "H013" or id == "H014" or id == "H015" or id == "H016"
+    return id == "H013" or id == "H014" or id == "H015" or id == "H016" or id == "H017"
 end
 
 local function emit(st, slot, phase, info)
@@ -88,6 +88,17 @@ function Wave.onSkillHit(st, token)
             api.syncMana(st.unit, st)
         end
     end
+    if st.heroId == "H017" or st.flags.evo_chimes then
+        local p = progress(st)
+        p.chimes = ((p.chimes or 0) + 1) % 3
+        if p.chimes == 0 then
+            st.mana = math.min(st.maxMana, st.mana + 12)
+            api.syncMana(st.unit, st)
+            api.skills.reduceCooldowns(st.unit, 2, "w")
+            local x, y = Bridge.Unit.getXY(st.unit)
+            emit(st, nil, "chimes", { tx = x, ty = y })
+        end
+    end
     if st.heroId == "H016" or st.flags.evo_rekindle then
         local p = progress(st)
         p.embers = ((p.embers or 0) + 1) % 3
@@ -118,6 +129,7 @@ function Wave.clear(st)
     if not st or not st.waveJobs then return end
     local jobs = st.waveJobs
     st.waveJobs, st.eroding, st.lampUlt = nil, nil, nil
+    st.familiar = nil
     st.wing, st.lamp, st.lampYaw, st.combo = nil, nil, nil, nil
     for i = 1, #jobs do
         local timer = jobs[i].timer
@@ -145,6 +157,13 @@ function Wave.tick(st, dt)
         if st.wing.left <= 1e-6 then
             st.wing = nil
             emit(st, "w", "wing_clear")
+        end
+    end
+    if st.familiar then
+        st.familiar.left = st.familiar.left - dt
+        if st.familiar.left <= 1e-6 then
+            st.familiar, st.combo = nil, nil
+            emit(st, "q", "fox_clear")
         end
     end
     if st.lamp then
@@ -201,7 +220,7 @@ local function timeline(cast, fn)
         end
         frame = frame + 1
         if frame == 4 and cast.slot == "r" and st.castSequence == cast.sequence
-            and st.heroId ~= "H015" and Bridge.Unit.setAnimation then
+            and st.heroId ~= "H015" and st.heroId ~= "H017" and Bridge.Unit.setAnimation then
             Bridge.Unit.setAnimation(st.unit, cast.cfg.animation)
         end
         if fn(frame) == false then
@@ -701,6 +720,57 @@ local function kotori(c)
     end
 end
 
+-- 式神只存施法者自己的落点。回契按施法瞬间的两端取并集，同一敌人至多结算一次。
+function Wave.foxCovers(st, cfg, x, y, ux, uy)
+    if not ux then ux, uy = Bridge.Unit.getXY(st.unit) end
+    local p = st.familiar
+    return (x-ux)^2 + (y-uy)^2 <= cfg.radius^2
+        or (p and api.segmentSq(x, y, p.x, p.y, ux, uy) <= cfg.halfWidth^2)
+end
+
+local function tenko(c)
+    local st, cfg, ev, x, y = c.st, c.cfg, c.event, c.ux, c.uy
+    if c.slot == "q" then
+        st.familiar = { x = ev.tx, y = ev.ty, left = Balance.comboWindow }
+        emit(st, "q", "place", { tx = ev.tx, ty = ev.ty, radius = cfg.radius })
+        combo(c, hit(c, nearby(c, ev.tx, ev.ty, cfg.radius)))
+    elseif c.slot == "w" then
+        ev.tx, ev.ty = api.leap(st.unit, st, x, y, ev.tx, ev.ty)
+        ev.actualReach, ev.actualHalfW = math.sqrt((ev.tx-x)^2 + (ev.ty-y)^2), cfg.halfWidth
+        emit(st, "w", "stride", { fromX = x, fromY = y, tx = ev.tx, ty = ev.ty, halfWidth = cfg.halfWidth })
+        hit(c, segment(c, x, y, ev.tx, ev.ty, cfg.halfWidth))
+    elseif c.slot == "e" then
+        local p = st.familiar
+        local r, width = cfg.radius, cfg.halfWidth
+        local range = p and math.sqrt((x-p.x)^2 + (y-p.y)^2) + width or 0
+        local targets = nearby(c, x, y, math.max(r, range), function(px, py)
+            return Wave.foxCovers(st, cfg, px, py, x, y)
+        end)
+        local marks = p and st.combo and st.combo.marks
+        local bonus = st.flags.fox_knot and .90 or cfg.comboBonus
+        st.familiar = nil
+        emit(st, "e", "gather", { tx = x, ty = y, fromX = p and p.x, fromY = p and p.y,
+            halfWidth = width, radius = r })
+        local hits = hit(c, targets, function(u) return marks and marks[u] and 1 + bonus or 1 end)
+        if current(c) then
+            combo(c, hits)
+            st.combo = nil
+        end
+    else
+        -- 三次独立取敌。锁定地面位置，走出或中途进入都按该次落火重新判定。
+        local function burst(i)
+            local weight = i == 3 and (st.flags.fox_finale and .80 or .50) or .25
+            emit(st, "r", "festival", { tx = ev.tx, ty = ev.ty, radius = cfg.radius, step = i })
+            hit(c, nearby(c, ev.tx, ev.ty, cfg.radius), weight)
+        end
+        burst(1)
+        timeline(c, function(frame)
+            if frame == cfg.interval then burst(2)
+            elseif frame == 2 * cfg.interval then burst(3); return false end
+        end)
+    end
+end
+
 function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     local cfg = Balance.heroes[st.heroId].skills[slot]
     local angle, yaw = api.angle(st.unit, ux, uy, tx, ty, opts.fromNative)
@@ -721,6 +791,7 @@ function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     if st.heroId == "H013" then wings(c)
     elseif st.heroId == "H014" then lamps(c)
     elseif st.heroId == "H016" then kotori(c)
+    elseif st.heroId == "H017" then tenko(c)
     else warden(c) end
     if current(c) then
         api.skills.syncHeroSpec(st.unit)

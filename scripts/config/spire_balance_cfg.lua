@@ -479,6 +479,35 @@ Balance.heroes = {
                 cd = 28, mp = 78, baseDmg = 380, tip = "原地留下锁向炮阵，2.35 秒后轰穿前方 1060 码、宽 320 码。0.4 秒后沿弹道再爆，分别造成 75% 和 25% 伤害。可离阵移动" },
         },
     },
+    H017 = {
+        id = "H017", name = "绯契天狐·铃绡", role = "fox_spirit", roleLabel = "式神收网",
+        combatStyle = "melee", styleLabel = "近战", tag = "敏捷 · 灵火布点 · 游走收网",
+        evoPassive = {
+            id = "evo_h017", name = "三响铃", shortName = "三响铃", icon = [[common\icons\PASBTNH017.blp]],
+            desc = "敏捷 +14、法力 +60。每三次施法命中，回复 12 法力并缩短 W 冷却 2 秒。每次施法只计一次",
+            card = { benefit = "敏捷 +14    法力 +60", trigger = "每三次施法命中，回 12 法力并减 W 冷却 2 秒" },
+            stats = { agi = 14, mp = 60 }, procKey = "evo_chimes",
+        },
+        icon = [[common\icons\BTNH017Hero.blp]], primary = "agi", specWidget = "wave", recommendedForAI = false,
+        base = { hp = 575, mp = 345, dmg = 34, armor = 4, physRes = 15, magRes = 12, atkInterval = 1.46, spd = 320, str = 17, agi = 23, int = 16 },
+        perLevel = { hp = 82, mp = 24, dmg = 5.6, armor = 0.8, physRes = 9.5, magRes = 1.2, str = 2.4, agi = 4.6, int = 3.0 },
+        aiScale = { hp = 0.74, dmg = 0.57, armor = 0.76, healPower = 0.55, floorGrowth = 0.04 },
+        combo = { opener = "q", finisher = "e", name = "结契", tip = "E 对 Q 标记的敌人增伤 50%" },
+        skills = {
+            q = { id = "A095", name = "狐火寄灵", icon = [[common\icons\BTNH017Q.blp]], animation = "spell",
+                element = "fire", aim = "area", castRange = 620, radius = 210, cd = 4, mp = 21, baseDmg = 105,
+                tip = "点燃目标周围 210 码，留下式神 4 秒。再次施放替换旧式神" },
+            w = { id = "A096", name = "流萤步", icon = [[common\icons\BTNH017W.blp]], animation = "spell one",
+                element = "fire", aim = "dash", castRange = 460, halfWidth = 85, radius = 85, cd = 8, mp = 29, baseDmg = 86,
+                tip = "向指定方向跨步至多 460 码，灼伤路径两侧 85 码内的敌人。式神留在原处" },
+            e = { id = "A097", name = "赤绳回契", icon = [[common\icons\BTNH017E.blp]], animation = "spell two",
+                element = "fire", castRange = 0, radius = 235, halfWidth = 110, cd = 9, mp = 32, baseDmg = 115, comboBonus = .50,
+                tip = "回身扫过周围 235 码。若有式神，同时收回它，扫过连线两侧各 110 码。重叠处只命中一次" },
+            r = { id = "A098", name = "百灯夜行", icon = [[common\icons\BTNH017R.blp]], animation = "spell channel",
+                element = "fire", aim = "area", castRange = 720, radius = 330, cd = 26, mp = 72, baseDmg = 350, interval = 12,
+                tip = "在指定位置展开半径 330 码的灯阵，立即、0.6 秒、1.2 秒依次落火，造成 25%、25%、50% 伤害。可离阵移动" },
+        },
+    },
 }
 
 -- 有明确半径的点目标默认画落点圈。单位锁定 / 自身施放无自由选点阶段。
@@ -502,7 +531,7 @@ function Balance.fangAim(slot, awakened)
 end
 
 Balance.comboWindow = 4
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016", "H017" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 
@@ -727,6 +756,7 @@ Balance.survival = {
         H012 = { flag = "sg_mirror", label = "映月", text = "W 命中获得额外剑势，护盾强化" },
         H013 = { flag = "wing_trail", label = "余翎", text = "Q 回切为沿途敌人施加 1 秒减速" },
         H014 = { flag = "lamp_diagonal", label = "斜照", text = "W 在 0.4 秒后追加一次倾斜光路" },
+        H017 = { flag = "fox_finale", label = "千灯", text = "R 第三轮伤害由 50% 提升至 80%" },
         H016 = { flag = "crown_afterburn", label = "复燃", text = "R 弹道再爆伤害翻倍" },
         H015 = { flag = "frost_isolate", label = "崩解", text = "R 末轮只命中一名敌人时，该轮增伤 50%" },
     },

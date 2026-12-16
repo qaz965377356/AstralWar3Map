@@ -170,6 +170,8 @@ Content.blessings = {
     { id = "b_h013_w", hero = "H013", title = "【觉醒】啄心", rarity = 4, flag = "wing_hunt", attrs = { cdr = 8 }, desc = "回切命中精英或首领，返还 W 两秒冷却，每次限一次" },
     { id = "b_h014_w", hero = "H014", title = "【觉醒】斜照", rarity = 4, flag = "lamp_diagonal", attrs = { int = 14 }, desc = "W 在 0.4 秒后追加倾斜 45° 的十字光路，造成 45% 伤害" },
     { id = "b_h014_e", hero = "H014", title = "【觉醒】定星", rarity = 4, flag = "lamp_focus", attrs = { spellAmp = 16 }, desc = "W 或 R 光路中心命中首领，返还 E 两秒冷却，每次施法限一次" },
+    { id = "b_h017_e", hero = "H017", title = "【觉醒】绾心", rarity = 4, flag = "fox_knot", attrs = { agi = 14 }, desc = "E 对 Q 标记目标的额外伤害由 50% 提升到 90%" },
+    { id = "b_h017_r", hero = "H017", title = "【觉醒】千灯", rarity = 4, flag = "fox_finale", attrs = { spellAmp = 14 }, desc = "R 第三轮伤害由 50% 提升至 80%" },
     { id = "b_h016_q", hero = "H016", title = "【觉醒】熔芯", rarity = 4, flag = "axe_melt", attrs = { str = 14 }, desc = "Q 引爆火种的追加伤害从 55% 提升到 100%" },
     { id = "b_h016_r", hero = "H016", title = "【觉醒】复燃", rarity = 4, flag = "crown_afterburn", attrs = { spellAmp = 16 }, desc = "R 弹道再爆伤害翻倍" },
     { id = "b_h015_q", hero = "H015", title = "【觉醒】腐毒", rarity = 4, flag = "frost_claw", attrs = { agi = 14 }, desc = "Q 爪击扇面由 110° 扩大至 170°" },

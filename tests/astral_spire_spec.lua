@@ -1415,7 +1415,7 @@ do
     local Content = w.load("config.spire_content_cfg")
 
     -- 1) 上阵名单与 3 枚 H010 专属觉醒祝福齐全
-    eq(#Balance.heroOrder, 13, "Balance.heroOrder contains all 13 heroes")
+    eq(#Balance.heroOrder, 14, "Balance.heroOrder contains all 14 heroes")
     local hasH010 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H010" then hasH010 = true end
@@ -1493,7 +1493,7 @@ do
     local Skills = w.load("modules.spire_skills")
     local Balance = w.load("config.spire_balance_cfg")
     local cfg = Balance.heroes.H011
-    eq(#Balance.skillHeroOrder, 13)
+    eq(#Balance.skillHeroOrder, 14)
     assert(cfg.combo and cfg.evoPassive and Balance.survival.awakenings.H011)
     eq(Balance.getPartnerHeroId("H011", "H004"), "H011")
     assert(Balance.getPartnerHeroId("H011", "H011") ~= "H011")

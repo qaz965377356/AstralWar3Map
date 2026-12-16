@@ -987,7 +987,41 @@ end
 
 function Director.playWaveStep(evt)
     local x, y, phase = evt.tx, evt.ty, evt.phase
-    if phase == "rekindle" then
+    if phase == "chimes" then
+        floatText("三响铃", x, y, "ffdd82")
+    elseif evt.heroId == "H017" then
+        if phase == "place" then
+            anchor(evt, "H017_Familiar", 1)
+            timed(waveModel("H017_Foxfire"), x, y, .86, evt.radius/210)
+            sfx(SFX.fireLaunch, x, y, .06)
+        elseif phase == "clear" or phase == "fox_clear" then
+            anchor(evt)
+        elseif phase == "festival" then
+            -- 三拍共用地裂和气浪，第二拍从第一拍灯芯停留的位置收束。
+            local scale = evt.radius/330
+            timed(waveModel("H017_Festival"), x, y, .86, scale)
+            if evt.step == 3 then
+                timed(waveModel("H017_NineTails"), x, y, .99, scale)
+                sfx(SFX.cataclysm, x, y, .08)
+            else
+                local accent = evt.step == 1 and "H017_Lanterns" or "H017_Converge"
+                timed(waveModel(accent), x, y, .83, scale)
+                sfx(SFX.fireLaunch, x, y, .05)
+            end
+        elseif phase == "stride" or phase == "gather" then
+            if phase == "gather" then
+                anchor(evt)
+                timed(waveModel("H017_Knot"), x, y, .86, evt.radius/235)
+            end
+            if evt.fromX then
+                local ax, ay = evt.fromX, evt.fromY
+                local name = phase == "stride" and "H017_Stride" or "H017_Recall"
+                pathFx(waveModel(name), ax, ay, angleDeg(ax, ay, x, y),
+                    math.sqrt((x-ax)^2 + (y-ay)^2), evt.halfWidth, {length=600, duration=.64})
+            end
+            sfx(SFX.slice, x, y, .06)
+        end
+    elseif phase == "rekindle" then
         timed(waveModel("H016_Rekindle"), x, y, .96, 1)
         floatText("不灭之焰", x, y, "ffcb63")
     elseif evt.heroId == "H016" then
@@ -1100,6 +1134,10 @@ end
 ---按 heroId 分发多段特效与音效
 function Director.playHeroSkill(heroId, slot, tx, ty, opts)
     local hero = Balance.heroes[heroId]
+    if heroId == "H017" then
+        if opts and opts.combo then floatText(opts.combo.name, opts.combo.x, opts.combo.y, "ffd581") end
+        return
+    end
     if heroId == "H016" or (hero and hero.reservedSkills) then return end
     opts = opts or {}
     local caster = opts.caster

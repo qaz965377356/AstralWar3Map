@@ -88,6 +88,7 @@ local ICON_BY_TYPE = {
     H011 = [[jinhsi\icons\BTNJinhsiHero.blp]],
     H013 = [[common\icons\BTNH013Hero.blp]],
     H014 = [[common\icons\BTNH014Hero.blp]],
+    H017 = [[common\icons\BTNH017Hero.blp]],
     H016 = [[common\icons\BTNH016Hero.blp]],
     H015 = [[common\icons\BTNH015Hero.blp]],
     nWeb = [[ReplaceableTextures\CommandButtons\BTNSpider.blp]],
@@ -688,6 +689,11 @@ local function renderSpec(d)
             tag = "灯芯 " .. (st.wick or 0) .. "/3"
             detail = (st.lampRemain or 0) > 0 and string.format("灯偶 %.1fs · E 移灯", st.lampRemain)
                 or "Q 落子 · W 照局"
+        elseif st.heroId == "H017" then
+            ratio = (st.chimes or 0) / 3
+            tag = "三响铃 " .. (st.chimes or 0) .. "/3"
+            detail = (st.foxRemain or 0) > 0 and string.format("式神 %.1fs · E 收网", st.foxRemain)
+                or "Q 寄灵 · W 跨步"
         elseif st.heroId == "H016" then
             ratio = (st.embers or 0) / 3
             tag = "不灭之焰 " .. (st.embers or 0) .. "/3"

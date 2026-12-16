@@ -107,6 +107,7 @@ UiLayoutCfg.rarityTex = {
 -- w3x2lni 的 obj 模式按普通文件导入 TTF，保留 resource 前缀。
 UiLayoutCfg.displayFont = [[resource\ui\spire_serif.ttf]]
 UiLayoutCfg.displayGlyphs = [[
+绯契狐铃绡式神收网三响寄萤步赤绳百灯夜行千绾由至
 第五精灵河琴里不灭之焰炮冠日轮弹道再爆燃熔芯灼烂歼鬼落震地三连
 游龙踏光斩贯日息天降岁华双印回流护身合璧鳞补印每枚增伤提升至
 冰丝蛛后织夜寒霜巫妖凛烬暗影魔蛛乘岁凌霄熠日炳星逐云惊霆斩妄开天腐毒护主崩坏照局长明局灯偶栖羽灯芯

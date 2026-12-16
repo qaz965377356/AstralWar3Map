@@ -134,6 +134,15 @@ export function areaOutlines(hero, area) {
   const yaw = (area.yaw || 0) * Math.PI / 180;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const rotate = (x0, y0, xy) => xy.map(([a, b]) => [x0 + a*c - b*s, y0 + a*s + b*c]);
+  if (hero === "H017") {
+    if (phase === "stride" && w) return [capsule(fromX, fromY, x, y, w)];
+    if (phase === "gather" && r) {
+      const areas = [arc(x, y, r)];
+      if (Number.isFinite(fromX) && w) areas.push(capsule(fromX, fromY, x, y, w));
+      return areas;
+    }
+    return r && ["place", "festival"].includes(phase) ? [arc(x, y, r)] : [];
+  }
   if (hero === "H014" && (slot === "w" || slot === "r")) {
     if (!w || !r || !["lock", "impact"].includes(phase)) return [];
     return [rotate(x, y, [[-r,-w], [-w,-w], [-w,-r], [w,-r], [w,-w], [r,-w],

@@ -847,4 +847,74 @@ for _, stop in ipairs({"death", "room", "release"}) do
     end
 end
 
-print("PASS  H011-H016 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")
+-- 天狐：不命中也能布点，收网只结算一遍，命中同一敌人才能结契。
+do
+    local w, skills = world()
+    local u, st = w.hero("H017", 0)
+    local marked, stray, edge, outside = w.enemy(520), w.enemy(140), w.enemy(310,110), w.enemy(310,111)
+    local enemies = {outside, marked, edge, stray, marked}
+    w.cast(u,"q",520,0,enemies)
+    assert(st.familiar and st.combo and st.combo.marks[marked] and not st.combo.marks[stray])
+    eq(st.waveProgress.chimes,1)
+    local result = w.cast(u,"e",0,0,enemies)
+    eq(result.targetsHit,3)
+    eq(result.combo.count,1)
+    assert(not st.familiar and not st.combo and outside.hp == outside.maxHp)
+    eq(edge.hp,stray.hp,"line and overlap")
+    eq(st.waveProgress.chimes,2)
+    local before = st.mana
+    w.cast(u,"w",800,0,{stray},true)
+    assert(u.keptOrderMoves and u.x <= 460 and u.x > 0)
+    eq(st.waveProgress.chimes,0)
+    eq(st.mana,before-29+12)
+    eq(st.cooldowns.w,6)
+    local spec = w.load("core.entity").getHeroSpec(0,"wave")
+    eq(spec.chimes,0)
+    eq(spec.foxRemain,0)
+    st.cooldowns.q, st.cooldowns.e = 0,0
+    w.cast(u,"q",0,0,{})
+    assert(st.familiar and not st.combo)
+    skills.tick(4.01)
+    assert(not st.familiar)
+    eq(w.cast(u,"e",0,0,{stray}).targetsHit,0)
+end
+
+-- R 在各次落火时重查范围，同一次施法只亮一枚铃。清场阻止后续结算。
+for _,cancel in ipairs({false,true}) do
+    local w, skills = world()
+    local u, st = w.hero("H017",0)
+    w.load("core.event_bus").on("ON_WAVE_STEP", w.load("modules.spire_vfx_director").playWaveStep, 15)
+    local function countAccent(name)
+        local count = 0
+        for _, fx in ipairs(w.B.Effect._timed) do
+            if fx.path:find("H017_" .. name .. ".mdx", 1, true) then
+                eq(fx.x, 400)
+                eq(fx.y, 0)
+                count = count + 1
+            end
+        end
+        return count
+    end
+    local a, b = w.enemy(400,330), w.enemy(400,331)
+    w.cast(u,"r",400,0,{a,b})
+    eq(countAccent("Lanterns"), 1, "light on first beat")
+    eq(countAccent("Converge"), 0, "no premature return")
+    assert(a.hp < a.maxHp and b.hp == b.maxHp)
+    local hp = a.hp
+    a.y,b.y = 331,330
+    w.advance(12)
+    assert(a.hp == hp and b.hp < b.maxHp)
+    local second = b.hp
+    eq(countAccent("Lanterns"), 1, "do not drop lamps twice")
+    eq(countAccent("Converge"), 1, "return on second beat")
+    eq(countAccent("NineTails"), 0, "no early finale")
+    if cancel then skills.clearActiveChannels() end
+    w.advance(12)
+    eq(b.hp == second,cancel,"third burst cancellation")
+    eq(countAccent("Lanterns"), 1)
+    eq(countAccent("Converge"), 1)
+    eq(countAccent("NineTails"), cancel and 0 or 1, "nine tails follow the third hit")
+    eq(st.waveProgress.chimes,1)
+end
+
+print("PASS  H011-H017 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")

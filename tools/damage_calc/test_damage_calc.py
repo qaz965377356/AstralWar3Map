@@ -37,7 +37,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         cls.client.close()
 
     def test_catalog_completeness(self) -> None:
-        self.assertEqual(len(self.catalog["heroList"]), 13)
+        self.assertEqual(len(self.catalog["heroList"]), 14)
         self.assertIn("H011", self.catalog["heroes"])
         self.assertTrue(any(b.get("hero") == "H011" for b in self.catalog["blessings"]))
         self.assertEqual([hero["id"] for hero in self.catalog["heroList"]], self.catalog["heroOrder"])
@@ -91,6 +91,10 @@ class TestDamageCalcAndVerification(unittest.TestCase):
             ("H014", "w", False, {}, ["b_h014_w"], [0.2]),
             ("H014", "w", True, {}, ["b_h014_w"], [0.2, 0.6]),
             ("H014", "r", False, {}, [], [0.4, 1.3, 2.2]),
+            ("H017", "e", False, {"x": 236}, [], []),
+            ("H017", "e", True, {"x": 600}, ["b_h017_e"], [0]),
+            ("H017", "e", True, {"x": 731}, [], []),
+            ("H017", "r", False, {"x": 720}, ["b_h017_r"], [0, .6, 1.2]),
             ("H016", "q", True, {}, ["b_h016_q"], [.30, .30]),
             ("H016", "w", False, {}, [], [.85]),
             ("H016", "e", False, {}, [], [0, .35, .70]),

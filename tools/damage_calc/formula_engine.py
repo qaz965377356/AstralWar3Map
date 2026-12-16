@@ -576,6 +576,20 @@ def _skill_phases(
             if distance > skill["radius"]:
                 return []
             return [(t, 1 / 3, f"R 第{i}轮") for i, t in enumerate((0.4, 1.3, 2.2), 1)]
+    elif hero_id == "H017":
+        if slot == "e":
+            # A staged opener places the spirit along the aim ray at Q's capped reach.
+            reach = hcfg["skills"]["q"]["castRange"]
+            if distance > skill["radius"] and not (combo and distance <= reach + skill["halfWidth"]):
+                return []
+            if combo:
+                return [(0, 1 + (.90 if flags.get("fox_knot") else skill["comboBonus"]), "E 结契")]
+        elif distance > skill["castRange"] + skill["radius"]:
+            return []
+        if slot == "r":
+            final = .80 if flags.get("fox_finale") else .50
+            return [(i * skill["interval"] / 20, weight, f"R 第{i+1}轮")
+                    for i, weight in enumerate((.25, .25, final))]
     elif hero_id == "H016":
         if distance > skill["castRange"] + skill["radius"]:
             return []

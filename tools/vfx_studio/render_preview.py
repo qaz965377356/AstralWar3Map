@@ -1285,6 +1285,8 @@ def render_skill_storyboard(
         ("H014", "r"): (.10, .28, .49, 1.39, 2.32),
         ("H014", "qwr"): (.15, .90, 1.70, 2.60, 3.50),
         ("H014", "qre"): (.18, 1.10, 1.30, 2.00, 2.90),
+        ("H017", "qwer"): (.16, .70, .97, 1.54, 1.83, 2.73, 3.32, 3.94),
+        ("H017", "r"): (.12, .34, .76, 1.00, 1.32, 1.56),
         ("H016", "wqer"): (.57, 1.00, 1.50, 2.32, 3.01, 5.21, 5.78, 6.18),
         ("H016", "q"): (.20, .32, .40, .50, .64),
         ("H016", "w"): (.20, .65, .92, 1.03, 1.32),
@@ -1388,6 +1390,12 @@ def render_skill_storyboard(
         cx, cy, span = 0., 0., 1220.
     elif kit[0] == "H014" and kit[1] in ("w", "r", "qwr", "qre"):
         cx, cy, span = (float(tgt["x"]), float(tgt["y"]), 1240.) if kit[1].startswith("q") else (0., 0., 1240.)
+    elif kit[0] == "H017":
+        radius = {"e":235, "w":85, "q":210}.get(kit[1],330)
+        reach = 0. if kit[1] == "e" else math.hypot(tgt["x"], tgt["y"])
+        factor = .70 if reach else 0.
+        cx, cy, cz = tgt["x"]*factor, tgt["y"]*factor, 78.
+        span = max(780., reach+radius*2+135)
     elif kit[0] == "H016":
         direction = math.atan2(tgt["y"], tgt["x"])
         landing = min(560., math.hypot(tgt["x"], tgt["y"]) * (.65 if kit[1] == "wqer" else 1))

@@ -299,7 +299,7 @@ do
         w.load("core.match_state").finish("defeat")
         assert(not w.target and w.B.Effect._active==0 and #w.errors==0)
     end
-    assert(covered==13 and count==41, "point roster "..covered.."/"..count)
+    assert(covered==14 and count==44, "point roster "..covered.."/"..count)
 end
 
 do
@@ -415,5 +415,5 @@ if arg and arg[1]=="--gallery" then
 elseif arg and arg[1]=="--trace" then
     print(dofile("tools/ui_studio/json_codec.lua").encode(trace))
 else
-    print("PASS  13 heroes / 41 point IDs, composite guides, passive, H015 five aim profiles, 90 hit probes, 8 spread samples, 36 slope headings, local cancel/cleanup")
+    print("PASS  14 heroes / 44 point IDs, composite guides, passive, H015 five aim profiles, 90 hit probes, 8 spread samples, 36 slope headings, local cancel/cleanup")
 end

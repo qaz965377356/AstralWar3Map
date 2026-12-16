@@ -27,6 +27,8 @@ for _, variant in ipairs({"fusion", "transfer", "owned", "reroll"}) do
                 assert(card.desc:find("技伤 +12%", 1, true) and card.desc:find("回复 5 点法力"))
                 assert(not card.desc:find("旧版详情"))
             end
+        elseif card.heroId == "H017" then
+            assert(card.desc:find("敏捷 +14", 1, true) and card.desc:find("法力 +60", 1, true))
         else
             assert(card.desc:find("%%"), "legacy passive benefits")
         end
@@ -54,7 +56,7 @@ for _, variant in ipairs({"fusion", "transfer", "owned", "reroll"}) do
 end
 
 -- 新英雄的融合只继承被动，转职才切换四个技能；再次转职只携带进度，不携带灯影与计时器。
-for _, id in ipairs({"H013", "H014", "H015", "H016"}) do
+for _, id in ipairs({"H013", "H014", "H015", "H016", "H017"}) do
     for _, fusion in ipairs({false, true}) do
         local w = makeWorld({0})
         w.load("modules.main").start()
@@ -88,12 +90,14 @@ for _, id in ipairs({"H013", "H014", "H015", "H016"}) do
             assert(skills.cast(hero, slot, {tx = mob.x, ty = mob.y, enemies = {mob}}))
             if id == "H013" then skills.onBasicHit(hero) end
             if id == "H015" then hero.hp = 100; skills.tick(0.1) end
+            if id == "H017" then assert(state.waveProgress.chimes == 1 and state.familiar) end
             if id == "H016" then w.step(.30); assert(state.waveProgress.embers == 1) end
             local p = state.waveProgress
             local ok, nextHero = mode.evolveHero(0, "H012")
             assert(ok and nextHero == entity.getHero(0))
             local nextState = skills.getState(nextHero)
             assert(nextState.flags[cfg.evoPassive.procKey] and nextState.waveProgress ~= p)
+            assert(nextState.waveProgress.chimes == p.chimes and not nextState.familiar)
             assert(nextState.waveProgress.roost == p.roost and nextState.waveProgress.wick == p.wick
                 and nextState.waveProgress.guardCd == p.guardCd and nextState.waveProgress.embers == p.embers)
             assert(not state.waveJobs and not state.wing and not state.lamp and not state.eroding)

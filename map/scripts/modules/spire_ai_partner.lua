@@ -327,6 +327,10 @@ function AIPartner.step(dt, opts)
     local kit = Balance.heroes[_partner.heroId].skills
     local function skillReach(key)
         local s = kit[key]
+        if key == "e" and _partner.heroId == "H017" and casterState.familiar then
+            local p = casterState.familiar
+            return math.max(s.radius, dist(p.x, p.y, px, py) + s.halfWidth)
+        end
         if key == "e" and _partner.heroId == "H013" then
             return kit.q.castRange
         end
@@ -403,7 +407,9 @@ function AIPartner.step(dt, opts)
         -- 通用输出型 AI 伙伴技能轮转
         local castOrder = { "r", "w", "q", "e" }
         local hid = _partner.heroId
-        if hid == "H014" then
+        if hid == "H017" then
+            castOrder = casterState.familiar and { "e", "r", "w", "q" } or { "q", "r", "w", "e" }
+        elseif hid == "H014" then
             castOrder = { "q", "w", "r", "e" }
         elseif hid == "H015" or hid == "H016" then
             castOrder = { "w", "q", "e", "r" }
@@ -413,11 +419,13 @@ function AIPartner.step(dt, opts)
         for i = 1, #castOrder do
             local s = castOrder[i]
             local safe = true
-            if (hid == "H013" or hid == "H016") and s == "w" then
+            if (hid == "H013" or hid == "H016" or hid == "H017") and s == "w" then
                 for j = 1, #kept do
                     local zone = kept[j]
                     if dist(castTx, castTy, zone.x, zone.y) <= zone.radius + 40 then safe = false end
                 end
+            elseif hid == "H017" and s == "e" then
+                safe = WaveSkills.foxCovers(casterState, kit.e, castTx, castTy)
             elseif hid == "H016" and s == "q" then
                 -- 等跳砸实际命中后再接斧击。
                 for _, job in ipairs(casterState.waveJobs or {}) do
