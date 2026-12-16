@@ -2111,7 +2111,7 @@ function Bridge.getMasterVolume()
     return _masterVolumeScale
 end
 
-local function playSoundInternal(path, x, y, opts)
+local function playSoundInternal(path, x, y, opts, managed)
     if type(jass.CreateSound) ~= "function" or type(jass.StartSound) ~= "function" then
         return false
     end
@@ -2141,10 +2141,24 @@ local function playSoundInternal(path, x, y, opts)
         pcall(jass.SetSoundVolume, snd, vol)
     end
     pcall(jass.StartSound, snd)
+    if managed and type(jass.StopSound) == "function" then
+        return true, function()
+            if snd then
+                pcall(jass.StopSound, snd, true, false)
+                snd = nil
+            end
+        end
+    end
     if type(jass.KillSoundWhenDone) == "function" then
         pcall(jass.KillSoundWhenDone, snd)
     end
     return true
+end
+
+---长施法音轨。调用方须在自然结束和提前取消时调用返回的回收函数。
+function Bridge.startCastSound(path, x, y, volume)
+    local _, stop = playSoundInternal(path, x, y, {volume=volume}, true)
+    return stop
 end
 
 function Bridge.PlaySoundSafe(path, cooldown, opts)

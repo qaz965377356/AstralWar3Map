@@ -269,6 +269,7 @@ local function makeWorld(activeUsers, opts)
         UI = uiMock,
         PlaySoundSafe = noop,
         PlaySoundAt = noop,
+        startCastSound = noop,
         onUnitSelected = noop,
         onUnitDeselected = noop,
         Effect = {

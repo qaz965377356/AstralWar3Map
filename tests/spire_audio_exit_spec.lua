@@ -90,6 +90,27 @@ check()
 assert(fallback == 2)
 bridge.stopBackgroundMusic()
 
+-- A managed cast can be interrupted. Its warmup handle is distinct from the audible one.
+local castPath = [[resource\Crimson\Audio\Nightfall.wav]]
+assert(not bridge.startCastSound(castPath,0,0,86))
+local stopped, last, auto = {}, nil, nil
+jass.CreateSound = function(file,loop)
+    assert(file==castPath and not loop)
+    return {}
+end
+jass.StartSound = function(sound) last=sound end
+jass.StopSound = function(sound,destroy,fade)
+    assert(destroy and not fade and not stopped[sound])
+    stopped[sound]=true
+end
+jass.KillSoundWhenDone = function(sound) auto=sound end
+local stop = bridge.startCastSound(castPath,0,0,86)
+assert(stop and last and not stopped[last] and not auto and soundVolume==43)
+stop()
+stop()
+assert(stopped[last])
+assert(bridge.PlaySoundAt(castPath,0,0,0) and auto==last)
+
 local player = bridge.Player
 assert(player.finishGame(0,true,"",false) and result == 0)
 assert(not player.endGame())
