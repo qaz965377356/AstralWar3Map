@@ -8,7 +8,7 @@
 2. **确认模式与层边界**：当前激活模式由 [mode_cfg.lua](scripts/config/mode_cfg.lua)（`active = "astral_spire"`）决定，模式入口位于 `scripts/modes/astral_spire.lua`。禁止反向跨层 `require`。
 3. **测试与收口**：修改后补齐 `tests/*_spec.lua` 正反例，并在根目录跑通 `python3 docs/py/check_gameplay.py`（自动含 `tools/ui_studio/test_ui_studio.py` 全场景 UI 体检、`tools/vfx_studio/test_vfx_studio.py` 全模型 DX9/英雄体检与 `tools/damage_calc/test_damage_calc.py` 全量伤害验算）；涉及 UI 改动须用 `tools/ui_studio/render_preview.py --native-hud`、涉及特效/英雄模型改动须用 `tools/vfx_studio/render_preview.py` 离屏出图视觉复核，并运行 `python3 docs/py/build_map.py --sync-only` 同步镜像脚本。
 
-**美术任务**　先明确想让玩家看到什么，自由选择做法，再用成品对照目标。按任务查[角色](.agents/skills/war3-anime-vrm-model/SKILL.md)、[特效](.agents/skills/war3-vfx-mdx800-craft/SKILL.md)或[地形](.agents/skills/war3-playable-terrain/SKILL.md)。手册里的造型、参数和旧作是参考，遇到问题再选用测量、拆层等工具。按[战斗视角联合验收](docs/通用框架规范与新图工作流.md#战斗视角联合验收)复核受影响的画面。
+**美术任务**　先明确想让玩家看到什么，自由选择做法，再用成品对照目标。按任务查[角色](.agents/skills/war3-anime-vrm-model/SKILL.md)、[特效](.agents/skills/war3-vfx-mdx800-craft/SKILL.md)或[地形](.agents/skills/war3-playable-terrain/SKILL.md)。创作手段不限于纯 Python 程序化生成，可按表现上限选用 Blender 建模/烘焙、外部手绘或 AI 辅助纹理转 BLP1、或授权母版改造，最终合入合规 MDX800/BLP1 并通过[战斗视角联合验收](docs/通用框架规范与新图工作流.md#战斗视角联合验收)即可。手册里的造型、参数和[历史案例](docs/art/特效历史案例库.md)仅供参考；翻新旧资产时允许同步更新或替换该资产专属的造型/动作/粒子回归断言（仅全局引擎完整性、无泄露与不改变玩法判定为不可破红线）；`vfx_audit.py` 的 `error` 须修复，`warning`/`info` 若有明确艺术意图可保留并在交接说明，不必为清零告警牺牲表现力。
 
 ## 五层单向架构与职责
 
