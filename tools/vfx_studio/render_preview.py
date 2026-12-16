@@ -1241,6 +1241,7 @@ def render_skill_storyboard(
     framing: Optional[Tuple[float, float, float]] = None,
     guides: bool = True,
     arena_camera: bool = False,
+    effect_filter=None,
 ) -> Image.Image:
     """Render a 3D Arena Storyboard from a Live-Lua skill replay recording."""
     frames = recording.get("frames", [])
@@ -1321,6 +1322,11 @@ def render_skill_storyboard(
                 parsed_cache[norm] = None
         else:
             parsed_cache[norm] = None
+
+    # Review passes may isolate parts of an effect. Keep unit models and camera unchanged.
+    effects_cache = parsed_cache if effect_filter is None else {
+        path: effect_filter(path, model) for path, model in parsed_cache.items() if model is not None
+    }
 
     # Compute arena camera framing caster (0,0) and target (tx,ty)
     tgt = recording.get("target", {"x": 480.0, "y": 220.0, "z": 0.0})
@@ -1447,7 +1453,7 @@ def render_skill_storyboard(
         # Collect all active custom VFX models
         for e in fr.get("effects", []):
             mp = str(e.get("modelPath", "")).replace("\\", "/").lstrip("/")
-            pm = parsed_cache.get(mp)
+            pm = effects_cache.get(mp)
             if pm is not None:
                 tms, srange = _pick_vfx_time(pm, float(e.get("ageSec", 0.0)))
                 _collect_instance_draw_items(draw_items, pm, blp_cache, cam, light_dir, tms, srange, e.get("mat4"))

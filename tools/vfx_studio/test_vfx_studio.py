@@ -30,6 +30,54 @@ from skill_replay import SkillReplayClient, audit_skill_replay  # noqa: E402
 from vfx_audit import audit_directory, audit_parsed_model  # noqa: E402
 
 
+class TestArtReview(unittest.TestCase):
+    def test_sections_interpolate_and_exclude_unused_vertices(self):
+        from art_review import face_section
+        g = dict(_vertsBytes=struct.pack("<12f", 0,-4,0, 0,4,0, 3,0,2, 1,99,1),
+                 _indicesBytes=struct.pack("<3H", 0,1,2))
+        self.assertEqual(face_section(g, 0)["width"], 8)
+        self.assertEqual(face_section(g, 1)["width"], 4)
+        self.assertEqual(face_section(g, 1)["frontX"], 1.5)
+        with self.assertRaises(ValueError):
+            face_section(g, 3)
+
+    def test_rotation_peaks_are_clip_relative_and_sign_invariant(self):
+        from art_review import motion_peaks
+        track = dict(keys=[dict(t=t, v=v) for t, v in [
+            (500, [0,0,0,1]), (520, [0,0,0,-1]), (530, [1,0,0,0])]])
+        m = dict(globalSeqs=[], bones=[dict(name="hand", rot=track)])
+        self.assertEqual(motion_peaks(m, (500, 520)), {})
+        self.assertEqual(motion_peaks(m, (500, 530))["hand"]["ms"], [20,30])
+
+    def test_layer_isolation_keeps_source_and_slots(self):
+        from art_review import isolate
+        m = dict(geosets=[1], emitters=[2], ribbons=[3], materials=[
+            dict(layers=[dict(filterMode=i) for i in [2,4]]), dict(layers=[dict(filterMode=1)])])
+        original = copy.deepcopy(m)
+        glow = isolate(m, "glow")
+        self.assertEqual(glow["materials"][1]["layers"], [])
+        self.assertEqual(glow["materials"][0]["layers"], [dict(filterMode=4)])
+        self.assertEqual(isolate(m, "base")["materials"][0]["layers"], [dict(filterMode=2)])
+        self.assertFalse(glow["emitters"] or glow["ribbons"])
+        self.assertEqual(isolate(m, "particles")["emitters"], [2])
+        self.assertEqual(isolate(m, "ribbons")["ribbons"], [3])
+        self.assertEqual(m, original)
+
+    def test_skill_passes_keep_the_same_camera_and_recording(self):
+        from contextlib import closing
+        with closing(SkillReplayClient(RESOURCE_DIR)) as client:
+            rec = client.record_skill("H007", "q")
+        def render(select):
+            im = render_skill_storyboard(rec, RESOURCE_DIR, BlpCache(RESOURCE_DIR),
+                cell=128, frame_indices=[1], guides=False, effect_filter=select)
+            return np.asarray(im)
+        full = render(None)
+        hidden = render(lambda path, model: None)
+        self.assertEqual(full.shape, hidden.shape)
+        self.assertFalse(np.array_equal(full, hidden))
+        self.assertTrue(np.array_equal(render(lambda path, model: model), full))
+
+
 class TestKestrel(unittest.TestCase):
     def test_ranger_native_draw_and_release(self):
         from add_astral_maiden_obj import W3A_PATH, W3U_PATH, parse_w3u, w3a_lib
