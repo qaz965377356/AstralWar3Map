@@ -6,6 +6,13 @@
 python tools/vfx_studio/server.py --open
 ```
 
+## 新角色和技能的分层检查
+
+在仓库根目录运行 [art_review.py](art_review.py)，可在 `--out` 前加 `--root 资源根目录` 读取隔离成品。使用不同输出目录保留各版的 review.png 和 review.json。Lua 逻辑仍来自当前仓库。
+
+- [脸型和动作](../../docs/角色独立建模与动作工作流.md#脸型偏差排查)　先用 `python tools/vfx_studio/art_review.py --out build/review/actor hero swordimmortal/models/SwordImmortal.mdx --clip Spell` 查 geosets 中的贴图和高度，再选脸部编号、截面和相机。peaks 是片内局部旋转峰值，不能判断美丑或自然度。
+- [技能拆层](../../docs/特效与模型制作规范.md#用同一次回放拆层)　运行 `python tools/vfx_studio/art_review.py --out build/review/cast fx H007:q`，按 models 列表追加一个或多个 `--solo`。保留同一套时间点，比较底色、发光、粒子、丝带及完整合成。
+
 ## 如何判断战斗中的可读性
 
 在「技能回放 / 试装」里点「战场 2380」，按当前地图的 `arena_main.cameraDistance` 固定距离。近看模式按施法区域自动取景，可用于检查几何。战场模式的俯角 56° 和垂直视场 34° 为近似值。切换暗石板、亮草地和斜坡，关闭标注后再检查箭锋、暗底和落点。客户端光照、环境雾、地形细节与其他单位的遮挡仍需实机核对。

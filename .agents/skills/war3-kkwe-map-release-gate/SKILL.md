@@ -22,7 +22,7 @@ Before packing, confirm zero violations of these sync and compatibility rules:
 
 ## 2. Full Build & Automated Gate Sequence
 
-Run from the repository root:
+Run from the repository root. Check the [Python environment](../../../docs/工具链与环境配置指南.md#美术门禁环境预检) first and report skipped suites.
 
 1. **Build & pack map (runs gameplay, layer, Lua 5.3.6, terrain, balance & UI suites, syncs `imp.ini`, mirrors `scripts/`, packs `.w3x`)**:
    ```powershell
@@ -32,8 +32,9 @@ Run from the repository root:
    ```powershell
    python docs/py/check_resource_imports.py
    ```
-3. **Verify ALL `.mdx` files parse cleanly as MDX800 with `war3-model` and check `AddAlpha (4)` on glowing VFX**:
+3. **Parse MDX800 with `war3-model` and audit materials separately.** The Node check below reads model versions. Use the Python audit to reject MTLS mode 3, review warnings, and verify intended glow layers use MTLS mode 4. PRE2 has its own filter modes.
    ```powershell
+   python tools/vfx_studio/vfx_audit.py --strict-vfx
    node -e "const fs=require('fs'),path=require('path');const wm=require('./tools/vfx_toolkit/node_modules/war3-model');let cnt=0;function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(e.name.toLowerCase().endsWith('.mdx')){const b=fs.readFileSync(p);const m=wm.parseMDX(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength));if(m.Version!==800)throw new Error('Bad version '+p);cnt++;}}}walk('map/resource');console.log('ALL_MDX_OK count='+cnt);"
    ```
 4. **Verify ALL `.blp` headers (`BLP1`) and `.w3x` header (`HM3W`) + mirror parity**:
@@ -53,6 +54,8 @@ Run from the repository root:
    Confirm `luaErr=0`, `auditErr=0`, `auditWarn=0` across all rendered scenes and visually inspect the rendered PNGs before handoff.
 
 ## 3. Handoff Report Template
+
+For visual changes, include the [combat camera review](../../../docs/通用框架规范与新图工作流.md#战斗视角联合验收). Link the fixed-camera evidence for the affected assets. Report offline, studio and client results separately, including any untested combinations.
 
 Always conclude with:
 1. Goal design / exact changes & preserved invariants.

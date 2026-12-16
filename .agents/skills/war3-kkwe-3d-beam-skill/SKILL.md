@@ -29,8 +29,8 @@ EXEffectMatRotateZ(fx, yawDeg)       -- World yaw in DEGREES (0..360, not radian
 
 ## 2. Channeling / Aerial Ultimates (Zero Leak + `ANcl` Keepalive)
 
-- **Single-handle reuse**: Allocate persistent handles once on cast (e.g. beam + ground impact + foot aura = 3 handles), then update every `0.05s` via `move` + `setTransform` only. Destroy all handles and restore `flyHeight = 0` on completion, caster death, or room transition.
-- **Sweeping ground trail**: Spawn a lightweight timed wake effect (e.g. `AstralBeamWake.mdx`) every `0.15s` along the impact trajectory to carve continuous scorch & shockwave ripples.
+- **Handle reuse**: Reuse each persistent effect across updates. For example, a beam can update via `move` and `setTransform` every `0.05s`. On completion, cancellation, caster death or room transition, release all handles and restore any changed flight height.
+- **Optional ground trail**: Choose spacing to suit the sweep. One example uses a timed `AstralBeamWake.mdx` every `0.15s`.
 - **`ANcl` animation keepalive**: `ANcl` abilities reset unit animation to `stand` right after their `Ncl1` follow-through (`~0.14–0.18s`). Re-assert `Bridge.Unit.setAnimation(unit, "spell channel")` around `0.20s` (frame 4 of a `0.05s` timer) and periodically thereafter so wings/casting poses stay active.
 
 ## 3. Native Cooldowns, Blinks & Refreshing Shields
