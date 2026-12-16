@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 STUDIO_DIR = Path(__file__).resolve().parent
 if str(STUDIO_DIR) not in sys.path:
@@ -66,6 +67,213 @@ def _emitter_peak_rate(em: Dict[str, Any]) -> float:
             if val > best:
                 best = val
     return best
+
+
+def _sample_track_scalar(
+    track: Optional[Dict[str, Any]],
+    t_ms: float,
+    default: float,
+    global_seqs: List[int],
+    seq_range: Tuple[int, int],
+) -> float:
+    if not track or not track.get("keys"):
+        return default
+    keys = track["keys"]
+    gsid = int(track.get("globalSeqId", -1))
+    if 0 <= gsid < len(global_seqs) and global_seqs[gsid] > 0:
+        tt = t_ms % float(global_seqs[gsid])
+    else:
+        tt = t_ms
+        s0, s1 = seq_range
+        in_seq = [k for k in keys if s0 <= k["t"] <= s1]
+        if not in_seq:
+            return default
+        keys = in_seq
+    if tt <= keys[0]["t"]:
+        return float(keys[0]["v"])
+    if tt >= keys[-1]["t"]:
+        return float(keys[-1]["v"])
+    lo, hi = 0, len(keys) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if keys[mid]["t"] <= tt:
+            lo = mid
+        else:
+            hi = mid
+    k0, k1 = keys[lo], keys[hi]
+    if int(track.get("interp", 1)) == 0:
+        return float(k0["v"])
+    span = float(k1["t"] - k0["t"])
+    u = 0.0 if span <= 1e-6 else (tt - k0["t"]) / span
+    return float(k0["v"]) + (float(k1["v"]) - float(k0["v"])) * u
+
+
+def _collect_squirt_bursts(
+    em: Dict[str, Any],
+    global_seqs: List[int],
+    seq_range: Tuple[int, int],
+) -> List[Tuple[float, float]]:
+    s0, s1 = seq_range
+    tracks = em.get("tracks", {})
+    kp2e = tracks.get("KP2E")
+    kp2v = tracks.get("KP2V")
+    bursts: List[Tuple[float, float]] = []
+    if kp2e and kp2e.get("keys"):
+        gsid = int(kp2e.get("globalSeqId", -1))
+        if 0 <= gsid < len(global_seqs) and global_seqs[gsid] > 0:
+            glen = float(global_seqs[gsid])
+            k_min = int(math.floor(s0 / glen))
+            k_max = int(math.floor(s1 / glen))
+            raw_keys = []
+            for cyc in range(k_min, k_max + 1):
+                base = cyc * glen
+                for k in kp2e["keys"]:
+                    at = base + float(k["t"])
+                    if s0 <= at <= s1:
+                        raw_keys.append((at, float(k.get("v", 0.0))))
+        else:
+            raw_keys = [
+                (float(k["t"]), float(k.get("v", 0.0)))
+                for k in kp2e["keys"]
+                if s0 <= k["t"] <= s1
+            ]
+    else:
+        raw_keys = [(float(s0), float(em.get("emissionRate", 0.0)))]
+
+    for at, count in raw_keys:
+        if count > 0.0 and _sample_track_scalar(kp2v, at, 1.0, global_seqs, seq_range) > 0.5:
+            bursts.append((at, count))
+    return bursts
+
+
+def _estimate_peak_particles(parsed: Dict[str, Any]) -> float:
+    """Estimate peak simultaneous live PRE2 particles across animation sequences."""
+    emitters = parsed.get("emitters", [])
+    if not emitters:
+        return 0.0
+    valid_seqs = [
+        sq for sq in parsed.get("seqs", [])
+        if int(sq.get("end", 0)) > int(sq.get("start", 0))
+    ]
+    if not valid_seqs:
+        total = 0.0
+        for em in emitters:
+            rate = _emitter_peak_rate(em)
+            life = max(0.0, float(em.get("lifespan", 0.0)))
+            total += rate if em.get("squirt") else (rate * life)
+        return total
+
+    global_seqs = [int(g) for g in parsed.get("globalSeqs", [])]
+    overall_peak = 0.0
+
+    for sq in valid_seqs:
+        s0 = int(sq["start"])
+        s1 = int(sq["end"])
+        dur = float(s1 - s0)
+        non_looping = bool(sq.get("nonLooping", False))
+        seq_range = (s0, s1)
+
+        steps = max(1, min(600, int(math.ceil(dur / 10.0))))
+        dt = dur / steps
+        grid_live = [0.0] * (steps + 1)
+        squirt_intervals: List[Tuple[float, float, float]] = []
+        squirt_base = 0.0
+        probe_times: set = set()
+
+        for em in emitters:
+            life_sec = max(0.0, float(em.get("lifespan", 0.0)))
+            if life_sec <= 0.0:
+                continue
+            life_ms = life_sec * 1000.0
+            if em.get("squirt"):
+                for at, count in _collect_squirt_bursts(em, global_seqs, seq_range):
+                    probe_times.add(at)
+                    if non_looping or dur <= 1e-6:
+                        squirt_intervals.append((at, at + life_ms, count))
+                    else:
+                        full = int(life_ms // dur)
+                        rem = life_ms - full * dur
+                        if full > 0:
+                            squirt_base += full * count
+                        if rem > 1e-6:
+                            end_t = at + rem
+                            if end_t <= s1:
+                                squirt_intervals.append((at, end_t, count))
+                            else:
+                                squirt_intervals.append((at, float(s1) + 1.0, count))
+                                wrap_end = float(s0) + (end_t - float(s1))
+                                squirt_intervals.append((float(s0), wrap_end, count))
+                                probe_times.add(float(s0))
+            else:
+                tracks = em.get("tracks", {})
+                kp2e = tracks.get("KP2E")
+                kp2v = tracks.get("KP2V")
+                base_rate = float(em.get("emissionRate", 0.0))
+                pref = [0.0] * (steps + 1)
+                for i in range(steps):
+                    tm = s0 + (i + 0.5) * dt
+                    vis = _sample_track_scalar(kp2v, tm, 1.0, global_seqs, seq_range)
+                    rate = (
+                        max(0.0, _sample_track_scalar(kp2e, tm, base_rate, global_seqs, seq_range))
+                        if vis > 0.5
+                        else 0.0
+                    )
+                    pref[i + 1] = pref[i] + rate * (dt / 1000.0)
+                cycle_total = pref[steps]
+                if cycle_total <= 0.0:
+                    continue
+
+                def _integral_nonloop(u0: float, u1: float) -> float:
+                    if u1 <= u0:
+                        return 0.0
+                    f0 = max(0.0, min(float(steps), (u0 - s0) / dt))
+                    f1 = max(0.0, min(float(steps), (u1 - s0) / dt))
+                    i0, r0 = int(f0), f0 - int(f0)
+                    i1, r1 = int(f1), f1 - int(f1)
+                    v0 = pref[i0] + (pref[i0 + 1] - pref[i0]) * r0 if i0 < steps else pref[steps]
+                    v1 = pref[i1] + (pref[i1 + 1] - pref[i1]) * r1 if i1 < steps else pref[steps]
+                    return max(0.0, v1 - v0)
+
+                for i in range(steps + 1):
+                    t = s0 + i * dt
+                    if non_looping or dur <= 1e-6:
+                        grid_live[i] += _integral_nonloop(max(float(s0), t - life_ms), t)
+                    else:
+                        full = int(life_ms // dur)
+                        rem = life_ms - full * dur
+                        val = full * cycle_total
+                        if rem > 1e-6:
+                            start_t = t - rem
+                            if start_t >= s0:
+                                val += _integral_nonloop(start_t, t)
+                            else:
+                                val += _integral_nonloop(float(s0), t)
+                                val += _integral_nonloop(float(s1) - (float(s0) - start_t), float(s1))
+                        grid_live[i] += val
+
+        seq_peak = 0.0
+        for i in range(steps + 1):
+            t = s0 + i * dt
+            live = grid_live[i] + squirt_base
+            for a, b, cnt in squirt_intervals:
+                if a <= t < b:
+                    live += cnt
+            if live > seq_peak:
+                seq_peak = live
+
+        for t in probe_times:
+            idx = max(0, min(steps, int(round((t - s0) / dt))))
+            live = grid_live[idx] + squirt_base
+            for a, b, cnt in squirt_intervals:
+                if a <= t < b:
+                    live += cnt
+            if live > seq_peak:
+                seq_peak = live
+
+        if seq_peak > overall_peak:
+            overall_peak = seq_peak
+
+    return overall_peak
 
 
 def audit_parsed_model(
@@ -306,15 +514,9 @@ def audit_parsed_model(
                         )
                     )
 
-    # Particle budget & Tail length check
-    est_peak_particles = 0.0
+    # Particle budget & Tail length check (timeline-overlap peak across sequences)
+    est_peak_particles = _estimate_peak_particles(parsed)
     for eidx, em in enumerate(parsed.get("emitters", [])):
-        rate = _emitter_peak_rate(em)
-        life = max(0.0, float(em.get("lifespan", 0.0)))
-        if em.get("squirt"):
-            est_peak_particles += rate
-        else:
-            est_peak_particles += rate * life
         if int(em.get("headOrTail", 0)) in (1, 2) and 0.0 < float(em.get("tailLength", 0.0)) < 0.15:
             issues.append(
                 _issue(

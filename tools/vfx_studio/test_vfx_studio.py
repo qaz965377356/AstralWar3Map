@@ -1579,6 +1579,82 @@ class TestDx9BlendingAndAudit(unittest.TestCase):
         self.assertEqual(summary["additiveDarkeningCount"], 0)
         self.assertGreaterEqual(summary["totalModels"], 78)
 
+    def test_audit_peak_particles_uses_timeline_overlap(self) -> None:
+        cache = BlpCache(RESOURCE_DIR)
+        base_model = {
+            "sourcePath": "synthetic/staggered.mdx",
+            "assetType": "vfx",
+            "version": 800,
+            "fileSize": 4096,
+            "model": {"boundsRadius": 200.0},
+            "stats": {"triangles": 32},
+            "boundsErrors": [],
+            "seqs": [{"name": "Birth", "start": 0, "end": 1200, "nonLooping": True}],
+            "globalSeqs": [],
+            "textures": [],
+            "materials": [],
+            "texAnims": [],
+            "geosets": [],
+            "geosetAnims": [],
+            "ribbons": [],
+            "attachments": [],
+            "collisions": [],
+            "cameras": [],
+        }
+
+        # 4 staggered squirt bursts (60 each, 0.25s lifespan, 300ms apart): peak is 60, not 240
+        staggered = copy.deepcopy(base_model)
+        staggered["emitters"] = [
+            {
+                "name": f"Burst{i}",
+                "squirt": True,
+                "lifespan": 0.25,
+                "emissionRate": 0.0,
+                "headOrTail": 0,
+                "tailLength": 0.0,
+                "tracks": {"KP2E": {"interp": 0, "globalSeqId": -1, "keys": [{"t": i * 300, "v": 60}, {"t": i * 300 + 1, "v": 0}]}},
+            }
+            for i in range(4)
+        ]
+        rep_staggered = audit_parsed_model(staggered, cache, resource_root=RESOURCE_DIR)
+        self.assertAlmostEqual(rep_staggered["estPeakParticles"], 60.0, delta=0.5)
+        self.assertNotIn("PRE2_EXCESSIVE_RATE", {i["code"] for i in rep_staggered["issues"]})
+
+        # 4 overlapping squirt bursts (60 each, 0.50s lifespan, 50ms apart): peak is 240 -> warning
+        overlapping = copy.deepcopy(base_model)
+        overlapping["emitters"] = [
+            {
+                "name": f"Overlap{i}",
+                "squirt": True,
+                "lifespan": 0.50,
+                "emissionRate": 0.0,
+                "headOrTail": 0,
+                "tailLength": 0.0,
+                "tracks": {"KP2E": {"interp": 0, "globalSeqId": -1, "keys": [{"t": i * 50, "v": 60}, {"t": i * 50 + 1, "v": 0}]}},
+            }
+            for i in range(4)
+        ]
+        rep_overlap = audit_parsed_model(overlapping, cache, resource_root=RESOURCE_DIR)
+        self.assertAlmostEqual(rep_overlap["estPeakParticles"], 240.0, delta=0.5)
+        self.assertIn("PRE2_EXCESSIVE_RATE", {i["code"] for i in rep_overlap["issues"]})
+
+        # Short continuous pulse (300/s for 100ms, lifespan 1.0s): total live is ~30, not 300
+        short_pulse = copy.deepcopy(base_model)
+        short_pulse["emitters"] = [
+            {
+                "name": "ShortPulse",
+                "squirt": False,
+                "lifespan": 1.0,
+                "emissionRate": 0.0,
+                "headOrTail": 0,
+                "tailLength": 0.0,
+                "tracks": {"KP2E": {"interp": 0, "globalSeqId": -1, "keys": [{"t": 0, "v": 300}, {"t": 100, "v": 0}]}},
+            }
+        ]
+        rep_pulse = audit_parsed_model(short_pulse, cache, resource_root=RESOURCE_DIR)
+        self.assertAlmostEqual(rep_pulse["estPeakParticles"], 30.0, delta=3.0)
+        self.assertNotIn("PRE2_EXCESSIVE_RATE", {i["code"] for i in rep_pulse["issues"]})
+
 
 class TestOffscreenRendererAndHttpServer(unittest.TestCase):
     def test_astra_portrait_horns_fit_during_turns(self) -> None:
