@@ -1,0 +1,11 @@
+**/.godot/
+**/bin/
+**/obj/
+*.blend[0-9]*
+*.tmp
+.vs/
+.idea/
+.DS_Store
+
+/Dist/
+__pycache__/
