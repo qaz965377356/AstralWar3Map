@@ -2,16 +2,19 @@ using System.Numerics;
 
 namespace Astral.Core;
 
+public enum Hero { CenJi, Redwing }
 public enum Skill { None, Cut, Dash, Guard, Frost, Egret, Dodge }
 public enum Cue { Cut, Dash, Return, Guard, Counter, Frost, Ring, Dodge, Warning, Strike, Death }
 public readonly record struct Effect(Cue Kind, Vector2 From, Vector2 To, float Radius, int Frames);
-public readonly record struct Command(Vector2 Move, Vector2 Aim, Skill Skill = Skill.None);
+public readonly record struct Command(Vector2 Move, Vector2 Aim, Skill Skill = Skill.None, bool Walk = false);
 
 public sealed class Target(Vector2 position, bool boss)
 {
     public Vector2 Position { get; internal set; } = position;
     public bool Boss { get; } = boss;
-    public int Health { get; internal set; } = boss ? 1800 : 180;
+    private static int Vitality(bool boss) => boss ? 1800 : 180;
+    public int MaxHealth => Vitality(Boss);
+    public int Health { get; internal set; } = Vitality(boss);
     public int Stagger { get; internal set; }
     public int FrozenUntil { get; internal set; }
 }
@@ -37,12 +40,16 @@ public sealed class Duel
     public int Health { get; private set; } = 100;
     public int Snow { get; private set; }
     public int Frame { get; private set; }
+    public Hero Character { get; }
+    public int CutFrames => Character == Hero.Redwing ? 13 : 17;
+    public float CutReach => Character == Hero.Redwing ? 2.25f : 2.6f;
     public bool Guarding => Frame < guardEnd;
     public bool Won => targets.Count > 0 && targets.All(t => t.Health == 0);
     public int Cooldown(Skill key) => Math.Max(0, ready[(int)key] - Frame);
 
-    public Duel(bool training = false)
+    public Duel(bool training = false, Hero character = Hero.CenJi)
     {
+        Character = character;
         this.training = training;
         if (!training) return;
         Spawn(new(0, -4), true);
@@ -63,7 +70,7 @@ public sealed class Duel
         if (input.Aim.LengthSquared() > .0001f && !Guarding) Facing = Vector2.Normalize(input.Aim);
         var move = input.Move;
         if (move.LengthSquared() > 1) move = Vector2.Normalize(move);
-        Position = Clamp(Position + move * (Guarding ? 1.6f : 4.6f) / Hz);
+        Position = Clamp(Position + move * (Guarding || input.Walk ? 1.6f : 4.6f) / Hz);
         if (returnAt == Frame) Line(end, start, 85, Cue.Return);
         if (rings > 0 && Frame == ringAt) Pulse();
         Cast(input.Skill, move);
@@ -104,8 +111,9 @@ public sealed class Duel
             case Skill.Cut:
                 chain = Frame > nextCut ? 1 : chain % 4 + 1;
                 nextCut = Frame + 52;
-                ready[(int)key] = Frame + 17;
-                if (Fan(2.6f, chain == 4 ? 47 : 26, false) && chain == 4) Gain(1);
+                ready[(int)key] = Frame + CutFrames;
+                int damage = Character == Hero.Redwing ? (chain == 4 ? 55 : 22) : (chain == 4 ? 47 : 26);
+                if (Fan(CutReach, damage, false) && chain == 4) Gain(1);
                 break;
             case Skill.Dash:
                 bool charged = Snow == 3;

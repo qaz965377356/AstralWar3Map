@@ -8,6 +8,7 @@ namespace Astral;
 // never cancels or repeats damage. Times use the same fixed ticks as the duel.
 public partial class Effects : Node3D
 {
+    public Color Accent { get; set; } = new("69e3ff");
     private sealed record Slot(MeshInstance3D Node, ShaderMaterial Material)
     {
         public int Start, End;
@@ -66,7 +67,7 @@ public partial class Effects : Node3D
         bool warning = fx.Kind == Cue.Warning;
         bool impact = fx.Kind == Cue.Strike;
         bool fan = fx.Kind is Cue.Frost or Cue.Cut;
-        Color c = (warning || impact) ? new("ff3047") : fx.Kind == Cue.Guard ? new("ffd175") : new("69e3ff");
+        Color c = (warning || impact) ? new("ff3047") : fx.Kind == Cue.Guard ? new("ffd175") : Accent;
         if (fx.Kind is Cue.Dash or Cue.Return or Cue.Dodge or Cue.Counter)
         {
             int count = fx.Kind == Cue.Counter ? 3 : 1;
@@ -89,7 +90,7 @@ public partial class Effects : Node3D
         s.Material.SetShaderParameter("tint",c);
         s.Material.SetShaderParameter("age",0f);
         s.Material.SetShaderParameter("warning",warning);
-        s.Material.SetShaderParameter("half_arc",fan ? Mathf.Pi/3 : Mathf.Pi);
+        s.Material.SetShaderParameter("half_arc",fan ? Mathf.Acos(Duel.Sweep) : Mathf.Pi);
         s.Node.Position=At(warning || impact ? fx.To : fx.From,.04f);
         var dir=fx.To-fx.From;
         s.Node.Rotation=new(-Mathf.Pi/2,fan ? Mathf.Atan2(dir.X,dir.Y) : 0,0);

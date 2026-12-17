@@ -79,6 +79,49 @@ d.Step(Use(Guard));
 Check(d.Snow == 2 && d.Health == 100,"training parry");
 Wait(d,180);
 Check(d.Health == 80,"even attack is ground damage");
+foreach (Hero hero in Enum.GetValues<Hero>())
+{
+    var run = new Duel(character:hero);
+    var stroll = new Duel(character:hero);
+    for(int i=0;i<Duel.Hz;i++)
+    {
+        run.Step(new(new(1,1),north));
+        stroll.Step(new(Vector2.UnitX,north,Walk:true));
+    }
+    Check(Math.Abs(run.Position.Length()-4.6f)<.0001f && Math.Abs(stroll.Position.X-1.6f)<.0001f,
+        $"{hero} stride and diagonal speed");
+    for(int i=0;i<150;i++)run.Step(new(new(1,1),north));
+    Check(Math.Abs(run.Position.Length()-Duel.Limit)<.0001f,"rim");
+
+    var trial = new Duel(character:hero);
+    var front = trial.Spawn(north*trial.CutReach);
+    var beyond = trial.Spawn(north*(trial.CutReach+.01f));
+    var rear = trial.Spawn(-north);
+    int cut=hero==Hero.Redwing?22:26;
+    trial.Step(Use(Cut));
+    Check(front.Health==180-cut && beyond.Health==180 && rear.Health==180,$"{hero} exact reach");
+    for(int i=1;i<trial.CutFrames;i++)trial.Step(Use(Cut));
+    Check(front.Health==180-cut,"no early second swing");
+    trial.Step(Use(Cut));
+    Check(front.Health==180-2*cut,"chain on first eligible frame");
+
+    var game=new Duel(true,hero);
+    Check(game.Character==hero && game.Targets.Count==6 && game.Targets.All(t=>t.Health==t.MaxHealth),"clean start");
+    game.Step(Use(Egret));
+    Wait(game,50);
+    Check(game.Targets.Count(t=>t.Health>0)==1,"clear lesser crystals");
+    game.Step(Use(Dash));
+    for(int i=0;i<900 && !game.Won;i++)game.Step(Use(Cut));
+    Check(game.Won && game.Health>0,"reachable victory");
+    var stopped=game.Frame;
+    game.Step(Use(Dodge));
+    Check(game.Frame==stopped,"finished stops time");
+    var failed=new Duel(true,hero);
+    Wait(failed,990);
+    Check(failed.Health==0 && !failed.Won && failed.Frame==900,"tower defeat and stop");
+}
 Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");
 AssetCheck.Run(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Game/Assets/CenJi.glb")));
 AssetCheck.Run(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../ArtSource/CenJi.high.glb")));
+foreach(Hero hero in Enum.GetValues<Hero>())
+    AssetCheck.Run(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,$"../../../../Game/Assets/{hero}Battle.glb")),hero);

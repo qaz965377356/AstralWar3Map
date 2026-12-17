@@ -1,4 +1,8 @@
-# 星穹回廊 3D · 岑霁训练场
+# 星穹回廊 3D · 月下演武场
+
+[试玩与操作](DEMO.md) · [战斗版烘焙和验收](ArtSource/Court/README.md) · [岑霁选角](Review/Court/SelectCenJi.png) · [赤蝶刀使选角](Review/Court/SelectRedwing.png)
+
+![Windows 实机演武场](Review/Court/Combat.png)
 
 [角色建模最低标准](Docs/角色建模最低标准.md) · [验收记录模板](Docs/角色建模验收模板.md) · [项目视觉基准与岑霁复盘](Docs/岑霁建模复盘.md)
 
@@ -6,11 +10,11 @@
 
 [岑霁行走新旧对照](Review/Motion/Walk-01-02.mp4) · [岑霁基础动作说明](ArtSource/Motion/README.md) · [动作短片](Review/Motion/CenJi.mp4) · [四个关键姿势](Review/Motion/Keys.png) · [战斗俯角](Review/Motion/Overhead.png)
 
-Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)，不需要魔兽资源。当前里程碑是首位角色与训练场骨架，尚未实现正式肉鸽关卡、完整 Boss、美术场景、多人或存档。
+Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)，不需要魔兽资源。本版可从岑霁和赤蝶刀使中选择一位，在月下庭院移动、攻击、闪避并击破晶石。正式肉鸽关卡、完整 Boss、多人和存档仍未实现。
 
 ![岑霁 V6 静态精模，展示母版](Review/Atelier/Atelier.png)
 
-训练场仍使用早期战斗原型。[原型展示](Review/Lineup.png) · [战斗版近景](Review/Battle/Portrait.png) · [格挡](Review/Battle/Guard.png) · [战斗视距](Review/Battle/AtScale.png) · [建模、特效及场景流程](Docs/制作与验收.md) · [环境说明](Tools/README.md)
+以下为早期战斗原型存档。[原型展示](Review/Lineup.png) · [战斗版近景](Review/Battle/Portrait.png) · [格挡](Review/Battle/Guard.png) · [战斗视距](Review/Battle/AtScale.png) · [建模、特效及场景流程](Docs/制作与验收.md) · [环境说明](Tools/README.md)
 
 ## 两台电脑
 
@@ -26,11 +30,8 @@ Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)，不
 
 ## 玩法与代码位置
 
-训练场有一座攻击塔和五个静止靶，清空后回车重置。每三秒一次攻击，先雷击后地伤，最后一秒锁定落点。雷击可朝向攻击塔开伞，地伤须离开或闪避。
+[试玩说明](DEMO.md)列出选角、视角和键位。两名角色的动作、武器、普通攻击距离和节奏不同，技能共用训练场规则。场内有一座攻击塔和五枚晶石，击破后可重开或重新选人。
 
-- WASD 移动，鼠标瞄准，左键折枝，Q 掠雪，E 听雪，F 留冬，R 千羽归霁。空格闪避，Esc 暂停，Enter 重开。
-- 不用格挡也可积雪。F 命中、Q 命中、普攻第四刀命中各得一层；满层重置 Q。下一次 Q 留下回切并消费三层。
-- Core/Duel.cs 是独立的战斗规则。Game/Arena.cs 处理输入、俯视相机、训练靶与角色动作。Game/Effects 读取战斗事件。Tests 包含独立规则断言与 GLB 结构验证。
-- 源工程 ArtSource/CenJi.blend、展示版 ArtSource/CenJi.high.glb 和战斗版 Game/Assets/CenJi.glb。展示版与战斗版共用三张内嵌纹理。Review 仅为离线渲染。动作仍为原型，训练靶和技能特效为验证用占位。
-
-目前验证范围为 Mac 上 .NET 编译、纯逻辑、静态结构和 Blender 回读。Windows 安装、两端引擎内效果、运行与性能均待实测。
+- [纯战斗规则](Core/Duel.cs)以 60 Hz 运行。[输入与角色](Game/Arena.cs)读取战斗结果驱动模型和镜头，[场景](Game/Court.cs)负责光照、庭院和训练靶，[界面](Game/Hud.cs)绘制选角、生命和提示。
+- 运行时使用 Game/Assets 下的 CenJiBattle.glb、RedwingBattle.glb、Garden.glb 和 Court.png。早期 CenJi.glb 保留做离线回归。角色母版、动作源、成品回读与 Windows 截图见[烘焙说明和验收](ArtSource/Court/README.md)。
+- Windows 的 `play.cmd -Verify` 会打开游戏、模拟输入、保存截图到 Dist 并退出。仅在用户明确选择启动时执行。Mac 本轮未经实机验证。
