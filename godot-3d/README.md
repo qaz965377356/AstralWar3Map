@@ -1,14 +1,16 @@
 # 星穹回廊 3D · 岑霁训练场
 
+[角色建模最低标准](Docs/角色建模最低标准.md) · [验收记录模板](Docs/角色建模验收模板.md) · [项目视觉基准与岑霁复盘](Docs/岑霁建模复盘.md)
+
 [岑霁独立静态精模与同机位新旧对照](ArtSource/Atelier/README.md) · [查看精模](Review/Atelier/Atelier.png) · [站姿与腿长对照](Review/Atelier/Stance.png)
 
 [岑霁行走新旧对照](Review/Motion/Walk-01-02.mp4) · [岑霁基础动作说明](ArtSource/Motion/README.md) · [动作短片](Review/Motion/CenJi.mp4) · [四个关键姿势](Review/Motion/Keys.png) · [战斗俯角](Review/Motion/Overhead.png)
 
 Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)，不需要魔兽资源。当前里程碑是首位角色与训练场骨架，尚未实现正式肉鸽关卡、完整 Boss、美术场景、多人或存档。
 
-![从岑霁高模 GLB 的实际网格渲染](Review/Lineup.png)
+![岑霁 V6 静态精模，展示母版](Review/Atelier/Atelier.png)
 
-[战斗版近景](Review/Battle/Portrait.png) · [格挡](Review/Battle/Guard.png) · [战斗视距](Review/Battle/AtScale.png) · [建模、特效及场景流程](Docs/制作与验收.md) · [环境说明](Tools/README.md)
+训练场仍使用早期战斗原型。[原型展示](Review/Lineup.png) · [战斗版近景](Review/Battle/Portrait.png) · [格挡](Review/Battle/Guard.png) · [战斗视距](Review/Battle/AtScale.png) · [建模、特效及场景流程](Docs/制作与验收.md) · [环境说明](Tools/README.md)
 
 ## 两台电脑
 
