@@ -5,7 +5,7 @@ from math import cos, sin, pi, tau, sqrt
 from mathutils import Vector as V, Matrix as M
 from retarget import (
     FPS, CLIP_FRAMES, VELOCITY, rot, at, align, clamp, ease, mix_rot,
-    spline, three_beat, sample_mocap, solve_leg_toe, foot_locomotion,
+    spline, roll_weight, strike_body, solve_arm, aim_grip, sample_mocap, solve_leg_toe, foot_locomotion,
 )
 
 RED = {}
@@ -149,16 +149,15 @@ def _solve_hips_drop(pelvis, shift, base_drop, feet):
     return drop
 
 
-def _apply_blade(d, blade_local_rot):
-    """Attach Blade at HandR grip with optional wrist-flick offset and ground safety."""
-    grip = R['Blade']
-    base_m = d['HandR'] @ at(grip, blade_local_rot)
-    tip_z = (base_m @ BLADE_TIP_REST).z
-    if tip_z < 0.03:
-        # Gently pitch blade upward if low sweep approaches stone floor.
-        lift_deg = min(35.0, (0.03 - tip_z) * 95.0)
-        base_m = d['HandR'] @ at(grip, rot(x=lift_deg) @ blade_local_rot)
-    d['Blade'] = base_m
+def _scabbard(d, sway, effort):
+    # The sheath shares the left palm weights. Keep its full length outboard:
+    # elbow absorbs torso yaw, mouth above and outside the skirt.
+    shoulder = d['ShoulderL'] @ R['ArmL']
+    x = max(.355, shoulder.x + .202) + .049 * effort
+    wrist = V((x, shoulder.y - .106 + .064 * sway, shoulder.z - .382 + .048 * effort))
+    solve_arm(d, R, 'L', wrist)
+    d['HandL'] = at(R['HandL'], rot(6 + 13 * effort + 5 * sway, -6, -7),
+                    d['ForeL'] @ R['HandL'])
 
 
 def _locomotion_and_base(clip, t):
@@ -215,6 +214,7 @@ def _locomotion_and_base(clip, t):
             (0.88,  0.016, 0.055,  9.0,   4.0, -2.0, 0.22,  0.14),
             (1.00,  0.000, 0.020,  6.0,   6.0,  0.0, 0.00,  0.00),
         ])
+        shift, drop, lean, turn = roll_weight(mc, t, shift, drop, lean, turn)
         twist = 0.40 * turn
     elif guard:
         # Crisp katana parry guard: deep coiled footing, blade diagonally across chest
@@ -233,7 +233,7 @@ def _locomotion_and_base(clip, t):
         twist = -8.0 + 1.6 * sway + 0.22 * bm['Hips'][2]
         turn = 10.0 + 2.4 * sway + 0.28 * bm['Chest'][2]
         tilt = -1.2 * breath
-        shift = clamp(hip_osc[0] * 0.65, -0.012, 0.012) + 0.008 * breath
+        shift = .037 + clamp(hip_osc[0] * 0.65, -0.012, 0.012) + 0.008 * breath
         drop = 0.026 + 0.006 * (1.0 - cos(phase)) - clamp(hip_osc[2] * 0.45, -0.006, 0.006)
         flare = 0.0
 
@@ -248,6 +248,7 @@ def _locomotion_and_base(clip, t):
                 side, u, clip, CLIP_FRAMES[clip], heel, toe, 0.112, stance_x,
                 toe_out_deg=TOE_OUT[side], walk_flat=WALK_FLAT, walk_off=WALK_OFF,
                 run_contact=RUN_CONTACT, step_lift_scale=1.02 if running else 0.96,
+                toe_hinge=R['Toe' + side] - R['Foot' + side],
                 toe_flex_scale=0.92,
             )
         elif dodge:
@@ -275,7 +276,7 @@ def _locomotion_and_base(clip, t):
             feet[side] = (R['Foot' + side] + off, rot(0, 0, -8 if s > 0 else 12), 0.0)
         else:
             # Grounded martial idle foot placement
-            feet[side] = (R['Foot' + side].copy(), rot(), 0.0)
+            feet[side] = (R['Foot' + side] + V((.027 * s, .07 * s, 0)), rot(), 0.0)
 
     drop = _solve_hips_drop(pelvis, shift, drop, feet)
     d = {'Root': M.Identity(4)}
@@ -303,165 +304,57 @@ def _locomotion_and_base(clip, t):
         R['SkirtF'], rot(-64.0 * max_fwd - 4.0 * effort, 0.0, 0.0))
     d['SkirtB'] = d['Hips'] @ at(R['SkirtB'], rot(52.0 * max_back + 14.0 * effort + 5.0 * flare, 0.0, 0.0))
 
-    # Clavicle-driven katana & scabbard arms
+    d['ShoulderL'] = d['Chest'] @ at(R['ShoulderL'], rot(2 * effort, 2, -4 * effort))
+    d['ShoulderR'] = d['Chest'] @ at(R['ShoulderR'], rot(-6 * effort, -5 * effort, -5 * swing))
+    _scabbard(d, swing if moving else .32 * sway, effort)
+    centre = d['Chest'] @ R['Chest']
     if guard:
-        # Left hand keeps scabbard naturally tucked along left hip; right hand holds katana diagonally forward-left
-        d['ShoulderL'] = d['Chest'] @ at(R['ShoulderL'], rot(2.0, 2.0, -4.0))
-        d['ArmL'] = d['ShoulderL'] @ at(R['ArmL'], rot(10.0 - 1.2 * breath, -6.0, -6.0))
-        d['ForeL'] = d['ArmL'] @ at(R['ForeL'], rot(-20.0 - 1.5 * breath, 0.0, 6.0))
-        d['HandL'] = d['ForeL'] @ at(R['HandL'], rot(12.0, 0.0, 4.0))
-
-        d['ShoulderR'] = d['Chest'] @ at(R['ShoulderR'], rot(-8.0, -8.0, -10.0))
-        d['ArmR'] = d['ShoulderR'] @ at(R['ArmR'], rot(-38.0 - 1.8 * breath, 18.0, 6.0))
-        d['ForeR'] = d['ArmR'] @ at(R['ForeR'], rot(-30.0 - 1.5 * breath, 0.0, 14.0))
-        d['HandR'] = d['ForeR'] @ at(R['HandR'], rot(-54.0, -44.0, 24.0))
-        _apply_blade(d, rot(-18.0, -18.0, 24.0))
-        return d
-
-    for side, s in [('L', 1), ('R', -1)]:
-        # Left hand holds scabbard; right hand sweeps katana back on sprint!
-        clav_z = s * (6.0 * swing + 4.0 * effort)
-        clav_x = -3.0 * effort + (3.0 * swing if s > 0 else -2.0 * swing)
-        d['Shoulder' + side] = d['Chest'] @ at(R['Shoulder' + side], rot(clav_x, -s * 3.0 * effort, clav_z))
-        if running:
-            if s < 0:  # Katana arm swept back & ready
-                a_r = (32.0 - 14.0 * swing, 14.0, -10.0)
-                f_r = (-34.0 - 6.0 * swing, 0.0, -8.0)
-                h_r = (58.0 - 8.0 * swing, -10.0, -12.0)
-            else:      # Scabbard arm pumping forward/back with balance
-                a_r = (-10.0 + 34.0 * swing, -10.0, 6.0)
-                f_r = (-42.0 + 18.0 * cos(phase - 0.35), 0.0, 8.0)
-                h_r = (16.0 - 12.0 * swing, 0.0, 4.0)
-        elif walking:
-            if s < 0:
-                a_r = (10.0 - 14.0 * swing, 6.0, -4.0)
-                f_r = (-18.0 - 8.0 * cos(phase - 0.25), 0.0, 0.0)
-                h_r = (26.0 - 8.0 * cos(phase - 0.45), -4.0, -4.0)
-            else:
-                a_r = (4.0 + 22.0 * swing, -5.0, 2.0)
-                f_r = (-16.0 + 16.0 * cos(phase - 0.3), 0.0, 4.0)
-                h_r = (12.0 - 10.0 * cos(phase - 0.5), 0.0, 0.0)
-        elif dodge:
-            if s < 0:
-                a_r = (26.0 * effort, 16.0 * effort, -14.0 * effort)
-                f_r = (-44.0 * effort, 0.0, -12.0 * effort)
-                h_r = (62.0 * effort, -14.0 * effort, -16.0 * effort)
-            else:
-                a_r = (-22.0 * effort, -24.0 * effort, 18.0 * effort)
-                f_r = (-36.0 * effort, 0.0, 12.0 * effort)
-                h_r = (20.0 * effort, 0.0, 8.0 * effort)
-        else:
-            # Poised martial Idle
-            if s < 0:
-                a_r = (6.0 + 1.4 * breath, 5.0 + 0.8 * breath, -4.0)
-                f_r = (-14.0 - 2.2 * breath, 0.0, -2.0)
-                h_r = (14.0 + 2.5 * sway, -4.0, -3.0)
-            else:
-                a_r = (2.0 - 1.2 * breath, -4.0 - 0.8 * breath, 3.0)
-                f_r = (-12.0 - 1.8 * breath, 0.0, 3.0)
-                h_r = (8.0 + 1.5 * breath, 0.0, 2.0)
-
-        d['Arm' + side] = d['Shoulder' + side] @ at(R['Arm' + side], rot(*a_r))
-        d['Fore' + side] = d['Arm' + side] @ at(R['Fore' + side], rot(*f_r))
-        d['Hand' + side] = d['Fore' + side] @ at(R['Hand' + side], rot(*h_r))
-
-    blade_off = rot(12.0 * effort + (3.0 * sway if not moving else 0.0), 0.0, -8.0 * effort)
-    _apply_blade(d, blade_off)
+        target = (-.218, -.43, -.086 + .014 * breath)
+        yaw, pitch = 34, 48 + 2 * sway
+    elif running:
+        target = (-.435, .116 - .105 * swing, -.248 + .038 * swing)
+        yaw, pitch = -136 + 7 * swing, -32 + 4 * sway
+    elif walking:
+        target = (-.348, -.114 - .112 * swing, -.304 + .018 * breath)
+        yaw, pitch = -49 - 8 * swing, -48 + 5 * sway
+    elif dodge:
+        target = (-.197 - .266 * effort, -.344 + .369 * effort, -.124 - .08 * effort)
+        yaw, pitch = -42 - 80 * effort, -16 - 5 * effort
+    else:
+        # Sword in front, sheath relaxed behind the weight-bearing hip.
+        target = (-.197 + .014 * sway, -.344 - .022 * breath, -.124 + .018 * breath)
+        yaw, pitch = -42 + 4 * sway, -16 + 3 * breath
+    solve_arm(d, R, 'R', centre + V(target))
+    aim_grip(d, R, 'Blade', BLADE_VEC_REST, yaw, pitch)
     return d
 
 
+# Tip directions and relative wrist targets for descending cut, rising return,
+# cross-cut and overhead finish. The carry pose is shared by adjacent takes.
+_CARRY = ((-.29, -.29, -.14, -37, -17), (.11, -.405, -.205, 35, -30),
+          (-.37, -.27, .10, -51, 25), (.10, -.398, -.038, 40, 4),
+          (-.23, -.29, -.205, -18, -35))
+_CUTS = (
+    ('Sword_Attack_Rig', (.18, .38, .49), -29, 43, .067,
+     (-.43, -.22, .27, -48, 51), (.135, -.459, -.144, 42, -26)),
+    ('Punch_Cross_Rig', (.17, .38, .49), 42, -20, .062,
+     (.17, -.405, -.186, 46, -38), (-.473, -.31, .16, -49, 36)),
+    ('Punch_Jab_Rig', (.21, .405, .53), -42, 51, .076,
+     (-.55, -.085, 0, -76, -8), (.226, -.422, .018, 64, 5)),
+    ('Sword_Attack_Rig', (.26, .46, .60), -18, 31, .105,
+     (-.30, -.39, .355, -17, 57), (-.082, -.546, -.179, 9, -37)),
+)
+
+
 def _slash(clip, t):
-    """4-stage differentiated crimson katana combo (连斩 1~4) with independent Blade flick."""
-    d = _locomotion_and_base('Idle', 0.0)
-
-    if clip == 'Slash1':
-        # 1st hit: High-right to low-left brisk diagonal kesa-giri cut; scabbard stays tucked back-left!
-        mc = sample_mocap('Sword_Attack_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.20, hit=0.38, hold=0.50)
-        hip_drop = 0.095 * load + 0.025 * max(0.0, sw)
-        hip_shift = 0.042 * sw
-        hip_yaw = -22.0 * (1.0 - max(0.0, sw)) * load + 30.0 * sw
-        chest_yaw = -30.0 * (1.0 - max(0.0, sw)) * load + 48.0 * sw + 0.10 * mc['bones']['Chest'][2] * load
-        lean = 14.0 * load + 8.0 * sw
-        arm_r = (-70.0 * load + 32.0 * sw, 24.0 * load - 8.0 * sw, -30.0 * load + 58.0 * sw)
-        fore_r = (-38.0 * load + 20.0 * sw, 0.0, 16.0 * sw)
-        hand_r = (-58.0 * load - 14.0 * sw, -22.0 * load - 18.0 * sw, 46.0 * sw)
-        blade_r = (14.0 * sw, -10.0 * sw, 22.0 * sw)
-        arm_l = (16.0 * load + 10.0 * sw, -8.0 * load, -10.0 * load)
-        step_l = V((0.06 * load, -0.16 * load, 0.0))
-        step_r = V((-0.05 * load, 0.10 * load, 0.0))
-    elif clip == 'Slash2':
-        # 2nd hit: Low-left to high-right reverse rising slash (反手上挑)
-        mc = sample_mocap('Punch_Cross_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.19, hit=0.37, hold=0.49)
-        hip_drop = 0.082 * load - 0.025 * max(0.0, sw)
-        hip_shift = -0.050 * sw
-        hip_yaw = 26.0 * load - 40.0 * sw
-        chest_yaw = 34.0 * load - 60.0 * sw + 0.12 * mc['bones']['Chest'][2] * load
-        lean = 12.0 * load - 10.0 * sw
-        arm_r = (-32.0 * load - 58.0 * sw, -16.0 * load + 34.0 * sw, 46.0 * load - 76.0 * sw)
-        fore_r = (-50.0 * load + 26.0 * sw, -10.0 * load, -24.0 * sw)
-        hand_r = (-80.0 * load + 24.0 * sw, 22.0 * sw, -54.0 * sw)
-        blade_r = (-22.0 * sw, 16.0 * sw, -28.0 * sw)
-        arm_l = (12.0 * load - 10.0 * sw, -10.0 * load, -8.0 * load)
-        step_l = V((0.04 * load, 0.08 * load, 0.0))
-        step_r = V((-0.06 * load, -0.16 * load, 0.0))
-    elif clip == 'Slash3':
-        # 3rd hit: Wide horizontal iaido waist sweep — blade pitched cleanly across front camera plane!
-        mc = sample_mocap('Sword_Attack_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.23, hit=0.40, hold=0.53)
-        hip_drop = 0.120 * load
-        hip_shift = 0.050 * sw
-        hip_yaw = -28.0 * (1.0 - max(0.0, sw)) * load + 32.0 * sw
-        chest_yaw = -34.0 * (1.0 - max(0.0, sw)) * load + 44.0 * sw
-        lean = 14.0 * load + 4.0 * sw
-        # Keep right arm forward-outward with katana sweeping horizontally across front-left!
-        arm_r = (-34.0 * load - 6.0 * sw, 32.0 * load + 8.0 * sw, -28.0 * load + 42.0 * sw)
-        fore_r = (-22.0 * load, 0.0, 14.0 * sw)
-        hand_r = (-24.0 * load, -20.0 * load, 26.0 * sw)
-        blade_r = (66.0 * load, -22.0 * load, 18.0 * sw)
-        arm_l = (18.0 * load + 10.0 * sw, -10.0 * load, -12.0 * load)
-        step_l = V((0.12 * load, -0.22 * load, 0.0))
-        step_r = V((-0.10 * load, 0.16 * load, 0.015 * max(0.0, sw)))
-    else:
-        # Slash4: Athletic wide-stance martial front-lunge overhead heavy cleave!
-        mc = sample_mocap('Sword_Attack_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.28, hit=0.45, hold=0.62)
-        hop = 0.032 * max(0.0, -sw)
-        hip_drop = 0.05 * load - hop + 0.130 * max(0.0, sw)
-        hip_shift = 0.020 * sw
-        hip_yaw = -16.0 * (1.0 - max(0.0, sw)) * load + 22.0 * sw
-        chest_yaw = -22.0 * (1.0 - max(0.0, sw)) * load + 34.0 * sw
-        lean = -12.0 * max(0.0, -sw) + 24.0 * max(0.0, sw)
-        arm_r = (-118.0 * max(0.0, -sw) - 24.0 * max(0.0, sw) - 20.0 * load,
-                 22.0 * load, 22.0 * sw)
-        fore_r = (-44.0 * max(0.0, -sw) - 8.0 * max(0.0, sw), 0.0, 10.0 * sw)
-        hand_r = (-64.0 * load - 20.0 * max(0.0, sw), -16.0 * load, 28.0 * sw)
-        blade_r = (-18.0 * max(0.0, -sw) + 26.0 * max(0.0, sw), 0.0, 14.0 * sw)
-        arm_l = (20.0 * load + 12.0 * max(0.0, sw), -10.0 * load, -10.0 * load)
-        step_l = V((0.14 * load, -0.26 * load, 0.025 * max(0.0, -sw)))
-        step_r = V((-0.14 * load, 0.20 * load, 0.015 * max(0.0, sw)))
-
-    pelvis = rot(5.0 * load, -3.0 * sw, hip_yaw)
-    feet = {
-        'L': (R['FootL'] + step_l, rot(0, 0, -6.0 * load), -5.0 * load if step_l.z > 0.005 else 0.0),
-        'R': (R['FootR'] + step_r, rot(0, 0, 10.0 * load), -6.0 * load if step_r.z > 0.005 else 0.0),
-    }
-    hip_drop = _solve_hips_drop(pelvis, hip_shift, hip_drop, feet)
-    d['Hips'] = M.Translation((hip_shift, -0.055 * load, -hip_drop)) @ at(R['Hips'], pelvis)
-    d['Spine'] = d['Hips'] @ at(R['Spine'], rot(lean * 0.54, -3.5 * sw, (chest_yaw - hip_yaw) * 0.55))
-    d['Chest'] = d['Spine'] @ at(R['Chest'], rot(lean * 0.46, -2.5 * sw, (chest_yaw - hip_yaw) * 0.45))
-    d['Neck'] = d['Chest'] @ at(R['Neck'], rot(-lean * 0.36, 0.0, -chest_yaw * 0.38))
-    d['Head'] = d['Neck'] @ at(R['Head'], rot(-lean * 0.34, 2.5 * sw, -chest_yaw * 0.42))
+    i = int(clip[-1]) - 1
+    ref, timing, coil, hit, depth, start, end = _CUTS[i]
+    d, knees, arc, load, lag, *_ = strike_body(R, TOE_OUT, clip, t, ref, timing, coil, hit, depth, 1.07)
     d['Hair'] = d['Head'] @ at(R['Hair'], rot(24.0 * load + 18.0 * abs(lag), -22.0 * lag, -24.0 * lag))
     d['Ends'] = d['Hair'] @ at(R['Ends'], rot(18.0 * abs(lag), -26.0 * lag, -18.0 * lag))
 
-    knees = {}
     for side, s in [('L', 1), ('R', -1)]:
-        pos, ang, tb = feet[side]
-        # Outward athletic knee poles prevent any knock-kneed crouch during Slash4!
-        knee = solve_leg_toe(d, R, side, pos, ang, tb, pole=V((0.28 if s > 0 else -0.28, -1.0, 0.0)))
-        knees[side] = knee
+        knee = knees[side]
         fwd = max(0.0, -knee.y)
         lift = ease(fwd / 0.34)
         d['Skirt' + side] = d['Hips'] @ M.Translation((0.018 * s * load, -0.025 * lift, 0.036 * lift)) @ at(
@@ -472,16 +365,10 @@ def _slash(clip, t):
         R['SkirtF'], rot(-62.0 * max_fwd - 8.0 * load, -8.0 * lag, 0.0))
     d['SkirtB'] = d['Hips'] @ at(R['SkirtB'], rot(46.0 * max_back + 18.0 * load + 14.0 * abs(lag), -12.0 * lag, 0.0))
 
-    d['ShoulderL'] = d['Chest'] @ at(R['ShoulderL'], rot(2.0 * load, 2.0 * load, -6.0 * load))
-    d['ArmL'] = d['ShoulderL'] @ at(R['ArmL'], rot(*arm_l))
-    d['ForeL'] = d['ArmL'] @ at(R['ForeL'], rot(-18.0 * load, 0.0, 8.0 * load))
-    d['HandL'] = d['ForeL'] @ at(R['HandL'], rot(12.0 * load, 0.0, 4.0 * load))
-
-    d['ShoulderR'] = d['Chest'] @ at(R['ShoulderR'], rot(-12.0 * load, -10.0 * load, 16.0 * sw))
-    d['ArmR'] = d['ShoulderR'] @ at(R['ArmR'], rot(*arm_r))
-    d['ForeR'] = d['ArmR'] @ at(R['ForeR'], rot(*fore_r))
-    d['HandR'] = d['ForeR'] @ at(R['HandR'], rot(*hand_r))
-    _apply_blade(d, rot(*blade_r))
+    _scabbard(d, lag, load)
+    x, y, z, yaw, pitch = arc(_CARRY[i], start, end, _CARRY[i + 1])
+    solve_arm(d, R, 'R', d['Chest'] @ R['Chest'] + V((x, y, z)))
+    aim_grip(d, R, 'Blade', BLADE_VEC_REST, yaw, pitch)
     return d
 
 

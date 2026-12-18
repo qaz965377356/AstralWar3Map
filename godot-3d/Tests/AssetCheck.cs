@@ -81,7 +81,7 @@ static class AssetCheck
                 Hero.NineTail => [
                     "EarL", "EarR", "HairL", "HairEndL", "HairR", "HairEndR",
                     "SleeveL", "SleeveEndL", "SleeveR", "SleeveEndR",
-                    "RibbonL", "RibbonEndL", "RibbonR", "RibbonEndR",
+                    "RibbonL", "RibbonMidL", "RibbonEndL", "RibbonR", "RibbonMidR", "RibbonEndR",
                     "SkirtF", "SkirtB", "SkirtL", "SkirtR",
                     "Tail01", "Tail02", "Tail03", "Tail04"
                 ],
@@ -95,6 +95,35 @@ static class AssetCheck
                 string clipName = clip.GetProperty("name").GetString()!;
                 int frames = BattleClips[clipName];
                 bool isLoop = LoopClips.Contains(clipName);
+                // Compare each local key to the GLB bind pose. Checking only the
+                // first key would miss a displaced joint held for the whole clip.
+                foreach (var channel in clip.GetProperty("channels").EnumerateArray())
+                {
+                    var target = channel.GetProperty("target");
+                    if (target.GetProperty("path").GetString() != "translation") continue;
+                    var node = nodes[target.GetProperty("node").GetInt32()];
+                    var bone = node.GetProperty("name").GetString()!;
+                    if (bone == "Hips" || bone.StartsWith("Skirt") || bone.StartsWith("Sleeve")) continue;
+                    var sampler = clip.GetProperty("samplers")[channel.GetProperty("sampler").GetInt32()];
+                    var track = access[sampler.GetProperty("output").GetInt32()];
+                    Require(track.GetProperty("type").GetString() == "VEC3" &&
+                        track.GetProperty("componentType").GetInt32() == 5126 &&
+                        track.GetProperty("count").GetInt32() == frames + 1, $"{clipName} {bone} translation format");
+                    int start = Offset(views[track.GetProperty("bufferView").GetInt32()]) + Offset(track);
+                    bool hasRest = node.TryGetProperty("translation", out var rest);
+                    for (int key = 0; key <= frames; key++)
+                    {
+                        float distance2 = 0;
+                        for (int axis = 0; axis < 3; axis++)
+                        {
+                            float delta = BitConverter.ToSingle(data, start + (key * 3 + axis) * 4)
+                                - (hasRest ? rest[axis].GetSingle() : 0);
+                            distance2 += delta * delta;
+                        }
+                        if (distance2 > .01f * .01f)
+                            throw new InvalidDataException($"{hero} {clipName} frame {key} {bone} local displacement {MathF.Sqrt(distance2) * 1000:F2} mm > 10 mm");
+                    }
+                }
                 foreach (var sampler in clip.GetProperty("samplers").EnumerateArray())
                 {
                     var times = access[sampler.GetProperty("input").GetInt32()];

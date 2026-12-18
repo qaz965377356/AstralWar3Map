@@ -13,6 +13,12 @@ window/stretch/mode="canvas_items"
 [dotnet]
 project/assembly_name="Astral"
 
+[importer_defaults]
+
+scene={
+"gltf/embedded_image_handling": 3
+}
+
 [physics]
 common/physics_ticks_per_second=60
 

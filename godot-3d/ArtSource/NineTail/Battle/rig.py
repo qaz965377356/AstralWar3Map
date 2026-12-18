@@ -7,7 +7,7 @@ from math import cos, sin, pi, tau, sqrt
 from mathutils import Vector as V, Matrix as M
 from retarget import (
     FPS, CLIP_FRAMES, VELOCITY, rot, at, align, clamp, ease, mix_rot,
-    spline, three_beat, sample_mocap, solve_leg_toe, foot_locomotion,
+    spline, roll_weight, strike_body, solve_arm, sample_mocap, solve_leg_toe, foot_locomotion,
 )
 
 # 42-bone expressive fairy-fox skeleton
@@ -62,11 +62,10 @@ _j('SkirtB', 'Hips', (0, 0.0, 1.225), (0, 0.195, 0.935))
 _j('SkirtL', 'Hips', (0, 0.0, 1.225), (0.245, 0.015, 0.935))
 _j('SkirtR', 'Hips', (0, 0.0, 1.225), (-0.245, 0.015, 0.935))
 
-_j('RibbonL', 'Hips', (0.115, 0.170, 1.160), (0.180, 0.240, 0.680))
-_j('RibbonEndL', 'RibbonL', (0.180, 0.240, 0.680), (0.270, 0.340, 0.140))
-_j('RibbonR', 'Hips', (-0.115, 0.170, 1.160), (-0.180, 0.240, 0.680))
-_j('RibbonEndR', 'RibbonR', (-0.180, 0.240, 0.680), (-0.270, 0.340, 0.140))
-
+for side, s in [('L', 1), ('R', -1)]:
+    _j('Ribbon' + side, 'Hips', (.115*s, .17, 1.16), (.163*s, .22, .835))
+    _j('RibbonMid' + side, 'Ribbon' + side, (.163*s, .22, .835), (.212*s, .28, .49))
+    _j('RibbonEnd' + side, 'RibbonMid' + side, (.212*s, .28, .49), (.270*s, .34, .14))
 _j('Tail01', 'Hips', (0, 0.115, 1.215), (0, 0.215, 1.075))
 _j('Tail02', 'Tail01', (0, 0.215, 1.075), (0, 0.278, 0.895))
 _j('Tail03', 'Tail02', (0, 0.278, 0.895), (0, 0.375, 0.725))
@@ -166,7 +165,8 @@ def weights(i, p):
         if z > 1.245:
             return between('Fore' + side, 'Arm' + side, (z - 1.245) / 0.135)
         # Below elbow: separate forearm sleeve tube (front/high) vs deep hanging pouch (low/rear)
-        pouch = ease((1.16 - z) / 0.17)
+        # Preserve the cuff around the wrist while freeing the hanging silk.
+        pouch = ease((1.205 - z) / .19) * (1 - .88 * ease((.015 - y) / .073) * ease((z - .89) / .13))
         if pouch < 0.02:
             return {'Fore' + side: 1.0}
         if z > 0.93:
@@ -199,7 +199,9 @@ def weights(i, p):
         side = 'L' if x >= 0 else 'R'
         if z > 1.04:
             return between('Ribbon' + side, 'Hips', (z - 1.04) / 0.18)
-        return between('RibbonEnd' + side, 'Ribbon' + side, (z - 0.56) / 0.34)
+        if z > .66:
+            return between('RibbonMid' + side, 'Ribbon' + side, (z - .66) / .34)
+        return between('RibbonEnd' + side, 'RibbonMid' + side, (z - .32) / .34)
     if i == 15:
         # 4-segment giant plush snow-white fox tail (smooth blend along spine Y/Z)
         # Root at y=0.115,z=1.215 -> tip at y=0.496,z=0.658
@@ -284,20 +286,19 @@ def _apply_secondary(d, phase, effort, lean, twist, turn, tilt, flare, knees,
                 -10.0 * sleeve_lag),
         )
 
-    # Furisode wide hanging sleeve wings (clean downward gravity trail, never clipping into torso/tail)
+    # The upper seam follows the forearm. Resolve gravity in world space around
+    # that moving seam so raising the palm does not raise the whole hanging panel.
     for side, s in [('L', 1), ('R', -1)]:
-        d['Sleeve' + side] = d['Fore' + side] @ at(
-            N['Sleeve' + side],
-            rot(14.0 * effort + 3.5 * breath + 10.0 * abs(sleeve_lag),
-                s * (8.0 * effort + 3.0 * sway) - 10.0 * sleeve_lag,
-                -8.0 * sleeve_lag),
-        )
-        d['SleeveEnd' + side] = d['Sleeve' + side] @ at(
-            N['SleeveEnd' + side],
-            rot(10.0 * effort + 4.5 * sin(phase - 1.1) + 8.0 * abs(sleeve_lag),
-                -12.0 * sleeve_lag + 3.0 * breath,
-                -6.0 * sleeve_lag),
-        )
+        seam = N['Sleeve' + side]
+        anchor = d['Fore' + side] @ seam
+        clear = ease((.32 - s * anchor.x) / .21)
+        flare_out = 6 * effort + 21 * clear
+        drift = 6 * sin(phase - .85 + .32 * s) - 8 * sleeve_lag
+        silk = rot(7 * effort + 4 * sway, -s * flare_out + drift, -turn * .17)
+        d['Sleeve' + side] = at(seam, silk, anchor)
+        hem = N['SleeveEnd' + side]
+        trail = rot(12 * effort + 6 * sin(phase - 1.4), -s * flare_out * .48 + drift * 1.4, -13 * sleeve_lag)
+        d['SleeveEnd' + side] = at(hem, trail, d['Sleeve' + side] @ hem)
 
     # 4-panel unified kimono skirt (concentric waist-center pivots keep all 3 layers cleanly nested!)
     max_fwd = max(0.0, -knees['L'].y, -knees['R'].y)
@@ -310,32 +311,36 @@ def _apply_secondary(d, phase, effort, lean, twist, turn, tilt, flare, knees,
     d['SkirtF'] = d['Hips'] @ at(N['SkirtF'], rot(-34.0 * max_fwd - 3.0 * effort, -3.0 * sleeve_lag, 0.0))
     d['SkirtB'] = d['Hips'] @ at(N['SkirtB'], rot(28.0 * max_back + 8.0 * effort + 3.0 * flare, -5.0 * sleeve_lag, 0.0))
 
-    # Twin long rear crimson-gold streamers: graceful 24..42 deg downward-back sweep (never underground, never upward horns!)
-    r_lift = clamp(24.0 * effort + ribbon_lift * 0.55 + (6.0 if effort > 0.05 else 0.0), 0.0, 34.0)
+    # Three phased bends keep an S-curve in each streamer's silhouette.
+    lift = 24 * effort + .55 * ribbon_lift
     for side, s in [('L', 1), ('R', -1)]:
-        d['Ribbon' + side] = d['Hips'] @ at(
-            N['Ribbon' + side],
-            rot(r_lift + 2.5 * sin(phase - 0.5 + 0.3 * s) + 2.0 * flare,
-                -s * (4.0 * effort + 2.5 * sway) - 10.0 * sleeve_lag,
-                -twist * 0.32 - 10.0 * sleeve_lag),
-        )
-        d['RibbonEnd' + side] = d['Ribbon' + side] @ at(
-            N['RibbonEnd' + side],
-            rot(r_lift * 0.28 + 3.0 * sin(phase - 1.35 + 0.3 * s) + 2.0 * flare,
-                -12.0 * sleeve_lag + 2.5 * sway,
-                -8.0 * sleeve_lag),
-        )
+        wave = phase + s * .62
+        d['Ribbon' + side] = d['Hips'] @ at(N['Ribbon' + side],
+            rot(lift + 7 * sin(wave), -s * (5 + 8 * effort), -twist * .55))
+        d['RibbonMid' + side] = d['Ribbon' + side] @ at(N['RibbonMid' + side],
+            rot(-16 * effort + 15 * sin(wave - 1.2), 8 * sin(wave - 1) - 12 * sleeve_lag, -7 * sleeve_lag))
+        d['RibbonEnd' + side] = d['RibbonMid' + side] @ at(N['RibbonEnd' + side],
+            rot(22 * effort + 19 * sin(wave - 2.6), -11 * sin(wave - 2.3), -9 * sleeve_lag))
+        # Raise the chain as a whole around the sewn anchor when the pelvis
+        # sinks on landing. Keep the three phased bends and all local lengths.
+        root = d['Hips'] @ N['Ribbon' + side]
+        bottom = d['RibbonEnd' + side] @ V((s * .24, .376, .071))
+        if bottom.z < .055:
+            correction = at(root, rot(85 * (.055 - bottom.z)))
+            for segment in ('Ribbon', 'RibbonMid', 'RibbonEnd'):
+                d[segment + side] = correction @ d[segment + side]
 
-    # 4-segment plush snow-white fox tail: travelling S-wave lag from base to silver tip!
-    t_base_p = 10.0 * effort + tail_pitch * 0.65 + 3.0 * sin(phase - 0.25)
-    t_base_y = -twist * 0.45 + tail_yaw + 6.5 * sin(phase - 0.30)
-    d['Tail01'] = d['Hips'] @ at(N['Tail01'], rot(t_base_p, t_base_y * 0.35, t_base_y))
-    d['Tail02'] = d['Tail01'] @ at(N['Tail02'], rot(6.0 * effort + tail_pitch * 0.35 + 4.0 * sin(phase - 0.95),
-                                                    t_base_y * 0.25, tail_yaw * 0.65 + 8.5 * sin(phase - 1.05)))
-    d['Tail03'] = d['Tail02'] @ at(N['Tail03'], rot(4.0 * effort + tail_pitch * 0.20 + 5.0 * sin(phase - 1.65),
-                                                    0.0, tail_yaw * 0.55 + 10.5 * sin(phase - 1.75)))
-    d['Tail04'] = d['Tail03'] @ at(N['Tail04'], rot(2.0 * effort + 5.5 * sin(phase - 2.35),
-                                                    0.0, tail_yaw * 0.45 + 11.5 * sin(phase - 2.45)))
+    # Rotate the base out of the torso silhouette. The tip follows without
+    # folding back on the root when the pelvis turns through a wide sweep.
+    sweep = tail_yaw + 7 * sin(phase - .3)
+    d['Tail01'] = d['Hips'] @ at(N['Tail01'],
+        rot(12 * effort + tail_pitch * .54, sweep * .51, sweep * .64 - twist))
+    d['Tail02'] = d['Tail01'] @ at(N['Tail02'],
+        rot(tail_pitch * .28 + 6 * sin(phase - .95), sweep * .22, .15 * sweep + 6 * sway))
+    d['Tail03'] = d['Tail02'] @ at(N['Tail03'],
+        rot(8 * effort + 7 * sin(phase - 1.65), 6 * sway, -8 * sleeve_lag))
+    d['Tail04'] = d['Tail03'] @ at(N['Tail04'],
+        rot(8 * sin(phase - 2.35), 7 * sin(phase - 2), 10 * sin(phase - 2.45)))
 
 
 def _locomotion_and_base(clip, t):
@@ -355,7 +360,7 @@ def _locomotion_and_base(clip, t):
     elif guard:
         mc = sample_mocap('Spell_Simple_Idle_Loop_Rig', t)
     else:
-        mc = sample_mocap('Idle_Loop_Rig', t)
+        mc = sample_mocap('Spell_Simple_Idle_Loop_Rig', t)
 
     hip_osc = mc['hip_osc']
     bm = mc['bones']
@@ -380,7 +385,7 @@ def _locomotion_and_base(clip, t):
         twist = clamp(bm['Hips'][2] * 0.42, -12.0, 12.0) - 6.5 * swing
         turn = clamp(bm['Chest'][2] * 0.42, -14.0, 14.0) + 10.0 * swing
         tilt = clamp(bm['Hips'][1] * 0.40, -4.5, 4.5) + 2.2 * sin(phase - 0.55)
-        shift = clamp(hip_osc[0] * 0.78, -0.030, 0.030) + 0.014 * breath
+        shift = -.038 + clamp(hip_osc[0] * 0.78, -0.030, 0.030) + 0.014 * breath
         drop = 0.072 - clamp(hip_osc[2] * 0.46, -0.045, 0.045) + 0.018 * cos(2 * phase - 1.3)
         flare = sin(2 * phase - 1.05)
     elif dodge:
@@ -394,6 +399,7 @@ def _locomotion_and_base(clip, t):
             (0.88,  0.012, 0.038,  4.0,  -3.0, -2.0, 0.20,  0.14),
             (1.00,  0.000, 0.000,  0.0,   0.0,  0.0, 0.00,  0.00),
         ])
+        shift, drop, lean, turn = roll_weight(mc, t, shift, drop, lean, turn)
         twist = 0.42 * turn
     elif guard:
         # Crossed-sleeve spiritual barrier pose, slight side-turn, fox tail curled up protectively
@@ -410,10 +416,10 @@ def _locomotion_and_base(clip, t):
         effort = 0.0
         lean = 1.1 * breath + 0.20 * bm['Chest'][0]
         twist = 2.0 * sway + 0.22 * bm['Hips'][2]
-        turn = 3.2 * sway + 0.30 * bm['Chest'][2]
+        turn = -10 + 3.2 * sway + 0.30 * bm['Chest'][2]
         tilt = -1.2 * breath
-        shift = clamp(hip_osc[0] * 0.78, -0.015, 0.015) + 0.010 * breath
-        drop = 0.004 * (1.0 - cos(phase)) - clamp(hip_osc[2] * 0.50, -0.006, 0.006)
+        shift = -.038 + clamp(hip_osc[0] * 0.78, -0.015, 0.015) + 0.010 * breath
+        drop = .018 + 0.004 * (1.0 - cos(phase)) - clamp(hip_osc[2] * 0.50, -0.006, 0.006)
         flare = 0.0
 
     pelvis = rot(1.5 * effort, tilt * 0.42, twist)
@@ -428,6 +434,7 @@ def _locomotion_and_base(clip, t):
                 side, u, clip, CLIP_FRAMES[clip], heel, toe, 0.135, stance_x,
                 toe_out_deg=TOE_OUT[side], walk_flat=WALK_FLAT, walk_off=WALK_OFF,
                 run_contact=RUN_CONTACT, step_lift_scale=0.98 if running else 0.92,
+                toe_hinge=N['Toe' + side] - N['Foot' + side],
                 toe_flex_scale=0.82,
             )
         elif dodge:
@@ -454,7 +461,7 @@ def _locomotion_and_base(clip, t):
             off = V((0.028, -0.055, 0.0)) if s > 0 else V((-0.028, 0.052, 0.0))
             feet[side] = (N['Foot' + side] + off, rot(0, 0, -6 if s > 0 else 8), 0.0)
         else:
-            feet[side] = (N['Foot' + side].copy(), rot(), 0.0)
+            feet[side] = (N['Foot' + side] + V((.013 * s, -.069 * s, 0)), rot(), 0.0)
 
     drop = _solve_hips_drop(pelvis, shift, drop, feet)
     d = {'Root': M.Identity(4)}
@@ -472,17 +479,11 @@ def _locomotion_and_base(clip, t):
     # Ethereal open-palm arms (no weapon)
     for side, s in [('L', 1), ('R', -1)]:
         if guard:
-            # Asymmetric graceful spiritual ward — right hand raised forward-right, left low-poised, zero stiff paddle!
-            if s < 0:
-                d['ShoulderR'] = d['Chest'] @ at(N['ShoulderR'], rot(-5.0, -4.0, -6.0))
-                d['ArmR'] = d['ShoulderR'] @ at(N['ArmR'], rot(-42.0 - 2.0 * breath, 12.0, -16.0))
-                d['ForeR'] = d['ArmR'] @ at(N['ForeR'], rot(-38.0 - 1.8 * breath, 0.0, -14.0))
-                d['HandR'] = d['ForeR'] @ at(N['HandR'], rot(-18.0, -12.0, -12.0))
-            else:
-                d['ShoulderL'] = d['Chest'] @ at(N['ShoulderL'], rot(-2.0, 2.0, 4.0))
-                d['ArmL'] = d['ShoulderL'] @ at(N['ArmL'], rot(-16.0 - 1.5 * breath, -8.0, 12.0))
-                d['ForeL'] = d['ArmL'] @ at(N['ForeL'], rot(-32.0 - 1.5 * breath, 0.0, 14.0))
-                d['HandL'] = d['ForeL'] @ at(N['HandL'], rot(10.0, 12.0, 8.0))
+            # Stagger wrists in depth: one protects the face, one seals the chest.
+            d['Shoulder' + side] = d['Chest'] @ at(N['Shoulder' + side], rot(-5, 4 * s, -6 * s))
+            target = (.118, -.345, -.014) if s > 0 else (-.082, -.431, .127)
+            solve_arm(d, N, side, d['Chest'] @ N['Chest'] + V(target) + V((0, 0, .009 * breath)),
+                      rot(-23, 16 * s, -16 * s))
         elif running:
             # Swept airy fairy-glider arms angled slightly outward so wide sleeves clear fox tail cleanly!
             d['Shoulder' + side] = d['Chest'] @ at(N['Shoulder' + side], rot(3.0 + 3.0 * s * swing, -s * 5.0, -s * 4.0))
@@ -493,139 +494,62 @@ def _locomotion_and_base(clip, t):
             d['Shoulder' + side] = d['Chest'] @ at(N['Shoulder' + side], rot(2.0 * s * swing, -s * 1.5, s * 3.5 * swing))
             d['Arm' + side] = d['Shoulder' + side] @ at(N['Arm' + side], rot(2.0 + 17.0 * s * swing, -s * 6.0, s * 2.0))
             d['Fore' + side] = d['Arm' + side] @ at(N['Fore' + side], rot(-14.0 + 14.0 * s * cos(phase - 0.30), 0.0, s * 4.0))
-            d['Hand' + side] = d['Fore' + side] @ at(N['Hand' + side], rot(8.0 + 10.0 * s * cos(phase - 0.55), s * 6.0, 0.0))
+            # Maintain finger clearance at the rear limit of the swing.
+            d['Hand' + side] = d['Fore' + side] @ at(N['Hand' + side], rot(-2.0 + 10.0 * s * cos(phase - 0.55), s * 6.0, 0.0))
         elif dodge:
             d['Shoulder' + side] = d['Chest'] @ at(N['Shoulder' + side], rot(-4.0 * effort, -s * 6.0 * effort, s * 10.0 * effort))
             d['Arm' + side] = d['Shoulder' + side] @ at(N['Arm' + side], rot((-18.0 if s > 0 else 28.0) * effort, -s * 24.0 * effort, s * 14.0 * effort))
             d['Fore' + side] = d['Arm' + side] @ at(N['Fore' + side], rot(-28.0 * effort, 0.0, s * 12.0 * effort))
             d['Hand' + side] = d['Fore' + side] @ at(N['Hand' + side], rot(16.0 * effort, s * 14.0 * effort, 0.0))
         else:
-            # Orchid-hand serene Idle with delicate float
-            d['Shoulder' + side] = d['Chest'] @ at(N['Shoulder' + side], rot(1.2 * breath, -s * 1.2 * breath, 0.0))
-            d['Arm' + side] = d['Shoulder' + side] @ at(N['Arm' + side], rot(-3.0 + 2.5 * breath, -s * (5.0 + 1.8 * breath), s * 2.0 * sway))
-            d['Fore' + side] = d['Arm' + side] @ at(N['Fore' + side], rot(-10.0 - 3.0 * sin(phase - 0.45), 0.0, s * 4.0))
-            d['Hand' + side] = d['Fore' + side] @ at(N['Hand' + side], rot(8.0 + 4.5 * sin(phase - 0.85), s * 8.0, 0.0))
+            d['Shoulder' + side] = d['Chest'] @ at(N['Shoulder' + side], rot(1.8 * breath, -2 * s, 0))
+            target = (.32, -.153, -.285) if s > 0 else (-.207, -.281, -.018)
+            solve_arm(d, N, side, d['Chest'] @ N['Chest'] + V(target) + V((.015 * sway, 0, .016 * breath)),
+                      rot(-8 * s + 4 * sway, 7 * s, 9 * s))
 
     tail_p = 28.0 if guard else (22.0 if running else 14.0 * effort)
-    ribbon_up = 20.0 if dodge else (18.0 if running else 6.0 * effort)
+    ribbon_up = 35.0 * effort if dodge else (18.0 if running else 6.0 * effort)
     _apply_secondary(d, phase, effort, lean, twist, turn, tilt, flare, knees,
-                     tail_yaw=14.0 * effort * (1.0 if dodge else 0.0),
+                     tail_yaw=72 * effort if dodge else (-44 if guard else 15 * sway),
                      tail_pitch=tail_p, ribbon_lift=ribbon_up,
                      sleeve_lag=0.35 * effort * (1.0 if dodge else 0.0),
                      ear_perk=-12.0 if guard else 0.0)
     return d
 
 
+# Right and left palm targets, then the signed fox-tail sweep.
+_CARRY = ((-.245, -.26, -.06, .31, -.16, -.22, 25),
+          (-.18, -.33, .045, .37, -.16, -.13, -36),
+          (-.38, -.12, -.12, .17, -.30, .052, 33),
+          (-.21, -.31, .02, .235, -.23, -.08, -32),
+          (-.24, -.23, -.06, .34, -.11, -.25, 28))
+_CASTS = (
+    ('Spell_Simple_Shoot_Rig', (.21, .41, .53), -24, 38, .046,
+     (-.445, -.08, .08, .28, -.22, -.16, 44), (-.115, -.51, .015, .47, .04, -.17, -71)),
+    ('Punch_Jab_Rig', (.20, .39, .52), 31, -43, .042,
+     (-.23, -.28, -.08, .47, -.04, .11, -46), (-.49, .04, -.09, .105, -.50, .062, 69)),
+    ('Spell_Simple_Shoot_Rig', (.23, .43, .56), -29, 57, .071,
+     (-.29, -.226, -.12, .35, -.312, -.074, 39), (-.106, -.56, .127, .214, -.418, .025, -75)),
+    ('Punch_Cross_Rig', (.26, .46, .62), -46, 32, .065,
+     (-.165, -.28, .092, .20, -.26, -.095, -39), (-.54, -.23, .22, .57, -.115, .15, 76)),
+)
+
+
 def _slash(clip, t):
-    """4-stage ethereal spiritual-sleeve combo (灵袖四连) with fox-tail counter-balance."""
-    d = _locomotion_and_base('Idle', 0.0)
-
-    if clip == 'Slash1':
-        # 1st hit: Graceful right-hand outward diagonal sleeve sweep, left hand poised back-left (zero sleeve clash!)
-        mc = sample_mocap('Spell_Simple_Shoot_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.22, hit=0.40, hold=0.52)
-        hip_drop = 0.095 * load
-        hip_shift = 0.050 * sw
-        hip_yaw = -20.0 * (1.0 - max(0.0, sw)) * load + 34.0 * sw
-        chest_yaw = -28.0 * (1.0 - max(0.0, sw)) * load + 52.0 * sw + 0.10 * mc['bones']['Chest'][2] * load
-        lean = 12.0 * load + 5.0 * sw
-        arm_r = (-58.0 * load - 14.0 * sw, 26.0 * load + 12.0 * sw, -24.0 * load + 42.0 * sw)
-        fore_r = (-28.0 * load + 16.0 * sw, 0.0, 14.0 * sw)
-        hand_r = (-20.0 * load + 32.0 * lag, -14.0 * load, 24.0 * lag)
-        arm_l = (24.0 * load + 14.0 * sw, -28.0 * load, -16.0 * load)
-        fore_l = (-24.0 * load, 0.0, 10.0 * load)
-        hand_l = (14.0 * load, 10.0 * load, 0.0)
-        step_l = V((0.06 * load, -0.22 * load, 0.0))
-        step_r = V((-0.05 * load, 0.15 * load, 0.0))
-        tail_yaw, tail_pitch = -28.0 * lag, 14.0 * load
-    elif clip == 'Slash2':
-        # 2nd hit: Left-hand reverse wide sweep across opposite diagonal, right arm trailing back-right
-        mc = sample_mocap('Punch_Jab_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.21, hit=0.39, hold=0.50)
-        hip_drop = 0.088 * load
-        hip_shift = -0.055 * sw
-        hip_yaw = 22.0 * (1.0 - max(0.0, sw)) * load - 38.0 * sw
-        chest_yaw = 30.0 * (1.0 - max(0.0, sw)) * load - 56.0 * sw
-        lean = 11.0 * load + 4.0 * sw
-        arm_l = (-60.0 * load - 12.0 * sw, -28.0 * load - 12.0 * sw, 24.0 * load - 44.0 * sw)
-        fore_l = (-30.0 * load + 18.0 * sw, 0.0, -16.0 * sw)
-        hand_l = (-20.0 * load + 34.0 * lag, 16.0 * load, -24.0 * lag)
-        arm_r = (24.0 * load + 14.0 * sw, 28.0 * load, 16.0 * load)
-        fore_r = (-24.0 * load, 0.0, -10.0 * load)
-        hand_r = (14.0 * load, -10.0 * load, 0.0)
-        step_l = V((0.05 * load, 0.15 * load, 0.0))
-        step_r = V((-0.07 * load, -0.23 * load, 0.0))
-        tail_yaw, tail_pitch = 30.0 * lag, 16.0 * load
-    elif clip == 'Slash3':
-        # 3rd hit: Open V-shaped twin-palm forward spiritual surge (arms well spaced apart — ZERO sleeve collision!)
-        mc = sample_mocap('Spell_Simple_Shoot_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.24, hit=0.42, hold=0.55)
-        hip_drop = 0.135 * load - 0.020 * max(0.0, sw)
-        hip_shift = 0.015 * sw
-        hip_yaw = -12.0 * max(0.0, -sw) + 12.0 * max(0.0, sw)
-        chest_yaw = -16.0 * max(0.0, -sw) + 18.0 * max(0.0, sw)
-        lean = -6.0 * max(0.0, -sw) + 20.0 * max(0.0, sw)
-        # Keep arms angled cleanly OUTWARD (+24/-24 deg roll) during push so wide furisode sleeves frame her silhouette!
-        arm_r = (-28.0 * max(0.0, -sw) - 72.0 * max(0.0, sw), 34.0 * load, -16.0 * load)
-        fore_r = (-52.0 * max(0.0, -sw) - 10.0 * max(0.0, sw), 0.0, -12.0 * load)
-        hand_r = (-24.0 * max(0.0, sw) + 28.0 * lag, -14.0 * load, 0.0)
-        arm_l = (-28.0 * max(0.0, -sw) - 72.0 * max(0.0, sw), -34.0 * load, 16.0 * load)
-        fore_l = (-52.0 * max(0.0, -sw) - 10.0 * max(0.0, sw), 0.0, 12.0 * load)
-        hand_l = (-24.0 * max(0.0, sw) + 28.0 * lag, 14.0 * load, 0.0)
-        step_l = V((0.09 * load, -0.26 * load, 0.02 * max(0.0, -sw)))
-        step_r = V((-0.07 * load, 0.20 * load, 0.015 * max(0.0, sw)))
-        tail_yaw, tail_pitch = 16.0 * lag, 24.0 * load
-    else:
-        # Slash4: Expansive open-wing spiritual bloom — BOTH arms unfurl WIDE APART (zero cross-chest bunching!)
-        mc = sample_mocap('Punch_Cross_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.27, hit=0.45, hold=0.62)
-        hip_drop = 0.125 * load
-        hip_shift = 0.055 * sw
-        hip_yaw = -34.0 * (1.0 - max(0.0, sw)) * load + 46.0 * sw
-        chest_yaw = -42.0 * (1.0 - max(0.0, sw)) * load + 64.0 * sw
-        lean = 14.0 * max(0.0, -sw) - 6.0 * max(0.0, sw)
-        # Wide angelic wing spread on strike: right arm high-out-right, left arm wide-out-left!
-        arm_r = (-48.0 * load - 24.0 * max(0.0, sw), 48.0 * load + 18.0 * max(0.0, sw), -28.0 * load)
-        fore_r = (-42.0 * max(0.0, -sw) - 8.0 * max(0.0, sw), 0.0, -14.0 * load)
-        hand_r = (30.0 * lag, -16.0 * load, 18.0 * lag)
-        arm_l = (-34.0 * load - 18.0 * max(0.0, sw), -48.0 * load - 18.0 * max(0.0, sw), 28.0 * load)
-        fore_l = (-42.0 * max(0.0, -sw) - 8.0 * max(0.0, sw), 0.0, 14.0 * load)
-        hand_l = (30.0 * lag, 16.0 * load, -18.0 * lag)
-        step_l = V((0.10 * load, -0.25 * load, 0.015 * max(0.0, sw)))
-        step_r = V((-0.09 * load, 0.21 * load, 0.02 * max(0.0, -sw)))
-        tail_yaw, tail_pitch = -34.0 * lag, 28.0 * load
-
-    pelvis = rot(3.0 * load, -3.5 * sw, hip_yaw)
-    feet = {
-        'L': (N['FootL'] + step_l, rot(0, 0, -10.0 * load), -5.0 * load if step_l.z > 0.005 else 0.0),
-        'R': (N['FootR'] + step_r, rot(0, 0, 10.0 * load), -6.0 * load if step_r.z > 0.005 else 0.0),
-    }
-    hip_drop = _solve_hips_drop(pelvis, hip_shift, hip_drop, feet)
-    d['Hips'] = M.Translation((hip_shift, -0.04 * load, -hip_drop)) @ at(N['Hips'], pelvis)
-    d['Spine'] = d['Hips'] @ at(N['Spine'], rot(lean * 0.54, -3.0 * sw, (chest_yaw - hip_yaw) * 0.55))
-    d['Chest'] = d['Spine'] @ at(N['Chest'], rot(lean * 0.46, -2.0 * sw, (chest_yaw - hip_yaw) * 0.45))
-    d['Neck'] = d['Chest'] @ at(N['Neck'], rot(-lean * 0.35, 0.0, -chest_yaw * 0.38))
-    d['Head'] = d['Neck'] @ at(N['Head'], rot(-lean * 0.32, 2.0 * sw, -chest_yaw * 0.42))
-
-    knees = {}
-    for side, s in [('L', 1), ('R', -1)]:
-        pos, ang, tb = feet[side]
-        knees[side] = solve_leg_toe(d, N, side, pos, ang, tb, pole=V((0.09 if s > 0 else -0.09, -1.0, 0.0)))
-
-    d['ShoulderL'] = d['Chest'] @ at(N['ShoulderL'], rot(-8.0 * load, 8.0 * load, -12.0 * sw))
-    d['ArmL'] = d['ShoulderL'] @ at(N['ArmL'], rot(*arm_l))
-    d['ForeL'] = d['ArmL'] @ at(N['ForeL'], rot(*fore_l))
-    d['HandL'] = d['ForeL'] @ at(N['HandL'], rot(*hand_l))
-
-    d['ShoulderR'] = d['Chest'] @ at(N['ShoulderR'], rot(-8.0 * load, -8.0 * load, 12.0 * sw))
-    d['ArmR'] = d['ShoulderR'] @ at(N['ArmR'], rot(*arm_r))
-    d['ForeR'] = d['ArmR'] @ at(N['ForeR'], rot(*fore_r))
-    d['HandR'] = d['ForeR'] @ at(N['HandR'], rot(*hand_r))
-
-    _apply_secondary(d, t * tau, 0.72 * load, lean, hip_yaw, chest_yaw, -3.0 * sw, abs(lag), knees,
-                     tail_yaw=tail_yaw, tail_pitch=tail_pitch,
-                     ribbon_lift=22.0 * load + 12.0 * abs(lag), sleeve_lag=lag,
-                     ear_perk=-6.0 * load)
+    i = int(clip[-1]) - 1
+    ref, timing, coil, hit, depth, start, end = _CASTS[i]
+    d, knees, arc, load, lag, lean, twist, turn = strike_body(
+        N, TOE_OUT, clip, t, ref, timing, coil, hit, depth, .94)
+    pose = arc(_CARRY[i], start, end, _CARRY[i + 1])
+    centre = d['Chest'] @ N['Chest']
+    for side, s, p in [('R', -1, pose[:3]), ('L', 1, pose[3:6])]:
+        # Third beat turns side-on, then extends the lead palm with fingers up.
+        push = (load - .3) / .7 if i == 2 else 0
+        wrist = rot(-12 - 31 * push + 9 * lag, s * 9, s * 12 * lag)
+        solve_arm(d, N, side, centre + V(p), wrist)
+    _apply_secondary(d, t * tau, load, lean, twist, turn, -3 * lag, abs(lag), knees,
+                     tail_yaw=pose[-1], tail_pitch=32 * load, ribbon_lift=34 * load,
+                     sleeve_lag=lag, ear_perk=-8 * load)
     return d
 
 

@@ -175,6 +175,9 @@ def upgrade_cenji(body, rig):
         groups[k].add(indices, w, 'REPLACE')
 
 
+REDWING_FACE = (1.62, -.01, .09)
+
+
 def bind_redwing():
     scene = bpy.context.scene
     parts = sorted((o for o in scene.objects if o.type == 'MESH' and o.name[:2].isdigit()), key=lambda o: o.name)
@@ -187,7 +190,10 @@ def bind_redwing():
         o.select_set(True)
         o.data.transform(o.matrix_world)
         o.matrix_world = M.Identity(4)
-        simplify(o, ratios.get(i, 0.105))
+        simplify(o, ratios.get(i, 0.105), face_box=REDWING_FACE if i == 1 else None)
+        if i == 1:
+            for poly in o.data.polygons:
+                poly.use_smooth = True
         _assign_normalized_weights(o, REDWING_BONES, redwing_weights, i)
     body = parts[0]
     bpy.context.view_layer.objects.active = body
@@ -219,7 +225,7 @@ def bind_ninetail():
     return body, rig
 
 
-def bake_light(mesh):
+def bake_light(mesh, face_box=None):
     """Cosine-weighted hemisphere AO against the rest mesh into COLOR_0."""
     mesh.update()
     mesh.calc_normals()
@@ -239,6 +245,12 @@ def bake_light(mesh):
     up = V((0, 0, 1))
     values = []
     for v in mesh.vertices:
+        if face_box is not None:
+            z_min, y_max, x_abs = face_box
+            if v.co.z > z_min and v.co.y < y_max and abs(v.co.x) < x_abs:
+                # Preserve the painted facial gradients underneath the fringe.
+                values.append((1.0, 1.0, 1.0, 1.0))
+                continue
         n = v.normal.normalized()
         if n.length < 0.5:
             n = up
@@ -337,7 +349,7 @@ def export(name):
     bpy.context.view_layer.objects.active = rig
 
     animate(rig, joints, pose_fn)
-    bake_light(body.data)
+    bake_light(body.data, REDWING_FACE if name == 'Redwing' else None)
     scene.frame_set(1)
 
     folder = HERE.parents[1] / 'Dist'

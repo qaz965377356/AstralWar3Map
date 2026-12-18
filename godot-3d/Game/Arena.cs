@@ -22,7 +22,7 @@ public partial class Arena : Node3D
         private string state = "Locomotion";
         private string locoLabel = "Idle";
         private float speedBlend;
-        private float timeScale = 1f;
+        private string actionNode = "";
 
         public string ActiveClip => state == "Locomotion" ? locoLabel : state;
 
@@ -91,17 +91,31 @@ public partial class Arena : Node3D
             locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Walk" }, 0.35f);
             locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Run" }, 1f);
 
-            var sm = new AnimationNodeStateMachine { AllowTransitionToSelf = true };
+            var sm = new AnimationNodeStateMachine();
             sm.AddNode("Locomotion", locomotion);
+            var actions = new List<string>();
             foreach (string clip in ActionClips)
             {
-                if (player.HasAnimation(clip))
-                    sm.AddNode(clip, new AnimationNodeAnimation { Animation = clip });
+                if (!player.HasAnimation(clip)) continue;
+                // Godot rejects edges from a state to itself. Alternate two players of
+                // the same take on repeated cues so the outgoing pose can fade out.
+                foreach (string node in clip == "Guard" ? new[] { clip } : new[] { clip, clip + "Repeat" })
+                {
+                    // Only scale the take. Scaling the whole graph also shortens its fades.
+                    var take = new AnimationNodeBlendTree();
+                    take.AddNode("clip", new AnimationNodeAnimation { Animation = clip });
+                    take.AddNode("rate", new AnimationNodeTimeScale());
+                    take.ConnectNode("rate", 0, "clip");
+                    take.ConnectNode("output", 0, "rate");
+                    sm.AddNode(node, take);
+                    actions.Add(node);
+                }
             }
 
             static AnimationNodeStateMachineTransition Xfade(float seconds, bool auto = false) => new()
             {
                 XfadeTime = seconds,
+                Reset = true,
                 SwitchMode = AnimationNodeStateMachineTransition.SwitchModeEnum.Immediate,
                 AdvanceMode = auto
                     ? AnimationNodeStateMachineTransition.AdvanceModeEnum.Auto
@@ -109,15 +123,14 @@ public partial class Arena : Node3D
             };
 
             sm.AddTransition("Start", "Locomotion", Xfade(0f, auto: true));
-            foreach (string clip in ActionClips)
+            foreach (string clip in actions)
             {
-                if (!sm.HasNode(clip)) continue;
                 // Snappy entry (60ms) into attacks/dodge/guard, cushioned recovery (190ms) back to Locomotion.
                 sm.AddTransition("Locomotion", clip, Xfade(0.06f));
                 sm.AddTransition(clip, "Locomotion", Xfade(0.19f));
-                foreach (string other in ActionClips)
+                foreach (string other in actions)
                 {
-                    if (!sm.HasNode(other)) continue;
+                    if (other == clip) continue;
                     sm.AddTransition(clip, other, Xfade(0.07f));
                 }
             }
@@ -227,7 +240,7 @@ public partial class Arena : Node3D
 
         public void SetPaused(bool paused)
         {
-            Tree.Set("parameters/time_scale/scale", paused ? 0f : timeScale);
+            Tree.Set("parameters/time_scale/scale", paused ? 0f : 1f);
         }
 
         public void ResetToIdle()
@@ -235,7 +248,7 @@ public partial class Arena : Node3D
             state = "Locomotion";
             locoLabel = "Idle";
             speedBlend = 0f;
-            timeScale = 1f;
+            actionNode = "";
             Tree.Set("parameters/time_scale/scale", 1f);
             Tree.Set("parameters/state_machine/Locomotion/blend_position", 0f);
             Playback.Start("Locomotion", true);
@@ -252,8 +265,7 @@ public partial class Arena : Node3D
             if (state != "Locomotion")
             {
                 state = "Locomotion";
-                timeScale = 1f;
-                Tree.Set("parameters/time_scale/scale", 1f);
+                actionNode = "";
                 Playback.Travel("Locomotion");
             }
         }
@@ -261,12 +273,11 @@ public partial class Arena : Node3D
         public void Trigger(string clip, bool restart = false, float speed = 1f)
         {
             if (!Motion.HasAnimation(clip)) return;
-            timeScale = speed;
-            Tree.Set("parameters/time_scale/scale", speed);
             if (state == clip && !restart) return;
+            actionNode = restart && clip != "Guard" && actionNode == clip ? clip + "Repeat" : clip;
             state = clip;
-            if (restart) Playback.Start(clip, true);
-            else Playback.Travel(clip);
+            Tree.Set($"parameters/state_machine/{actionNode}/rate/scale", speed);
+            Playback.Travel(actionNode);
         }
 
         public float MoveBlend => speedBlend;
@@ -303,6 +314,9 @@ public partial class Arena : Node3D
     internal bool Paused { get; private set; }
     internal bool Finished => Duel.Health == 0 || Duel.Won;
     internal string CurrentClip => Actor.ActiveClip;
+#if DEBUG
+    internal AnimationNodeStateMachinePlayback MotionPlayback => Actor.Playback;
+#endif
     internal Vector2 TargetLabel(int i) => camera.UnprojectPosition(
         beacons[i].Position + Vector3.Up * (Duel.Targets[i].Boss ? 2.47f : 1.33f));
 

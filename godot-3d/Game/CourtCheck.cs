@@ -48,17 +48,25 @@ public partial class CourtCheck : Node
     private async Task VerifyFourHitCombo(string tag)
     {
         var seen = new HashSet<string>();
+        bool entered = false, chained = false;
         KeyEvent(Key.J, true);
         for (int i = 0; i < 72; i++)
         {
             await Frames(1);
-            if (arena.CurrentClip.StartsWith("Slash", StringComparison.Ordinal))
-                seen.Add(arena.CurrentClip);
+            // Read the mixer, not only the requested clip. A hard Start can
+            // visit all four states without ever blending two poses.
+            string playing = arena.MotionPlayback.GetCurrentNode().ToString();
+            if (!playing.StartsWith("Slash", StringComparison.Ordinal)) continue;
+            seen.Add(playing);
+            string from = arena.MotionPlayback.GetFadingFromNode().ToString();
+            entered |= from == "Locomotion";
+            chained |= from.StartsWith("Slash", StringComparison.Ordinal) && from != playing;
         }
         KeyEvent(Key.J, false);
         Check(seen.Contains("Slash1") && seen.Contains("Slash2") &&
               seen.Contains("Slash3") && seen.Contains("Slash4"),
               $"{tag} 4-hit combo ({string.Join(",", seen)})");
+        Check(entered && chained, $"{tag} crossfades into and between attacks");
     }
 
     public override async void _Ready()

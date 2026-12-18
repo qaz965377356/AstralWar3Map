@@ -137,48 +137,6 @@ def spline(u, controls):
     return controls[-1][1:]
 
 
-def three_beat(t, antic=0.23, hit=0.40, hold=0.52):
-    """Return (anticipation, strike_arc, follow_through, recover_env) in [0..1]/-1..1.
-
-    Implements 12 principles: slow coil (anticipation), explosive whip (hit),
-    brief impact settle (hold), cushioned follow-through and clean return to 0 at t=0,1.
-    """
-    t = clamp(t)
-    # Signed swing: -1 at anticipation peak, +1 at strike peak, 0 at start & end.
-    swing = spline(t, [
-        (0.00, 0.0),
-        (antic * 0.55, -0.62),
-        (antic, -1.00),
-        (antic + (hit - antic) * 0.45, 0.15),
-        (hit, 1.00),
-        (hold, 1.06),
-        (hold + (1.0 - hold) * 0.45, 0.56),
-        (0.88, 0.14),
-        (1.00, 0.0),
-    ])[0]
-    # Unsigned combat commitment envelope (0 at start/end, 1 through strike/follow).
-    load = spline(t, [
-        (0.00, 0.0),
-        (antic * 0.75, 0.78),
-        (antic, 0.94),
-        (hit, 1.00),
-        (hold, 0.96),
-        (0.78, 0.54),
-        (0.92, 0.14),
-        (1.00, 0.0),
-    ])[0]
-    # Delayed follow-through wave (trails strike by ~10% of clip).
-    lag = spline(t, [
-        (0.00, 0.0),
-        (antic, -0.45),
-        (hit, 0.55),
-        (min(0.95, hold + 0.10), 1.05),
-        (0.84, 0.32),
-        (1.00, 0.0),
-    ])[0]
-    return load, swing, lag
-
-
 def _unwrap_deg(prev, curr):
     while curr - prev > 180.0:
         curr -= 360.0
@@ -318,9 +276,9 @@ def sample_mocap(clip_name, u, extra_shift=0.0):
     """Sample retargetable motion signals from a loaded Quaternius CC0 clip.
 
     Returns dict with:
-      hip_delta: (dx, dy, dz) zero-mean oscillation normalized by leg height
+      hip_osc: (dx, dy, dz) zero-mean oscillation normalized by leg height
       hip_raw:   (dx, dy, dz) raw offset from rest normalized by leg height
-      bones:     {bone_key: (rx, ry, rz)} world-space delta Euler degrees (zero-mean for loops)
+      bones:     {bone_key: (rx, ry, rz)} world-space delta Euler degrees (zero-mean)
       bones_raw: {bone_key: (rx, ry, rz)} raw world-space delta Euler degrees
     """
     lib = load_mocap_library()
@@ -346,6 +304,132 @@ def sample_mocap(clip_name, u, extra_shift=0.0):
         'bones': bones_osc,
         'bones_raw': bones_raw,
     }
+
+
+def roll_weight(mc, t, shift, drop, lean, turn):
+    """Keep the side-step silhouette, transfer Roll compression and shoulder lead.
+
+    Use the periodic projection of the somersault pitch, not its unwrapped
+    360-degree Euler channel, so a lateral evade never flips upside down.
+    """
+    weight = sin(pi * t) ** 2
+    x, _, z = mc['hip_osc']
+    pitch, _, yaw = mc['bones']['Chest']
+    return (shift + weight * clamp(x, -0.035, 0.035),
+            drop - weight * clamp(0.19 * z, -0.045, 0.045),
+            lean + weight * 7 * sin(radians(pitch)),
+            turn + weight * 9 * sin(radians(yaw)))
+
+
+def solve_arm(d, pts, side, target, wrist=None):
+    """Two-link reach in world space, preserving both lengths even at full extension."""
+    s = 1 if side == 'L' else -1
+    a, b, c = (pts[k + side] for k in ('Arm', 'Fore', 'Hand'))
+    shoulder = d['Shoulder' + side] @ a
+    upper, lower = (b - a).length, (c - b).length
+    axis = (target - shoulder).normalized()
+    span = clamp((target - shoulder).length, abs(upper - lower) + .01, upper + lower - .006)
+    along = (upper * upper - lower * lower + span * span) / (2 * span)
+    pole = V((s * .60, .60, -1))
+    bend = (pole - axis * pole.dot(axis)).normalized()
+    elbow = shoulder + axis * along + bend * sqrt(max(0, upper * upper - along * along))
+    end = shoulder + span * axis
+    d['Arm' + side] = at(a, align(b - a, elbow - shoulder), shoulder)
+    d['Fore' + side] = at(b, align(c - b, end - elbow), elbow)
+    d['Hand' + side] = d['Fore' + side] @ at(c, wrist if wrist is not None else rot())
+
+
+def aim_grip(d, pts, key, axis, yaw, pitch):
+    """Direction from forward, positive pitch lifts the tip. Keep the handle in the palm."""
+    direction = rot(-pitch, 0, yaw) @ V((0, -1, 0))
+    hand = d['HandR']
+    follow = align(hand.to_3x3() @ axis, direction)
+    # Limit wrist deviation. Let the shaft pivot the rest of the way in the grip.
+    angle = follow.to_quaternion().angle
+    wrist = mix_rot(rot(), follow, min(.56, radians(21) / max(.001, angle)))
+    joint = pts['HandR']
+    d['HandR'] = at(joint, wrist @ hand.to_3x3().to_4x4(), hand @ joint)
+    d[key] = at(pts[key], align(axis, direction), d['HandR'] @ pts[key])
+
+
+# Left/right landing marks in metres. A strike starts on the preceding strike's
+# final marks, with one foot supporting the body throughout each transfer.
+_STANCES = (
+    ((.165, .106), (-.158, -.078)),
+    ((.165, .106), (-.205, -.268)),
+    ((.219, -.182), (-.168, .094)),
+    ((.184, .122), (-.198, -.286)),
+    ((.227, -.208), (-.185, .116)),
+)
+
+
+def strike_body(pts, toe_out, clip, t, reference, timing, winding, impact,
+                depth, stride=1.0):
+    """Shared foot plants and torso transfer. Return a sampler for the weapon/hand arcs."""
+    stage = int(clip[-1])
+    antic, hit, hold = timing
+    mc = sample_mocap(reference, t)
+    bones = mc['bones']
+    load = ease(t / antic) * (1 - ease((t - hold) / (1 - hold)))
+    strike = ease((t - antic + .07) / (hit - antic + .07))
+    lag = sin(pi * t) ** 2 * (2 * ease((t - antic) / (hold - antic)) - 1)
+    sign = -1 if stage == 2 else 1
+    lag *= sign
+
+    def arc(start, coil, hit_pose, finish):
+        # The hand trails the torso and continues a little way through contact.
+        return spline(t, [(0, *start), (antic, *coil), (hit, *hit_pose),
+                          (hold, *(v + .045 * (v - c) for v, c in zip(hit_pose, coil))),
+                          (1, *finish)])
+
+    # Coil and release around a low guard, with a distinct carry pose at each splice.
+    ready = (-8, 26, -23, 18, 9)
+    turn = ready[stage - 1] * (1 - ease(t / antic))
+    turn += load * (winding + (impact - winding) * strike)
+    turn += ready[stage] * ease((t - hold) / (1 - hold))
+    turn += sign * 8 * sin(radians(bones['Chest'][2])) * load
+    twist = .52 * turn + load * 6 * sin(radians(bones['Hips'][2]))
+    lean = 6 + load * (depth * 72 + 5 * strike + 7 * sin(radians(bones['Chest'][0])))
+    shift = load * (.050 * (1 - 2 * strike) * (-1 if stage % 2 == 0 else 1)
+                    + clamp(mc['hip_osc'][0] * .42, -.024, .024))
+    forward = .026 + load * (.058 * strike - .010)
+    drop = .062 + load * (depth + .028 * strike - clamp(mc['hip_osc'][2] * .42, -.025, .025))
+    pelvis = rot(3, -3 * lag, twist)
+    hips = pts['Hips']
+    centre = hips + V((shift, -forward, 0))
+    feet = {}
+    for index, side in enumerate(('L', 'R')):
+        s = 1 if side == 'L' else -1
+        before = V(_STANCES[stage - 1][index])
+        after = V(_STANCES[stage][index])
+        # The lead foot lands at impact. The trailing foot follows while the
+        # blade decelerates and is down by the earliest repeat cue.
+        lead = side == ('R' if stage % 2 else 'L')
+        u = clamp((t - .015) / (hit - .02)) if lead else clamp((t - hit) / (.74 - hit))
+        lift = (.088 if lead else .064) * sin(pi * u) ** 2 if before != after else 0
+        xy = before.lerp(after, smoother(u)) * stride
+        ankle = pts['Foot' + side]
+        goal = V((xy.x + hips.x, xy.y, ankle.z + lift))
+        yaw = s * (9 if lead else 14) - toe_out[side]
+        # Only change toe direction in the air.
+        if stage > 1:
+            yaw += (5 if lead else -5) * s * (1 - smoother(u))
+        feet[side] = (goal, rot(z=yaw), -45 * lift)
+        a, b = pts['Thigh' + side], pts['Shin' + side]
+        v = centre + pelvis @ (a - hips) - goal
+        reach = (b - a).length + (ankle - b).length - .008
+        drop = max(drop, v.z - sqrt(max(0, reach * reach - v.x ** 2 - v.y ** 2)))
+    d = {'Root': M.Identity(4), 'Hips': at(hips, pelvis, centre - V((0, 0, drop)))}
+    d['Spine'] = d['Hips'] @ at(pts['Spine'], rot(.53 * lean, -3 * lag, .54 * (turn - twist)))
+    d['Chest'] = d['Spine'] @ at(pts['Chest'], rot(.47 * lean, -2 * lag, .46 * (turn - twist)))
+    d['Neck'] = d['Chest'] @ at(pts['Neck'], rot(-.4 * lean, 0, -.38 * turn))
+    d['Head'] = d['Neck'] @ at(pts['Head'], rot(-.38 * lean, 3 * lag, -.42 * turn))
+    knees = {}
+    for side, s in [('L', 1), ('R', -1)]:
+        knees[side] = solve_leg_toe(d, pts, side, *feet[side], pole=V((.32 * s, -1, 0)))
+        lift = 9 * sin(radians(bones['Arm' + side][0])) * load
+        d['Shoulder' + side] = d['Chest'] @ at(pts['Shoulder' + side], rot(lift, -4 * s * load, 6 * lag))
+    return d, knees, arc, .3 + .7 * load, lag, lean, twist, turn
 
 
 def solve_leg_toe(d, pts, side, ankle_target, foot_rot, toe_bend_deg=0.0, pole=None):
@@ -386,7 +470,7 @@ def solve_leg_toe(d, pts, side, ankle_target, foot_rot, toe_bend_deg=0.0, pole=N
 
 def foot_locomotion(side, u, speed_clip, frames, heel_y, toe_y, ankle_z, stance_x,
                     toe_out_deg=0.0, walk_flat=(0.09, 0.38), walk_off=0.57,
-                    run_contact=0.30, step_lift_scale=1.0, toe_flex_scale=1.0):
+                    run_contact=0.30, step_lift_scale=1.0, toe_flex_scale=1.0, toe_hinge=None):
     """Universal zero-slip walk/run foot target + forefoot toe-roll bend.
 
     Guarantees exact ground velocity cancellation during support phase and smooth
@@ -439,12 +523,24 @@ def foot_locomotion(side, u, speed_clip, frames, heel_y, toe_y, ankle_z, stance_
     # Run gait: athletic midfoot strike -> crisp toe push-off -> high trailing knee fold.
     half = run_contact * dist * 0.5
     roll_start = 0.62
+
+    def push_off(roll):
+        pivot = V((0, toe_y, -ankle_z))
+        pitch = rot(x=roll)
+        offset = pivot - pitch @ pivot
+        # Toe flex moves the actual ball away from the rigid foot's pivot.
+        # Transfer this displacement back to the ankle, easing the vertical
+        # correction for rounded, weighted soles.
+        flex = rot(x=-roll * .90 * toe_flex_scale)
+        pad = yaw.inverted() @ pivot - toe_hinge
+        correction = pitch @ yaw @ (pad - flex @ pad)
+        correction.z *= .84
+        return offset + correction
+
     if u <= run_contact:
         y = (u - run_contact * 0.5) * dist
         roll = 32.0 * ease((u / run_contact - roll_start) / (1.0 - roll_start))
-        pivot = V((0.0, toe_y, -ankle_z))
-        delta = pivot - rot(x=roll) @ pivot
-        pos = V((stance_x, y, ankle_z)) + delta
+        pos = V((stance_x, y, ankle_z)) + push_off(roll)
         toe_bend = -roll * 0.90 * toe_flex_scale
         return pos, rot(x=roll) @ yaw, toe_bend
 
@@ -457,8 +553,7 @@ def foot_locomotion(side, u, speed_clip, frames, heel_y, toe_y, ankle_z, stance_
         (0.84, -0.175 * dist, 0.105 * step_lift_scale,  3.0,  2.0),
         (1.00, -half, 0.000,  0.0,  0.0),
     ])
-    pivot = V((0.0, toe_y, -ankle_z))
-    start_delta = (pivot - rot(x=32.0) @ pivot) * (1.0 - ease(f / 0.28))
+    start_delta = push_off(32) * (1.0 - ease(f / 0.28))
     lat = (0.012 if left else -0.012) * sin(pi * f)
     pos = V((stance_x + lat, y_norm, ankle_z + up)) + start_delta
     return pos, rot(x=roll) @ yaw, toe_bend

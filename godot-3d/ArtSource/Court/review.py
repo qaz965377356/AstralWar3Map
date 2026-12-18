@@ -3,6 +3,7 @@ import bpy, sys, json
 import numpy as np
 from pathlib import Path
 from mathutils import Vector as V
+from mathutils.bvhtree import BVHTree
 from math import radians, sin, cos
 
 base = Path(__file__).resolve().parents[2]
@@ -42,15 +43,20 @@ def support(name, rig, clip, i, n, contacts):
         bone = rig.pose.bones[key]
         world = rig.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted()
         ankle = pts[key]
+        heel, toe = sole_map[side]
+        undo = toe_out_map[side]
         if clip == 'Run':
-            if phase > rcontact * 0.62:
+            if phase > rcontact:
                 continue
-            markers = [('ankle', ankle)]
+            if name == 'CenJi':
+                undo -= 3 if side == 'L' else -4
+            # Follow the actual skinned forefoot through heel lift and toe-off.
+            bone = rig.pose.bones['Toe' + side]
+            world = rig.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted()
+            markers = [('ball', ankle + rot(z=undo) @ V((0, toe, -ankle.z)))]
         else:
             if phase > woff:
                 continue
-            heel, toe = sole_map[side]
-            undo = toe_out_map[side]
             markers = [
                 (y, ankle + rot(z=undo) @ V((0, y, -ankle.z)))
                 for y, active in [(heel, phase <= wflat[1]), (toe, phase >= wflat[0])]
@@ -90,7 +96,7 @@ def _map_clips(actions):
     return clips
 
 
-def _build_floor_marks(scene):
+def _build_floor_marks(scene, width=.925):
     verts, faces = [], []
 
     def quad(pts):
@@ -99,11 +105,11 @@ def _build_floor_marks(scene):
         faces.append(tuple(range(j, len(verts))))
 
     for s in (-1, 1):
-        for x in (0.915, 0.935):
+        for x in (width - .01, width + .01):
             x *= s
             quad([(x, -18), (x + 0.006, -18), (x + 0.006, 5), (x, 5)])
         for i in range(-16, 5):
-            x = 0.925 * s
+            x = width * s
             quad([(x - 0.045, i), (x, i - 0.11), (x + 0.045, i), (x, i + 0.11)])
             for j in range(1, 5):
                 y = i + j / 5.0
@@ -113,7 +119,11 @@ def _build_floor_marks(scene):
     obj = bpy.data.objects.new('Footwork marks', mesh)
     scene.collection.objects.link(obj)
     mat = bpy.data.materials.new('Inlay')
-    mat.diffuse_color = (0.81, 0.57, 0.31, 1.0)
+    mat.use_nodes = True
+    gold = mat.node_tree.nodes.get('Principled BSDF')
+    gold.inputs['Base Color'].default_value = (.72, .38, .08, 1)
+    gold.inputs['Emission'].default_value = (.6, .28, .035, 1)
+    gold.inputs['Emission Strength'].default_value = .9
     mesh.materials.append(mat)
     return obj
 
@@ -146,6 +156,16 @@ def _make_label(scene, cam, text, pos, size, color):
     return obj
 
 
+def _video_sampling(scene):
+    scene.cycles.samples = 8
+    scene.cycles.max_bounces = 2
+    scene.cycles.use_denoising = True
+    scene.render.use_persistent_data = True
+    if '--cycles-device' in sys.argv and 'OPTIX' in sys.argv:
+        scene.cycles.device = 'GPU'
+        scene.cycles.denoiser = 'OPTIX'
+
+
 def render_demo_mp4(name):
     """Render continuous 9-action showcase MP4 (Idle->Walk->Run->Dodge->Guard->Slash1~4)."""
     scene = _load_clean_scene()
@@ -160,10 +180,7 @@ def render_demo_mp4(name):
     scene.render.resolution_x = 768
     scene.render.resolution_y = 432
     scene.render.resolution_percentage = 100
-    scene.cycles.samples = 3
-    scene.cycles.max_bounces = 2
-    scene.cycles.use_denoising = True
-    scene.render.use_persistent_data = True
+    _video_sampling(scene)
     scene.render.film_transparent = False
     if scene.world and scene.world.node_tree:
         bg = scene.world.node_tree.nodes.get('Background')
@@ -171,32 +188,32 @@ def render_demo_mp4(name):
             bg.inputs[0].default_value = (0.24, 0.21, 0.29, 1.0)
 
     rig.animation_data.action = None
-    track = rig.animation_data.nla_tracks.new()
-
-    # Compact, readable multi-angle sequence covering all 9 clips (~272 frames / ~9.1s at 30fps)
+    # End yaw/width is the next segment's starting value. Ease in both
+    # directions, with a continuous ruler underneath the two locomotion takes.
     shots = [
-        ('Idle',   1, 36, (-14, 14),  3.25),
-        ('Walk',   2, 56, (52, -52),  3.45),
-        ('Run',    2, 40, (-36, -68), 3.60),
-        ('Dodge',  1, 22, (-18, 12),  3.75),
-        ('Guard',  1, 32, (24, -18),  3.35),
-        ('Slash1', 1, 18, (-28, -16), 3.55),
-        ('Slash2', 1, 18, (-16, 18),  3.55),
-        ('Slash3', 1, 20, (18, -24),  3.65),
-        ('Slash4', 1, 24, (-30, 26),  3.75),
+        ('Idle',   1,  12, 4.24),
+        ('Walk',   2,  58, 4.34),
+        ('Run',    2,  34, 4.55),
+        ('Dodge',  1,  15, 4.62),
+        ('Guard',  1, -10, 4.50),
+        ('Slash1', 1, -22, 4.52),
+        ('Slash2', 1,  -6, 4.57),
+        ('Slash3', 1,  24, 4.80),
+        ('Slash4', 1,  10, 4.83),
     ]
-    cur = 1
-    for clip_name, repeat, count, angles, span in shots:
+    cur, distance, yaw, width = 1, 0, -18, 4.24
+    for clip_name, repeat, end_yaw, end_width in shots:
+        count = CLIP_FRAMES[clip_name] * repeat
         act = clips[clip_name]
-        # Give each shot its own clean NLA track with exact frame bounds so strips never collide!
         tr = rig.animation_data.nla_tracks.new()
         tr.name = f'Shot_{clip_name}'
         strip = tr.strips.new(clip_name, cur, act)
         strip.repeat = repeat
-        strip.frame_end = cur + count - 0.01
-        strip.extrapolation = 'NOTHING'
+        strip.extrapolation = 'HOLD_FORWARD'
+        if cur > 1 and clip_name not in ('Slash2', 'Slash3', 'Slash4'):
+            strip.blend_in = 3
         lbl = _make_label(scene, cam, f'{name.upper()} / {clip_name.upper()}',
-                          (-0.45 * span, 0.22 * span), 0.028 * span, (1.0, 0.85, 0.55))
+                          (-0.456 * width, 0.224 * width), 0.026 * width, (1.0, 0.85, 0.55))
         for frame, sz in [(0, 0.0), (cur, 1.0), (cur + count, 0.0)]:
             lbl.scale = (sz, sz, sz)
             lbl.keyframe_insert('scale', frame=frame)
@@ -207,14 +224,16 @@ def render_demo_mp4(name):
         for tick in range(count):
             f = cur + tick
             u = tick / max(1, count - 1)
-            a = radians(angles[0] + (angles[1] - angles[0]) * ease(u))
-            ground.location = (0.0, VELOCITY.get(clip_name, 0.0) * tick / FPS, 0.0)
+            a = radians(yaw + (end_yaw - yaw) * ease(u))
+            ground.location = (0, distance, 0)
+            distance += VELOCITY.get(clip_name, 0) / FPS
             ground.keyframe_insert('location', frame=f)
-            cam.data.ortho_scale = span
+            cam.data.ortho_scale = width + (end_width - width) * ease(u)
             cam.data.keyframe_insert('ortho_scale', frame=f)
-            _look(cam, (8.0 * sin(a), -8.0 * cos(a), 2.25), (0.0, 0.0, 0.92))
+            _look(cam, (8.0 * sin(a), -8.0 * cos(a), 2.35), (0.0, 0.0, 1.02))
             cam.keyframe_insert('location', frame=f)
             cam.keyframe_insert('rotation_euler', frame=f)
+        yaw, width = end_yaw, end_width
         cur += count
 
     scene.frame_start = 1
@@ -252,50 +271,60 @@ def render_compare_mp4(name):
         for k, a in amap.items():
             if k == key or key.lower() in k.lower():
                 return a
-        return next(iter(amap.values()))
+        raise KeyError(f'Missing {key} in {list(amap)}')
 
     cam = scene.camera
     cam.data.type = 'ORTHO'
-    cam.data.ortho_scale = 3.85
-    _look(cam, (0.0, -9.0, 2.2), (0.0, 0.0, 0.96))
+    cam.data.ortho_scale = 4.90
+    _look(cam, (0.0, -9.0, 2.8), (0.0, 0.0, 1.07))
     scene.render.resolution_x = 800
     scene.render.resolution_y = 450
     scene.render.resolution_percentage = 100
-    scene.cycles.samples = 3
-    scene.cycles.max_bounces = 2
-    scene.cycles.use_denoising = True
-    scene.render.use_persistent_data = True
+    _video_sampling(scene)
     scene.render.film_transparent = False
 
-    _make_label(scene, cam, 'OLD / LINEAR', (-1.52, 0.88), 0.095, (0.85, 0.78, 0.82))
-    _make_label(scene, cam, 'NEW / CC0 + 4-COMBO', (0.18, 0.88), 0.095, (1.0, 0.72, 0.32))
+    _make_label(scene, cam, 'OLD / LINEAR', (-1.97, 1.12), 0.119, (0.85, 0.78, 0.82))
+    _make_label(scene, cam, 'NEW / CC0 + 4-COMBO', (0.34, 1.12), 0.119, (1.0, 0.72, 0.32))
 
     # Synchronized comparison: Walk (56f) -> Run (40f) -> Slash 4-hit combo (80f) = 176f
     for actor, amap, side, is_new in [(old_rig, old_acts, -1, False), (new_rig, new_acts, 1, True)]:
         actor.animation_data_clear()
         ad = actor.animation_data_create()
-        actor.location.x = side * 0.92
+        actor.location.x = side * 1.135
         actor.rotation_mode = 'XYZ'
 
-        def add_seg(seg_name, act, start_f, length_f, rep=1.0):
+        # Each lane follows the actor's facing. Major marks are one metre
+        # apart, minor marks 20 cm. Both sides run at identical travel speeds.
+        marks = _build_floor_marks(scene, .355)
+        distance = 0
+        for frame in range(1, 177):
+            angle = radians(-50 if frame < 57 else 48 if frame < 97 else -24)
+            marks.rotation_euler.z = angle
+            marks.location = actor.location + V((-sin(angle), cos(angle), 0)) * distance
+            marks.keyframe_insert('location', frame=frame)
+            marks.keyframe_insert('rotation_euler', frame=frame)
+            if frame < 97:
+                distance += VELOCITY['Walk' if frame < 57 else 'Run'] / FPS
+
+        def add_seg(seg_name, act, start_f, length_f):
             tr = ad.nla_tracks.new()
             tr.name = seg_name
             st = tr.strips.new(seg_name, start_f, act)
-            st.repeat = rep
-            st.frame_end = start_f + length_f - 0.01
+            # Preserve each source's native FPS, including the 26/18-frame baseline.
+            st.repeat = length_f / (act.frame_range[1] - act.frame_range[0])
             st.extrapolation = 'NOTHING'
 
-        add_seg('Walk', pick(amap, 'Walk'), 1, 56, 3.0)
-        add_seg('Run', pick(amap, 'Run'), 57, 40, 3.0)
+        add_seg('Walk', pick(amap, 'Walk'), 1, 56)
+        add_seg('Run', pick(amap, 'Run'), 57, 40)
         if is_new:
             add_seg('S1', pick(amap, 'Slash1'), 97, 18)
             add_seg('S2', pick(amap, 'Slash2'), 115, 18)
             add_seg('S3', pick(amap, 'Slash3'), 133, 20)
             add_seg('S4', pick(amap, 'Slash4'), 153, 24)
         else:
-            add_seg('Slash', pick(amap, 'Slash'), 97, 80, 8.0)
+            add_seg('Slash', pick(amap, 'Slash'), 97, 80)
         # Show side-3/4 during Walk/Run and front-3/4 during Combo
-        for frame, yaw in [(1, -58), (57, 46), (97, -24)]:
+        for frame, yaw in [(1, -50), (57, 48), (97, -24)]:
             actor.rotation_euler.z = radians(yaw)
             actor.keyframe_insert('rotation_euler', frame=frame)
         for fc in actor.animation_data.action.fcurves:
@@ -317,6 +346,38 @@ def render_compare_mp4(name):
     print('RENDERED COMPARE', dest, flush=True)
 
 
+def contact_surfaces(name, body):
+    """Select disjoint triangle sets in bind space, excluding intentional grip/cuff contact."""
+    mesh = body.data
+    groups = [g.name for g in body.vertex_groups]
+    labels = np.array([groups[max(v.groups, key=lambda g: g.weight).group] for v in mesh.vertices])
+    _, y, z = np.array([v.co[:] for v in mesh.vertices]).T
+    if name == 'CenJi':
+        subject = (labels == 'Parasol') & (z < .925)
+        obstacles = np.isin(labels, ['SkirtR', 'SkirtL', 'TrainR', 'TrainL', 'HemR', 'HemL',
+                                    'ForeR', 'ArmR', 'Chest', 'Spine', 'Hair', 'Ends', 'Braid',
+                                    'Tassel', 'Sleeve', 'ArmL', 'ForeL'])
+    elif name == 'Redwing':
+        subject = (labels == 'HandL') & ((z < .92) | (y > .055))
+        obstacles = np.isin(labels, ['ThighL', 'ShinL', 'ThighR', 'ShinR', 'Spine', 'Hips',
+                                    'Chest', 'SkirtF', 'SkirtB', 'SkirtR', 'SkirtL'])
+    else:
+        subject = np.isin(labels, ['SleeveL', 'SleeveEndL', 'SleeveR', 'SleeveEndR'])
+        fingers = np.isin(labels, ['HandL', 'HandR']) & (z < .966)
+        obstacles = fingers | np.isin(labels, ['Spine', 'Hips', 'Chest'])
+
+    triangles = np.array([f.vertices[:] for f in mesh.loop_triangles])
+
+    def surface(mask):
+        faces = triangles[mask[triangles].all(axis=1)]
+        assert len(faces), (name, 'empty contact surface')
+        indices, dense = np.unique(faces, return_inverse=True)
+        polygons = dense.reshape(-1, 3).tolist()
+        return lambda coords: BVHTree.FromPolygons(coords[indices].tolist(), polygons, all_triangles=True)
+
+    return surface(subject), surface(obstacles)
+
+
 def check(name, do_render=True, do_video=True):
     scene = _load_clean_scene()
     bpy.ops.import_scene.gltf(filepath=str(assets / (name + 'Battle.glb')))
@@ -333,6 +394,7 @@ def check(name, do_render=True, do_video=True):
         scene.frame_set(int(clips[clip].frame_range[0]) + i)
 
     body.data.calc_loop_triangles()
+    subject, obstacles = contact_surfaces(name, body)
     tri_count = len(body.data.loop_triangles)
     joint_count = len(rig.data.bones)
     if name == 'NineTail':
@@ -346,19 +408,32 @@ def check(name, do_render=True, do_video=True):
     }
     coords = np.empty((len(body.data.vertices), 3), dtype=np.float32)
 
+    previous_cut = None
     for k, action in clips.items():
         n = round(action.frame_range[1] - action.frame_range[0])
         assert n == CLIP_FRAMES[k], (name, k, n, CLIP_FRAMES[k])
         lowest = 1.0
         drift = 0.0
         contacts = {}
+        steps = {'L': [], 'R': []}
+        max_offset = 0
         for i in range(n + 1):
             sample(k, i)
+            for bone in rig.pose.bones:
+                if bone.name == 'Hips' or bone.name.startswith(('Skirt', 'Sleeve')):
+                    continue
+                max_offset = max(max_offset, bone.location.length)
+            if k.startswith('Slash'):
+                for side in steps:
+                    foot = rig.pose.bones['Foot' + side]
+                    steps[side].append((rig.matrix_world @ foot.head) - HERO_META[name][0][foot.name])
             if k in VELOCITY:
                 drift = max(drift, support(name, rig, k, i, n, contacts))
             mesh = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
             mesh.vertices.foreach_get('co', coords.ravel())
             assert np.isfinite(coords).all(), (name, k, i)
+            hits = subject(coords).overlap(obstacles(coords))
+            assert not hits, (name, k, i, 'intersecting triangle pairs', len(hits))
             lowest = min(lowest, float(coords[:, 2].min()))
             if i == 0:
                 first = coords.copy()
@@ -366,6 +441,23 @@ def check(name, do_render=True, do_video=True):
         if k in LOOP_CLIPS:
             assert delta < 0.0005, (name, k, 'loop seam', delta)
         entry = {'intervals': n, 'min_z': round(lowest, 5), 'seam_max': round(delta, 7)}
+        entry['max_local_offset_mm'] = round(max_offset * 1000, 4)
+        entry['contact_frames_checked'] = n + 1
+        assert max_offset <= .01, (name, k, 'joint displacement m', max_offset)
+        if k.startswith('Slash'):
+            # At least one sole stays planted. A grounded foot must not slide.
+            lift = max(p.z for track in steps.values() for p in track)
+            slip = max((a - b).xy.length for track in steps.values()
+                       for a, b in zip(track, track[1:]) if max(a.z, b.z) < .005)
+            assert lift >= .045 and slip < .01, (name, k, 'step arc', lift, slip)
+            assert all(min(a.z, b.z) < .005 for a, b in zip(*steps.values())), (name, k, 'lost support')
+            entry['step_lift_mm'] = round(lift * 1000, 3)
+            entry['planted_slip_mm'] = round(slip * 1000, 3)
+            if previous_cut is not None:
+                splice = float(abs(previous_cut - first).max())
+                assert splice < .0005, (name, k, 'combo seam', splice)
+                entry['combo_splice_mm'] = round(splice * 1000, 4)
+            previous_cut = coords.copy()
         if k in VELOCITY:
             entry['support_mm'] = round(drift * 1000.0, 4)
             limit = 0.025 if k == 'Walk' else 0.045
@@ -396,7 +488,7 @@ def check(name, do_render=True, do_video=True):
         _look(cam, cam_pos or (0, -6, z + 0.1), aim or (0, 0, z))
         scene.cycles.samples = samples
         scene.cycles.max_bounces = 3
-        scene.cycles.use_denoising = True
+        scene.cycles.use_denoising = samples < 64
         scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
 
@@ -405,7 +497,10 @@ def check(name, do_render=True, do_video=True):
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = 'PNG'
     scene.render.image_settings.color_mode = 'RGBA'
-    shot(assets / (name + 'Icon.png'), 288, 288, icon_scale, icon_z, 24)
+    if name == 'Redwing':
+        shot(assets / 'RedwingIcon.png', 576, 576, icon_scale, icon_z, 96)
+    else:
+        shot(assets / (name + 'Icon.png'), 288, 288, icon_scale, icon_z, 24)
 
     # 2) Multi-angle core pose plate (Front Idle, Rear Idle, Walk Side, Run Side, Guard, Slash4)
     scene.render.film_transparent = False
@@ -436,14 +531,14 @@ def check(name, do_render=True, do_video=True):
 
     render_plate(
         out_court / f'{name}.png',
-        [('Idle', 0, 0), ('Idle', 0, 172), ('Walk', 7, -65), ('Run', 5, 58), ('Guard', 8, 22), ('Slash4', 11, -26)],
-        span=10.4, w=2200, h=580,
+        [('Idle', 0, 0), ('Idle', 0, 172), ('Walk', 7, -52), ('Run', 5, 38), ('Guard', 8, 22), ('Slash4', 11, -26)],
+        span=11.5, w=2400, h=580,
     )
     # 3) 4-hit Combo Plate (Slash1, Slash2, Slash3, Slash4 at peak strike frames)
     combo_dest = out_nine / 'Combo.png' if name == 'NineTail' else out_court / f'{name}-Combo.png'
     render_plate(
         combo_dest,
-        [('Slash1', 7, -28), ('Slash2', 7, 22), ('Slash3', 8, -18), ('Slash4', 11, -30)],
+        [('Slash1', 7, -28), ('Slash2', 7, 22), ('Slash3', 9, 42 if name == 'NineTail' else -18), ('Slash4', 11, -30)],
         span=8.4, w=1960, h=580,
     )
     # 4) Combat overhead view
@@ -460,6 +555,8 @@ def check(name, do_render=True, do_video=True):
 
 
 raw_args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if '--cycles-device' in raw_args:
+    raw_args = raw_args[:raw_args.index('--cycles-device')]
 do_render = '--check' not in raw_args
 do_video = '--no-video' not in raw_args and do_render
 names = [a for a in raw_args if not a.startswith('--')] or ['CenJi', 'Redwing', 'NineTail']

@@ -1,4 +1,40 @@
-# 月下演武场 · 双角色战斗版
+# 月下演武场 · 三角色动作验收
+
+本轮交付三人各九段原地动作。角色身高、持物侧和静态母版不变。岑霁保留白发侧辫、鹭纹后裙和朱伞，赤蝶保留红瞳、蝶簪和右刀左鞘，九尾以狐耳、双束长发、垂袖和白尾呈现正背轮廓。[参考动画、CC0 许可和文件校验值](../Motion/SOURCES.md)随制作源保留。
+
+| 角色与来源 | 交付 GLB · SHA-256 前 12 位 | 三角面 / 骨 / 嵌图 | 走 / 跑支点最大偏移（毫米） | 回读证据 |
+| --- | --- | --- | --- | --- |
+| [岑霁](../Motion/CenJi.Motion.blend) | [e1ddb0846256](../../Game/Assets/CenJiBattle.glb) | 148426 / 34 / 3 | 0.0022 / 3.6322 | [正背与动作](../../Review/Court/CenJi.png) · [连招](../../Review/Court/CenJi-Combo.png) · [俯角](../../Review/Court/CenJi-Overhead.png) · [视频](../../Review/Court/CenJi-Demo.mp4) · [数据](../../Review/Court/CenJi.json) |
+| [赤蝶刀使](../Redwing/V4/Redwing.V4.blend) | [a68aefc51417](../../Game/Assets/RedwingBattle.glb) | 211989 / 29 / 24 | 0.0029 / 5.5692 | [正背与动作](../../Review/Court/Redwing.png) · [连招](../../Review/Court/Redwing-Combo.png) · [俯角](../../Review/Court/Redwing-Overhead.png) · [视频](../../Review/Court/Redwing-Demo.mp4) · [数据](../../Review/Court/Redwing.json) |
+| [九尾狐仙](../NineTail/V2/NineTail.V2.blend) | [4ce25292a679](../../Game/Assets/NineTailBattle.glb) | 205706 / 47 / 26 | 0.0008 / 0.3132 | [正背与动作](../../Review/Court/NineTail.png) · [连招](../../Review/NineTail/Battle/Combo.png) · [俯角](../../Review/NineTail/Battle/Overhead.png) · [视频](../../Review/NineTail/Battle/NineTail-Demo.mp4) · [数据](../../Review/NineTail/Battle/audit.json) |
+
+## 离线制作与回读
+
+在 `godot-3d` 下用 Blender 3.4.1 后台执行。若要生成[岑霁对照](../../Review/Motion/CenJi-BeforeAfter.mp4)与[赤蝶对照](../../Review/Court/Redwing-BeforeAfter.mp4)，先将 `b1db474` 中的两份同名战斗 GLB 放入本地 `Dist/prev_baseline/`。该目录不随 Git 分发，缺少旧文件时只生成对应角色的新版演示。对照片左旧右新，金线大刻度为一米，小刻度为二十厘米。
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P ArtSource/Court/bake.py -- CenJi Redwing NineTail
+blender -b --factory-startup --python-exit-code 1 -P ArtSource/Court/review.py -- CenJi Redwing NineTail
+blender -b --factory-startup --python-exit-code 1 -P ArtSource/Court/review.py -- --check
+./check.cmd
+```
+
+支持 OptiX 的设备可在第二条命令末尾追加 `--cycles-device OPTIX`。演示按 30 帧每秒播放，待机 96 帧、行走两个 28 帧周期、奔跑两个 20 帧周期、闪避 22 帧、格挡 32 帧，四连招各 18、18、20、24 帧。视频在 Blender 内按原始片长拼接，游戏中会按出招节奏调速。
+
+| 检查项 | 结论 | 检查方式与限制 |
+| --- | --- | --- |
+| 设定、近景与全身轮廓 | 通过 | 回读 GLB 后重渲头像与正背、侧视、俯角图板。[赤蝶面部](../../Game/Assets/RedwingIcon.png)保留面部拓扑，使用 576 像素、96 采样，关闭头像降噪。 |
+| 绑定、材质及权重 | 通过 | 检查嵌图、索引、归一化、浮点与局部平移。旧版岑霁 Slash4 第 3 帧右腕偏移约 179 毫米，改为两段手臂求解，侧辫在头部空间跟随。除髋、裙片与振袖外逐帧限位 10 毫米。 |
+| 连续动作、受力与支点 | 通过 | 走跑按 1.6、4.6 米每秒抵消前进量，奔跑检查至前掌蹬离。四个循环首尾闭合。连招在相邻片段间共享姿势，检查网格接缝、抬脚高度、支撑脚滑移。 |
+| 指定部位穿插 | 通过 | 每人 287 个采样帧，按母版坐标与主权重筛选三角面。检查伞面与裙袖、发辫和手臂，鞘身与腿、裙及躯干，垂袖与躯干及指尖。九尾 Walk 第 0、27、28 帧袖摆触指和 Run 第 19 帧飘带入地已修正。 |
+| 极限混合与目标视距 | 未验证 | 筛选范围外的网格、帧间混合、手指握点微调、演武场危险区遮挡和实时弹簧碰撞需单独检查。 |
+| Windows 实机与性能 | 未验证 | 本轮仅离线验证。待授权后用 `play.cmd -Verify` 检查首次导入、真实过渡和三角色操作，人工复看选角、战斗距离、转向和物理摆动。其他平台未测。 |
+
+原有双角色资料保留在下方。其截图、帧数、哈希和 Windows 记录均对应旧版本。三人战斗版首次提交为 `1adb444`，可按提交对照本轮返工。
+
+---
+
+## 历史记录 · 双角色战斗版
 
 [试玩与操作](../../DEMO.md) · [角色制作标准](../../Docs/角色建模最低标准.md) · [岑霁静态母版](../Atelier/README.md) · [岑霁动作 02](../Motion/README.md) · [赤蝶刀使 V4](../Redwing/V4/Redwing.V4.glb)
 

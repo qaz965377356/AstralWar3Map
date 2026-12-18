@@ -5,7 +5,7 @@ from math import pi, tau, sin, cos, sqrt, radians
 from mathutils import Vector as V, Matrix as M
 from retarget import (
     FPS, CLIP_FRAMES, VELOCITY, rot, at, align, clamp, ease, mix_rot,
-    spline, three_beat, sample_mocap, solve_leg_toe, foot_locomotion,
+    spline, roll_weight, strike_body, solve_arm, aim_grip, sample_mocap, solve_leg_toe, foot_locomotion,
 )
 
 DURATION = dict(CLIP_FRAMES)
@@ -91,6 +91,7 @@ def run_foot(side, u):
         side, u, 'Run', DURATION['Run'], heel, toe, 0.15, stance_x,
         toe_out_deg=TOE_OUT[side] - (3.0 if side == 'L' else -4.0),
         run_contact=RUN_CONTACT, step_lift_scale=1.0, toe_flex_scale=0.92,
+        toe_hinge=P['Toe' + side] - P['Foot' + side],
     )
 
 
@@ -108,26 +109,17 @@ def _solve_hips_drop(hips, pelvis, shift, base_drop, feet):
     return drop
 
 
-def _apply_parasol(d, orient, plant_weight=0.0):
-    """Position Parasol at HandR grip; plant ferrule cleanly on floor during Idle."""
+def _apply_parasol(d, orient):
+    """Constrain the ferrule by pitching around the palm. Never move the wrist."""
     grip = P['Parasol']
-    hand = d['HandR']
-    target = hand @ grip
-    if plant_weight > 0.001:
-        anchor = V((FERRULE_REST.x, FERRULE_REST.y, 0.001))
-        dx, dy = target.x - anchor.x, target.y - anchor.y
-        r2 = max(0.01, SHAFT_REST.length_squared - dx * dx - dy * dy)
-        planted = V((target.x, target.y, sqrt(r2)))
-        target = target.lerp(planted, plant_weight)
-        pivot = align(SHAFT_REST, anchor - planted)
-        orient = mix_rot(orient, pivot, plant_weight)
-    # Prevent parasol tip from penetrating the floor during dynamic swings.
-    tip_z = target.z + (orient @ SHAFT_REST).z
-    if tip_z < 0.002:
-        lift = 0.002 - tip_z
-        target = target + V((0, 0, lift))
-    d['HandR'] = M.Translation(target - (hand @ grip)) @ hand
-    d['Parasol'] = at(grip, orient, target)
+    pivot = d['HandR'] @ grip
+    shaft = orient @ SHAFT_REST
+    if pivot.z + shaft.z < .002:
+        z = .002 - pivot.z
+        horizontal = V((shaft.x, shaft.y, 0)).normalized()
+        safe = horizontal * sqrt(max(0, shaft.length_squared - z * z)) + V((0, 0, z))
+        orient = align(shaft, safe) @ orient
+    d['Parasol'] = at(grip, orient, pivot)
 
 
 def _locomotion_and_base(clip, t):
@@ -186,6 +178,7 @@ def _locomotion_and_base(clip, t):
             (0.85,  0.015, 0.050,  5.0,  -3.0, -3.0, 0.26,  0.18),
             (1.00,  0.000, 0.000,  0.0,   0.0,  0.0, 0.00,  0.00),
         ])
+        shift, drop, lean, turn = roll_weight(mc, t, shift, drop, lean, turn)
         twist = 0.36 * turn
         roll = tilt * 0.35
     elif guard:
@@ -280,7 +273,7 @@ def _locomotion_and_base(clip, t):
     wind = (26.0 if running else 9.0) * strength
     d['Hair'] = d['Head'] @ at(P['Hair'], rot(wind + 3.0 * sway + 2.6 * flare, tilt * 1.4 + 2.2 * breath, turn * 0.42))
     d['Ends'] = d['Hair'] @ at(P['Ends'], rot(5.5 * sin(phase - 1.85) + wind * 0.32 + 4.5 * flare, tilt + 4.2 * sway, 2.2 * sway))
-    d['Braid'] = d['Chest'] @ at(P['Braid'], rot(-strength * 6.5 - 2.2 * breath, 2.4 * sway, 0.0))
+    d['Braid'] = d['Head'] @ at(P['Braid'], rot(-strength * 6.5 - 2.2 * breath, 2.4 * sway, 0.0))
     d['Tassel'] = d['Braid'] @ at(P['Tassel'], rot(-3.8 * strength + 3.8 * sway, 3.2 * breath + 3.0 * tilt, 0.0))
 
     # Clavicle-driven arms!
@@ -307,11 +300,11 @@ def _locomotion_and_base(clip, t):
         d['ArmR'] = d['ShoulderR'] @ at(sh_r, upper_r)
         d['ForeR'] = at(el_r, basis @ lower_r, d['ArmR'] @ el_r)
         d['HandR'] = at(wr_r, basis @ rot(23.0 - 8.5 * cos(phase - 0.42)), d['ForeR'] @ wr_r)
-        _apply_parasol(d, rot(44.0 - 9.0 * cos(phase - 0.62), 25.0, 3.5 * sin(phase)), plant_weight=0.0)
+        _apply_parasol(d, rot(40.0 - 8.0 * cos(phase - 0.62), 38.0, 3.5 * sin(phase)))
         return d
 
     if guard:
-        # Guard: diagonal parasol shield across front-right chest, ferrule low-left, face completely clear!
+        # Guard: diagonal shield in front of the chest.
         d['ShoulderL'] = chest @ at(P['ShoulderL'], rot(-4.0, 4.0, 8.0))
         d['ShoulderR'] = chest @ at(P['ShoulderR'], rot(-6.0, -6.0, -10.0))
         d['ArmL'] = d['ShoulderL'] @ at(P['ArmL'], rot(-18.0 - 1.5 * breath, -14.0, 14.0))
@@ -319,10 +312,10 @@ def _locomotion_and_base(clip, t):
         d['HandL'] = d['ForeL'] @ at(P['HandL'], rot(8.0, 10.0, 12.0))
         d['Sleeve'] = d['ArmL'] @ M.Translation(V((0.02, 0.01, 0.04))) @ at(P['ForeL'], rot(14.0 + 3.0 * breath, 2.0 * sway, 0.0))
 
-        d['ArmR'] = d['ShoulderR'] @ at(P['ArmR'], rot(-34.0 - 1.8 * breath, 18.0, -12.0))
-        d['ForeR'] = d['ArmR'] @ at(P['ForeR'], rot(-28.0 - 1.5 * breath, 0.0, 14.0))
-        d['HandR'] = d['ForeR'] @ at(P['HandR'], rot(-46.0, -48.0, 32.0 + 2.0 * breath))
-        _apply_parasol(d, rot(58.0 + 1.5 * breath, -48.0, 26.0), plant_weight=0.0)
+        # Guard in front of the chest. Reach with the elbow before tilting the shaft.
+        centre = chest @ P['Chest']
+        solve_arm(d, P, 'R', centre + V((-.245, -.436, -.094 + .012 * breath)))
+        aim_grip(d, P, 'Parasol', SHAFT_REST, 39, 21 + 2 * breath)
         return d
 
     # Idle, Run, Dodge arms with clavicle lead
@@ -341,102 +334,44 @@ def _locomotion_and_base(clip, t):
     d['Sleeve'] = d['ArmL'] @ M.Translation(V((0.033, 0.01, 0.078)) * strength) @ at(
         el_l, rot(20.0 * strength + 3.2 * breath + 4.5 * flare, 2.2 * sway, 3.2 * flare))
 
-    swing_r = (-24.0 if running else 0.0) * arm_wave
-    d['ArmR'] = d['ShoulderR'] @ at(P['ArmR'], rot(swing_r - 11.0 * strength, 7.0 * strength, 0.0))
-    d['ForeR'] = d['ArmR'] @ at(P['ForeR'], rot(-25.0 * strength - 1.8 * breath))
-    d['HandR'] = d['ForeR'] @ at(P['HandR'], rot(11.0 * strength))
-
-    tilt_p = (71.0 if dodge else 60.0 if running else 0.0) * strength + 4.2 * strength * flare
-    orient = rot(tilt_p + (1.4 * breath if not running else 0.0),
-                 (35.0 if dodge else 24.0) * strength, turn * 0.18)
-    plant_w = 0.0 if running else (1.0 - ease(strength * 1.35))
-    _apply_parasol(d, orient, plant_weight=plant_w)
+    if running or dodge:
+        # Carry the closed canopy outside the right train even during torso counter-rotation.
+        shoulder = d['ShoulderR'] @ P['ArmR']
+        spread = -.46 - .036 * flare
+        target = V((min(shoulder.x - .19, spread), shoulder.y + .055 * arm_wave, shoulder.z - .35))
+        solve_arm(d, P, 'R', P['HandR'].lerp(target, strength), rot(12 * strength))
+        _apply_parasol(d, rot((66 + 5 * flare) * strength, 35 * strength, 0))
+    else:
+        # Keep the same resting wrist and grip while the shoulder breathes.
+        solve_arm(d, P, 'R', P['HandR'])
+        d['HandR'] = at(P['HandR'], rot(), d['ForeR'] @ P['HandR'])
+        _apply_parasol(d, rot(1.0, -0.6))
     return d
 
 
+# Hand positions relative to the moving chest, followed by shaft yaw and elevation.
+# Each release becomes the next wind-up, including the low return before the final sweep.
+_CARRY = ((-.34, -.25, -.21, -40, -34), (.12, -.43, -.08, 43, -8),
+          (-.40, -.24, .04, -49, 16), (-.22, -.38, -.14, -18, -9),
+          (-.08, -.34, -.18, 21, -33))
+_CUTS = (
+    ('Sword_Attack_Rig', (.21, .41, .53), -28, 39, .043,
+     (-.51, -.17, -.03, -74, 6), (.19, -.45, -.04, 57, -5)),
+    ('Punch_Cross_Rig', (.19, .40, .51), 36, -27, .048,
+     (.18, -.41, -.16, 58, -24), (-.51, -.32, .06, -62, 21)),
+    ('Sword_Attack_Rig', (.22, .42, .54), -14, 32, .070,
+     (-.38, -.15, -.18, -20, -30), (-.04, -.61, -.03, 5, -6)),
+    ('Sword_Attack_Rig', (.25, .46, .61), -43, 56, .084,
+     (-.54, -.10, .05, -82, 20), (.24, -.43, -.06, 61, -9)),
+)
+
+
 def _slash(clip, t):
-    """4-stage differentiated Zhusan (朱伞) combo driven by CC0 combat torque & 3-beat timing."""
-    base = _locomotion_and_base('Idle', 0.0)
-    d = base.copy()
-
-    if clip == 'Slash1':
-        # 1st hit: Right-to-left horizontal crescent parasol sweep (折枝)
-        mc = sample_mocap('Sword_Attack_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.22, hit=0.40, hold=0.52)
-        hip_drop = 0.075 * load + 0.025 * max(0.0, sw)
-        hip_shift = 0.045 * sw
-        hip_yaw = -16.0 * (1.0 - max(0.0, sw)) * load + 28.0 * sw
-        chest_yaw = 42.0 * sw + 0.12 * mc['bones']['Chest'][2] * load
-        lean = 10.0 * load + 5.0 * sw
-        arm_r = (-56.0 * load - 10.0 * sw, 18.0 * load, -26.0 * load + 64.0 * sw)
-        fore_r = (-34.0 * load, 0.0, 22.0 * sw)
-        hand_r = (-76.0 * load, -26.0 * load - 24.0 * sw, 58.0 * sw)
-        arm_l = (-14.0 * load + 18.0 * sw, -16.0 * load, -18.0 * sw)
-        step_l = V((0.04 * load, -0.11 * load, 0.0))
-        step_r = V((-0.03 * load, 0.07 * load, 0.0))
-    elif clip == 'Slash2':
-        # 2nd hit: Left-to-right reverse backhand rising sweep (反手撩扫)
-        mc = sample_mocap('Punch_Cross_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.21, hit=0.39, hold=0.50)
-        hip_drop = 0.068 * load
-        hip_shift = -0.052 * sw
-        hip_yaw = 18.0 * load - 36.0 * sw
-        chest_yaw = 22.0 * load - 58.0 * sw + 0.14 * mc['bones']['Chest'][2] * load
-        lean = 8.0 * load - 4.0 * sw
-        arm_r = (-44.0 * load - 26.0 * sw, -14.0 * load + 28.0 * sw, 42.0 * load - 76.0 * sw)
-        fore_r = (-46.0 * load + 16.0 * sw, -12.0 * load, -28.0 * sw)
-        hand_r = (-84.0 * load + 18.0 * sw, 22.0 * sw, -64.0 * sw)
-        arm_l = (-24.0 * load - 14.0 * sw, -22.0 * load, 24.0 * sw)
-        step_l = V((0.02 * load, 0.06 * load, 0.0))
-        step_r = V((-0.05 * load, -0.12 * load, 0.0))
-    elif clip == 'Slash3':
-        # 3rd hit: Forward martial lunge-thrust from right side — parasol clearly clear of face!
-        mc = sample_mocap('Sword_Attack_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.24, hit=0.42, hold=0.54)
-        hip_drop = 0.125 * load
-        hip_shift = 0.045 * load
-        hip_yaw = -24.0 * load + 32.0 * sw
-        chest_yaw = -30.0 * load + 42.0 * sw
-        lean = 20.0 * load + 6.0 * sw
-        arm_r = (-34.0 * load - 14.0 * sw, 36.0 * load, -26.0 * load + 16.0 * sw)
-        fore_r = (-28.0 * load + 22.0 * sw, 0.0, 6.0 * sw)
-        hand_r = (-48.0 * load - 18.0 * sw, -32.0 * load, 10.0 * sw)
-        arm_l = (20.0 * load + 12.0 * sw, -14.0 * load, -20.0 * load)
-        step_l = V((0.08 * load, -0.24 * load, 0.0))
-        step_r = V((-0.06 * load, 0.18 * load, 0.015 * max(0.0, sw)))
-    else:
-        # Slash4: Wide front-outward 210-deg horizontal crescent finisher (clears head/neck/hair completely!)
-        mc = sample_mocap('Sword_Attack_Rig', t)
-        load, sw, lag = three_beat(t, antic=0.26, hit=0.44, hold=0.60)
-        hip_drop = 0.135 * load
-        hip_shift = 0.065 * sw
-        hip_yaw = -36.0 * (1.0 - max(0.0, sw)) * load + 46.0 * sw
-        chest_yaw = -44.0 * (1.0 - max(0.0, sw)) * load + 64.0 * sw
-        lean = 16.0 * load + 6.0 * sw
-        # Keep right arm sweeping wide in FRONT of torso at chest-to-waist height — zero behind-head wrap!
-        arm_r = (-42.0 * load - 14.0 * sw, 34.0 * load + 12.0 * sw, -32.0 * load + 62.0 * sw)
-        fore_r = (-22.0 * load + 8.0 * sw, 0.0, 18.0 * sw)
-        hand_r = (-62.0 * load - 12.0 * sw, -38.0 * load - 16.0 * sw, 52.0 * sw)
-        arm_l = (18.0 * load + 20.0 * sw, -18.0 * load, -22.0 * sw)
-        step_l = V((0.10 * load, -0.26 * load, 0.0))
-        step_r = V((-0.08 * load, 0.18 * load, 0.015 * max(0.0, sw)))
-
-    hips = P['Hips']
-    pelvis = rot(4.0 * load, -3.5 * sw, hip_yaw)
-    feet = {
-        'L': (P['FootL'] + step_l, rot(0, 0, -10.0 * load), -5.0 * load if step_l.z > 0.005 else 0.0),
-        'R': (P['FootR'] + step_r, rot(0, 0, 12.0 * load), -8.0 * load if step_r.z > 0.005 else 0.0),
-    }
-    hip_drop = _solve_hips_drop(hips, pelvis, hip_shift, hip_drop, feet)
-    d['Hips'] = at(hips, pelvis, hips + V((hip_shift, -0.05 * load, -hip_drop)))
-    d['Spine'] = d['Hips'] @ at(P['Spine'], rot(lean * 0.52, -3.0 * sw, (chest_yaw - hip_yaw) * 0.55))
-    d['Chest'] = d['Spine'] @ at(P['Chest'], rot(lean * 0.48, -2.0 * sw, (chest_yaw - hip_yaw) * 0.45))
-    d['Neck'] = d['Chest'] @ at(P['Neck'], rot(-lean * 0.35, 0.0, -chest_yaw * 0.38))
-    d['Head'] = d['Neck'] @ at(P['Head'], rot(-lean * 0.30, 2.0 * sw, -chest_yaw * 0.42))
-
+    i = int(clip[-1]) - 1
+    ref, timing, coil, hit, depth, start, end = _CUTS[i]
+    d, knees, arc, load, lag, *_ = strike_body(P, TOE_OUT, clip, t, ref, timing, coil, hit, depth)
     for side, s in [('L', 1), ('R', -1)]:
-        pos, ang, tb = feet[side]
-        knee = solve_leg_toe(d, P, side, pos, ang, tb, pole=V((0.07 if s > 0 else -0.115, -1.0, 0.0)))
+        knee = knees[side]
         fwd = max(0.0, -knee.y - 0.04)
         lift = ease((fwd - 0.05) / 0.35)
         d['Skirt' + side] = d['Hips'] @ M.Translation(V((s * 0.05 * lift, -0.05 * lift, 0.03 * lift))) @ at(
@@ -447,25 +382,18 @@ def _slash(clip, t):
     # Overlapping action on Hair & Braid trailing torso torque
     d['Hair'] = d['Head'] @ at(P['Hair'], rot(18.0 * load + 12.0 * abs(lag), -18.0 * lag, -22.0 * lag))
     d['Ends'] = d['Hair'] @ at(P['Ends'], rot(14.0 * abs(lag), -22.0 * lag, -16.0 * lag))
-    d['Braid'] = d['Chest'] @ at(P['Braid'], rot(-8.0 * load, -14.0 * lag, -12.0 * lag))
+    d['Braid'] = d['Head'] @ at(P['Braid'], rot(-8.0 * load, -14.0 * lag, -12.0 * lag))
     d['Tassel'] = d['Braid'] @ at(P['Tassel'], rot(10.0 * abs(lag), -18.0 * lag, -14.0 * lag))
 
-    # Clavicle-led weapon & off-hand chains
-    d['ShoulderL'] = d['Chest'] @ at(P['ShoulderL'], rot(-4.0 * load, 5.0 * load, -10.0 * sw))
-    d['ArmL'] = d['ShoulderL'] @ at(P['ArmL'], rot(*arm_l))
-    d['ForeL'] = d['ArmL'] @ at(P['ForeL'], rot(-28.0 * load, 0.0, 12.0 * load))
-    d['HandL'] = d['ForeL'] @ at(P['HandL'], rot(8.0 * load, 10.0 * load, 10.0 * sw))
-    d['Sleeve'] = d['ArmL'] @ M.Translation(V((0.025, 0.01, 0.06)) * load) @ at(
-        P['ForeL'], rot(24.0 * load + 16.0 * abs(lag), -14.0 * lag, 10.0 * lag))
-
-    d['ShoulderR'] = d['Chest'] @ at(P['ShoulderR'], rot(-10.0 * load, -8.0 * load, 14.0 * sw))
-    d['ArmR'] = d['ShoulderR'] @ at(P['ArmR'], rot(*arm_r))
-    d['ForeR'] = d['ArmR'] @ at(P['ForeR'], rot(*fore_r))
-    wrist = P['HandR']
-    d['HandR'] = at(wrist, d['ForeR'].to_3x3().to_4x4() @ rot(*hand_r), d['ForeR'] @ wrist)
-    # Smoothly blend parasol orientation from grounded rest into full weapon swing.
-    grip_rot = mix_rot(M.Identity(4), d['HandR'].to_3x3().to_4x4(), ease(load * 1.25))
-    _apply_parasol(d, grip_rot, plant_weight=1.0 - ease(load * 1.4))
+    centre = d['Chest'] @ P['Chest']
+    # The free sleeve counterbalances behind the sweep, outside the face and canopy.
+    d['ArmL'] = d['ShoulderL'] @ at(P['ArmL'], rot(6 + 18 * load, -14 * load, -6 * lag))
+    d['ForeL'] = d['ArmL'] @ at(P['ForeL'], rot(-14 * load, 0, 9 * load))
+    d['HandL'] = d['ForeL'] @ at(P['HandL'], rot(6 * load, 7 * load, 6 * lag))
+    d['Sleeve'] = d['ArmL'] @ at(P['Sleeve'], rot(15 * load + 12 * abs(lag), -9 * lag, 6 * lag))
+    x, y, z, yaw, pitch = arc(_CARRY[i], start, end, _CARRY[i + 1])
+    solve_arm(d, P, 'R', centre + V((x, y, z)))
+    aim_grip(d, P, 'Parasol', SHAFT_REST, yaw, pitch)
     return d
 
 

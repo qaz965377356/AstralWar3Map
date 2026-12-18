@@ -17,7 +17,7 @@
 
 | 游戏动作槽位 | 岑霁（CenJi · 朱伞）参考片段 | 赤蝶刀使（Redwing · 长刀）参考片段 | 九尾狐仙（NineTail · 空手灵袖）参考片段 |
 | --- | --- | --- | --- |
-| `Idle` | `Idle_Loop_Rig`（叠加伞尖接地约束） | `Sword_Idle_Rig`（低重心戒备呼吸） | `Spell_Simple_Idle_Loop_Rig` + `Idle_Loop_Rig`（仙狐轻灵呼吸） |
+| `Idle` | `Idle_Loop_Rig`（叠加伞尖接地约束） | `Sword_Idle_Rig`（低重心戒备呼吸） | `Spell_Simple_Idle_Loop_Rig`（单手提袖呼吸） |
 | `Walk` | `Walk_Formal_Loop_Rig`（端庄提伞步态） | `Walk_Loop_Rig`（稳健武者巡步） | `Walk_Formal_Loop_Rig`（莲步轻曳 + 宽袖尾羽延迟） |
 | `Run` | `Jog_Fwd_Loop_Rig`（优雅疾行合伞后收） | `Sprint_Loop_Rig`（低重心凌厉疾奔） | `Jog_Fwd_Loop_Rig`（轻身疾掠舒展摆袖） |
 | `Dodge` | `Roll_Rig` 重心下沉曲线 + 侧滑旋身 | `Roll_Rig` 爆发垫步闪切 | `Roll_Rig` 轻盈旋步飘闪 |

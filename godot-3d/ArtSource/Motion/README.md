@@ -1,5 +1,7 @@
 # 岑霁 · 持伞基础动作 02
 
+> **历史原型**　下文记录 29 骨、4 片段的母版。当前三人战斗资产由 [Court 的烘焙和回读脚本](../Court/README.md) 制作。这里的 `build.py`、`check.py`、`stage.py`、`reel.py` 和 `compare_walk.py` 依赖旧版动作表、关节和镜头，不能与当前的 `choreography.py` 混用。需要复现历史图板时，在独立目录使用提交 `b1db474` 的整套源文件和下文命令，避免覆盖当前的 `CenJi.Motion.blend`。
+
 [行走新旧对照](../../Review/Motion/Walk-01-02.mp4) · [行走分解](../../Review/Motion/Walk.png) · [11.2 秒动作短片](../../Review/Motion/CenJi.mp4) · [四个关键姿势](../../Review/Motion/Keys.png) · [近景](../../Review/Motion/Close.png) · [背面](../../Review/Motion/Rear.png) · [俯视](../../Review/Motion/Overhead.png)
 
 本组沿用静态精模 V6 的身形与持伞习惯。待机时让伞尖稳稳落地，行走时提伞，跑动时把合伞压到身后。侧闪保留视线朝向，左臂展开平衡，长发和后裙向另一侧甩开。动作的力度主要靠髋部降低、双腿蹬伸和收势时的停顿来表现。

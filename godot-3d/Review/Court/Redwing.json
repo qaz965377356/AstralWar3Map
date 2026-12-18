@@ -1,54 +1,83 @@
 {
   "hero": "Redwing",
-  "triangles": 195919,
+  "triangles": 211989,
   "joints": 29,
   "clips": {
     "Idle": {
       "intervals": 96,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 97
     },
     "Walk": {
       "intervals": 28,
       "min_z": -0.00018,
       "seam_max": 0.0,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 29,
       "support_mm": 0.0029
     },
     "Run": {
       "intervals": 20,
-      "min_z": -0.00018,
+      "min_z": -0.00076,
       "seam_max": 0.0,
-      "support_mm": 0.0029
+      "max_local_offset_mm": 0.0006,
+      "contact_frames_checked": 21,
+      "support_mm": 5.5692
     },
     "Dodge": {
       "intervals": 22,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 23
     },
     "Guard": {
       "intervals": 32,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 33
     },
     "Slash1": {
       "intervals": 18,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 1.4027303,
+      "max_local_offset_mm": 0.0006,
+      "contact_frames_checked": 19,
+      "step_lift_mm": 83.125,
+      "planted_slip_mm": 0.001
     },
     "Slash2": {
       "intervals": 18,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 1.6105669,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 19,
+      "step_lift_mm": 83.126,
+      "planted_slip_mm": 0.435,
+      "combo_splice_mm": 0.0
     },
     "Slash3": {
       "intervals": 20,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 1.7419755,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 21,
+      "step_lift_mm": 87.669,
+      "planted_slip_mm": 0.0,
+      "combo_splice_mm": 0.0
     },
     "Slash4": {
       "intervals": 24,
       "min_z": -0.00018,
-      "seam_max": 0.0
+      "seam_max": 1.1683384,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 25,
+      "step_lift_mm": 86.994,
+      "planted_slip_mm": 0.723,
+      "combo_splice_mm": 0.0
     }
   }
 }
