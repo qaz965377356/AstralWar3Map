@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>九尾狐仙 · 造型对照</title>
+<style>
+:root{color-scheme:light dark;font-family:var(--font-sans,system-ui,sans-serif);color:var(--foreground,CanvasText)}
+body,figure{margin:0}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+button{font:inherit;font-size:13px;color:inherit;border:1px solid var(--border,GrayText);border-radius:var(--radius,8px);padding:7px 12px;background:transparent;cursor:pointer}
+button[aria-pressed=true]{background:var(--foreground,CanvasText);color:var(--background,Canvas);border-color:transparent;font-weight:600}
+figure{position:relative}
+img{display:block;width:100%;border-radius:var(--radius,10px)}
+[hidden]{display:none!important}
+figcaption{font-size:12px;line-height:1.5;margin-top:8px;color:var(--muted-foreground,GrayText)}
+@media(max-width:490px){button{padding:6px 9px;font-size:12px}nav{gap:4px}}
+</style>
+<nav aria-label="切换视图">
+<button aria-pressed="true">新版 V2</button>
+<button aria-pressed="false">初版 V1</button>
+<button aria-pressed="false">正面设定</button>
+<button aria-pressed="false">背面 V2</button>
+<button aria-pressed="false">三视图</button>
+<button aria-pressed="false">原始正面</button>
+<button aria-pressed="false">原始背面</button>
+</nav>
+<figure>
+<img src="Plate.png" alt="V2 胸像与全身">
+<img hidden src="../V1/Plate.png" alt="V1 胸像与全身">
+<img hidden src="../../../ArtSource/NineTail/Concept-01.png" alt="正面设定补图">
+<img hidden src="Back.png" alt="V2 背面" style="object-fit:contain;aspect-ratio:3/2">
+<img hidden src="../../../ArtSource/NineTail/Turnaround.png" alt="三视图补图">
+<img hidden src="../../../ArtSource/NineTail/Ref-Front.jpg" alt="原始正面截图" style="object-fit:contain;aspect-ratio:3/2">
+<img hidden src="../../../ArtSource/NineTail/Ref-Back.jpg" alt="原始背面截图" style="object-fit:contain;aspect-ratio:3/2">
+<figcaption aria-live="polite">V2 · 从 GLB 回读渲染。切换到 V1 可用相同机位、灯光和比例对照。</figcaption>
+</figure>
+<script>
+const btns = [...document.querySelectorAll('button')], frames = [...document.images], cap = document.querySelector('figcaption');
+const captions=[cap.textContent,'V1 · 原始 GLB 的同机位渲染。','正面设定补图 · 用于核对五官、发束和衣装。','V2 · 背面 GLB 回读，检查发束收口、铃结、尾尖和飘带。','三视图补图 · 侧面造型和鞋面参照。','原始正面截图 · 保留场景光和界面。','原始背面截图 · 保留场景光和界面。'];
+btns.forEach((b,i)=>b.onclick=()=>{frames.forEach((f,j)=>{f.hidden=j!==i;btns[j].setAttribute('aria-pressed',j===i)});cap.textContent=captions[i]});
+</script>
+</html>
