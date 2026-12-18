@@ -53,9 +53,10 @@ public partial class CourtCheck : Node
         bool entered = false, chained = false;
         bool redwing = arena.Duel.Character == Hero.Redwing;
         bool strideSeen = false;
+        var litStages = new HashSet<int>();
         if (redwing) KeyEvent(Key.D, true);
         KeyEvent(Key.J, true);
-        for (int i = 0; i < 72; i++)
+        for (int i = 0; i < arena.Duel.CutFrames * 4 + 4; i++)
         {
             await Frames(1);
             if (redwing && i == 8) KeyEvent(Key.D, false);
@@ -64,6 +65,7 @@ public partial class CourtCheck : Node
             string playing = arena.MotionPlayback.GetCurrentNode().ToString();
             if (!playing.StartsWith("Slash", StringComparison.Ordinal)) continue;
             seen.Add(playing);
+            if (redwing && arena.BladeLightVisible) litStages.Add(arena.Duel.Chain);
             if (redwing && i < 8 && arena.MovingCutWeight > .9f) strideSeen = true;
             string from = arena.MotionPlayback.GetFadingFromNode().ToString();
             entered |= from == "Locomotion";
@@ -73,7 +75,11 @@ public partial class CourtCheck : Node
         Check(seen.Contains("Slash1") && seen.Contains("Slash2") &&
               seen.Contains("Slash3") && seen.Contains("Slash4"),
               $"{tag} 4-hit combo ({string.Join(",", seen)})");
-        if (redwing) Check(strideSeen && arena.MovingCutWeight < .01f, "Redwing moving cut and planted follow-up");
+        if (redwing)
+        {
+            Check(strideSeen && arena.MovingCutWeight < .01f, "Redwing moving cut and planted follow-up");
+            Check(litStages.SetEquals([1, 2, 3, 4]), "blade light on each Redwing cut");
+        }
         Check(entered && chained, $"{tag} crossfades into and between attacks");
     }
 
@@ -140,7 +146,7 @@ public partial class CourtCheck : Node
             Shot("Slash");
             Check(arena.Duel.Targets[2].Health < 180 || arena.Duel.Targets[3].Health < 180, "Redwing damage");
             await Tap(Key.Space);
-            Check(arena.CurrentClip == "Dodge", "Redwing dodge");
+            Check(arena.CurrentClip == "Dodge" && !arena.BladeLightVisible, "Redwing dodge clears blade light");
             await Tap(Key.Escape);
             int frozen = arena.Duel.Frame;
             await Frames(9);

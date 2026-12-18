@@ -24,6 +24,7 @@ public sealed class Target(Vector2 position, bool boss)
 public sealed class Duel
 {
     public const int Hz = 60;
+    public const int RedwingCutFrames = 16;
     public const float Limit = 9f, EgretRadius = 6f, Sweep = 0.5f;
     public const int WarningFrames = 60;
     public const float StrikeRadius = 1.65f;
@@ -42,7 +43,7 @@ public sealed class Duel
     public int Frame { get; private set; }
     public Hero Character { get; }
     public int Chain => chain;
-    public int CutFrames => Character switch { Hero.Redwing => 13, Hero.NineTail => 15, _ => 17 };
+    public int CutFrames => Character switch { Hero.Redwing => RedwingCutFrames, Hero.NineTail => 15, _ => 17 };
     public float CutReach => Character switch { Hero.Redwing => 2.25f, Hero.NineTail => 2.5f, _ => 2.6f };
     public bool Guarding => Frame < guardEnd;
     public bool Won => targets.Count > 0 && targets.All(t => t.Health == 0);

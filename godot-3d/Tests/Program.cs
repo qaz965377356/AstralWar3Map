@@ -156,13 +156,16 @@ moving.Emitted += e =>
     cutTicks.Add(moving.Frame);
     Check(e.From == moving.Position && e.To == e.From + north, "cut follows the moving attack origin");
 };
-for (int tick = 1; tick <= 53; tick++)
+Check(moving.CutFrames == 16, "Redwing normal cut lasts 16 ticks at 60 Hz");
+Check(new Duel(character: Hero.CenJi).CutFrames == 17 && new Duel(character: Hero.NineTail).CutFrames == 15,
+    "Redwing timing must leave the other heroes unchanged");
+for (int tick = 1; tick <= 4 * moving.CutFrames + 1; tick++)
 {
     moving.Step(new Command(Vector2.UnitX, north, Cut));
-    Check(moving.Chain == (tick - 1) / 13 % 4 + 1, "no extra cut during recovery");
+    Check(moving.Chain == (tick - 1) / moving.CutFrames % 4 + 1, "no extra cut during recovery");
     Check(Math.Abs(moving.Position.X - tick * 4.6f / Duel.Hz) < .0001f, "no movement lock during cuts");
 }
-Check(cutTicks.SequenceEqual(new[] { 1, 14, 27, 40, 53 }), "moving Redwing combo cadence and wrap");
+Check(cutTicks.SequenceEqual(new[] { 1, 17, 33, 49, 65 }), "moving Redwing combo cadence and wrap");
 
 Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");
 var assetsDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Game/Assets"));

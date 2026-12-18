@@ -1,16 +1,20 @@
+using Astral.Core;
 using Godot;
 
-// Short, depth-tested afterimage on Redwing's live blade. The existing floor
-// fan still represents the damage area. These vertices have no gameplay role.
+// Sample the animated blade in skeleton space. Translation while running
+// must not widen a stroke or change the combat fan.
 internal sealed class RedwingTrail
 {
+    private const int TailTicks = 5;
+    private const int Subdivisions = 4;
     private readonly Skeleton3D skeleton;
     private readonly int blade;
     private readonly ImmediateMesh mesh = new();
     private readonly MeshInstance3D display;
-    private readonly Vector3 inner, rim, point;
-    private readonly record struct SamplePoints(Vector3 Inside, Vector3 Edge, Vector3 Tip);
-    private readonly SamplePoints[] history = new SamplePoints[4];
+    private readonly ShaderMaterial light = new() { Shader = GD.Load<Shader>("res://Effects/RedwingBlade.gdshader") };
+    private readonly Vector3 basePoint, middle, point;
+    private readonly record struct Stroke(Vector3 Base, Vector3 Mid, Vector3 Tip, int Time);
+    private readonly Stroke[] history = new Stroke[TailTicks + 1];
     private int tick = -1, previous = -1, count;
 
     public RedwingTrail(Skeleton3D skeleton)
@@ -18,10 +22,10 @@ internal sealed class RedwingTrail
         this.skeleton = skeleton;
         blade = skeleton.FindBone("Blade");
         if (blade < 0) throw new System.InvalidOperationException("Redwing is missing the Blade joint");
-        // Bind-space points on the curved blade, in glTF X,Y,Z metres.
+        // Three points on the actual curve in the GLB's bind coordinates.
         var inverse = skeleton.GetBoneGlobalRest(blade).AffineInverse();
-        inner = inverse * new Vector3(-.558f, .480f, .194f);
-        rim = inverse * new Vector3(-.665f, .235f, .248f);
+        basePoint = inverse * new Vector3(-.350f, .855f, .111f);
+        middle = inverse * new Vector3(-.525f, .553f, .179f);
         point = inverse * new Vector3(-.677f, .204f, .255f);
         display = new MeshInstance3D
         {
@@ -29,24 +33,21 @@ internal sealed class RedwingTrail
             Mesh = mesh,
             Visible = false,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new StandardMaterial3D
-            {
-                VertexColorUseAsAlbedo = true,
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled
-            }
+            MaterialOverride = light
         };
         skeleton.AddChild(display);
         skeleton.SkeletonUpdated += Sample;
     }
 
+    public bool Visible => display.IsVisibleInTree() && mesh.GetSurfaceCount() > 0;
+
     public void SetTick(int elapsed, int stage)
     {
-        // Never bridge two cuts, the draw, a dodge, or the return to the saya.
-        int start = stage == 1 ? 3 : 2;
-        int end = stage <= 2 ? 8 : 7;
-        if (elapsed < start || elapsed > end)
+        // Start after the draw. End the finisher's light before sheathing.
+        float phase = elapsed / (float)Duel.RedwingCutFrames;
+        float start = stage == 1 ? .25f : .125f;
+        float end = stage == 4 ? .6875f : .8125f;
+        if (stage is < 1 or > 4 || phase < start || phase >= end)
         {
             tick = previous = -1;
             count = 0;
@@ -54,21 +55,24 @@ internal sealed class RedwingTrail
             return;
         }
         tick = elapsed;
+        float attack = Mathf.SmoothStep(start - .07f, start + .07f, phase);
+        float decay = 1f - Mathf.SmoothStep(end - .2f, end, phase);
+        light.SetShaderParameter("strength", attack * decay);
     }
 
     private void Sample()
     {
         if (tick < 0 || tick == previous) return;
-        // Rendering may sample every other physics tick on a 30 Hz display.
-        if (tick < previous || tick - previous > 3) count = 0;
+        if (tick < previous || tick - previous > TailTicks) count = 0;
         previous = tick;
-        // Stay in skeleton space so the player's translation cannot lengthen a cut.
+        // Age by simulation ticks, not render frequency. Drop expired samples
+        // before inserting the new one so a slow frame never leaves a long fan.
+        while (count > 0 && tick - history[count - 1].Time > TailTicks) count--;
+        count = Mathf.Min(count, history.Length - 1);
         var pose = skeleton.GetBoneGlobalPose(blade);
-        for (int i = history.Length - 1; i > 0; i--) history[i] = history[i - 1];
-        history[0] = new(pose * inner, pose * rim, pose * point);
-        count = Mathf.Min(history.Length, count + 1);
-        display.Visible = count > 1;
-        if (!display.Visible) return;
+        for (int i = count; i > 0; i--) history[i] = history[i - 1];
+        history[0] = new(pose * basePoint, pose * middle, pose * point, tick);
+        count++;
         mesh.ClearSurfaces();
         mesh.SurfaceBegin(Mesh.PrimitiveType.Triangles);
         for (int i = 0; i < count - 1; i++)
@@ -78,32 +82,46 @@ internal sealed class RedwingTrail
             var b = history[i + 1];
             var next = history[Mathf.Min(count - 1, i + 2)];
             var from = a;
-            const int steps = 4;
-            for (int part = 1; part <= steps; part++)
+            float age = (tick - a.Time) / (float)TailTicks;
+            for (int part = 1; part <= Subdivisions; part++)
             {
-                float u = part / (float)steps;
-                var to = new SamplePoints(
-                    a.Inside.CubicInterpolate(b.Inside, prev.Inside, next.Inside, u),
-                    a.Edge.CubicInterpolate(b.Edge, prev.Edge, next.Edge, u),
-                    a.Tip.CubicInterpolate(b.Tip, prev.Tip, next.Tip, u));
-                float fade = 1f - (i + u - 1f / steps) / (count - 1);
-                float tail = 1f - (i + u) / (count - 1);
-                Band(from.Inside, from.Edge, to.Inside, to.Edge, 0f, .26f, fade, tail);
-                Band(from.Edge, from.Tip, to.Edge, to.Tip, .62f, .94f, fade, tail);
+                float u = part / (float)Subdivisions;
+                var to = new Stroke(
+                    a.Base.CubicInterpolate(b.Base, prev.Base, next.Base, u),
+                    a.Mid.CubicInterpolate(b.Mid, prev.Mid, next.Mid, u),
+                    a.Tip.CubicInterpolate(b.Tip, prev.Tip, next.Tip, u), b.Time);
+                float nextAge = (tick - Mathf.Lerp(a.Time, b.Time, u)) / TailTicks;
+                Band(from.Base, from.Mid, to.Base, to.Mid, 0f, .47f, age, nextAge);
+                Band(from.Mid, from.Tip, to.Mid, to.Tip, .47f, 1f, age, nextAge);
                 from = to;
+                age = nextAge;
             }
         }
+        // A narrow luminous line stays on the steel even on the very first
+        // sample, or if the downward stroke projects to almost zero area.
+        var h = history[0];
+        var camera = skeleton.GetViewport().GetCamera3D();
+        Vector3 view = camera == null ? Vector3.Back : skeleton.ToLocal(camera.GlobalPosition) - h.Mid;
+        var side = (h.Tip - h.Base).Cross(view).Normalized() * .145f;
+        // Lift just over the steel, keeping depth tests against other geometry.
+        var offset = view.Normalized() * .022f;
+        var a0 = h.Base + offset;
+        var a1 = h.Mid + offset;
+        var a2 = h.Tip + offset;
+        Band(a0 - side, a0 + side, a1 - side, a1 + side, 2f, 4f, 0f, .47f);
+        Band(a1 - side, a1 + side, a2 - side, a2 + side, 2f, 4f, .47f, 1f);
         mesh.SurfaceEnd();
+        display.Visible = true;
     }
 
-    private void Band(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float low, float high, float fade, float tail)
+    private void Band(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float left, float right, float y0, float y1)
     {
-        void Add(Vector3 p, float alpha)
+        void Add(Vector3 p, float x, float y)
         {
-            mesh.SurfaceSetColor(new Color(1f, high > .5f ? .74f : .24f, .51f, alpha));
+            mesh.SurfaceSetUV(new Vector2(x, y));
             mesh.SurfaceAddVertex(p);
         }
-        Add(a, low * fade); Add(b, high * fade); Add(c, low * tail);
-        Add(c, low * tail); Add(b, high * fade); Add(d, high * tail);
+        Add(a, left, y0); Add(b, right, y0); Add(c, left, y1);
+        Add(c, left, y1); Add(b, right, y0); Add(d, right, y1);
     }
 }

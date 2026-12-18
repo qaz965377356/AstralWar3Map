@@ -144,7 +144,7 @@ public partial class Arena : Node3D
             sm.AddTransition("Start", "Locomotion", Xfade(0f, auto: true));
             foreach (string clip in actions)
             {
-                // Two ticks leave the opening sweep visible even in the 13-tick chain.
+                // Two ticks leave the opening sweep visible at the start of the cut.
                 bool cut = movingCuts && clip.StartsWith("Slash", System.StringComparison.Ordinal);
                 sm.AddTransition("Locomotion", clip, Xfade(cut ? 2f / Duel.Hz : 0.06f));
                 sm.AddTransition(clip, "Locomotion", Xfade(cut ? 5f / Duel.Hz : 0.19f));
@@ -390,6 +390,7 @@ public partial class Arena : Node3D
     internal bool CorrectMesh => Actor.CorrectMesh(Choosing);
     internal AnimationNodeStateMachinePlayback MotionPlayback => Actor.Playback;
     internal float MovingCutWeight => Actor.StrideWeight;
+    internal bool BladeLightVisible => Actor.Trail?.Visible == true;
 #endif
     internal Vector2 TargetLabel(int i) => camera.UnprojectPosition(
         beacons[i].Position + Vector3.Up * (Duel.Targets[i].Boss ? 2.47f : 1.33f));
