@@ -28,6 +28,8 @@ public partial class CourtCheck : Node
     }
     private void Check(bool result, string label)
     {
+        if (!arena.CorrectMesh)
+            throw new InvalidOperationException($"Mesh selection: {arena.Duel.Character} choosing={arena.Choosing}");
         if (!result) throw new InvalidOperationException($"{label}: {arena.CurrentClip} chain={arena.Duel.Chain} frame={arena.Duel.Frame} paused={arena.Paused}");
         GD.Print("PASS ", label);
     }
@@ -49,15 +51,20 @@ public partial class CourtCheck : Node
     {
         var seen = new HashSet<string>();
         bool entered = false, chained = false;
+        bool redwing = arena.Duel.Character == Hero.Redwing;
+        bool strideSeen = false;
+        if (redwing) KeyEvent(Key.D, true);
         KeyEvent(Key.J, true);
         for (int i = 0; i < 72; i++)
         {
             await Frames(1);
+            if (redwing && i == 8) KeyEvent(Key.D, false);
             // Read the mixer, not only the requested clip. A hard Start can
             // visit all four states without ever blending two poses.
             string playing = arena.MotionPlayback.GetCurrentNode().ToString();
             if (!playing.StartsWith("Slash", StringComparison.Ordinal)) continue;
             seen.Add(playing);
+            if (redwing && i < 8 && arena.MovingCutWeight > .9f) strideSeen = true;
             string from = arena.MotionPlayback.GetFadingFromNode().ToString();
             entered |= from == "Locomotion";
             chained |= from.StartsWith("Slash", StringComparison.Ordinal) && from != playing;
@@ -66,6 +73,7 @@ public partial class CourtCheck : Node
         Check(seen.Contains("Slash1") && seen.Contains("Slash2") &&
               seen.Contains("Slash3") && seen.Contains("Slash4"),
               $"{tag} 4-hit combo ({string.Join(",", seen)})");
+        if (redwing) Check(strideSeen && arena.MovingCutWeight < .01f, "Redwing moving cut and planted follow-up");
         Check(entered && chained, $"{tag} crossfades into and between attacks");
     }
 

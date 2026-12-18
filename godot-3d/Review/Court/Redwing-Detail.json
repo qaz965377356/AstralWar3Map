@@ -1,0 +1,129 @@
+{
+  "hero": "Redwing",
+  "mesh": "RedwingBattle",
+  "triangles": 213121,
+  "joints": 31,
+  "clips": {
+    "Idle": {
+      "intervals": 96,
+      "min_z": -0.00018,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 97,
+      "hip_range_mm": {
+        "lateral": 0.0,
+        "forward": 0.0,
+        "vertical": 8.0
+      },
+      "max_stance_mm": 457.74,
+      "max_torso_tilt_deg": 4.59
+    },
+    "Walk": {
+      "intervals": 28,
+      "min_z": -0.00018,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 29,
+      "support_mm": 0.0026
+    },
+    "Run": {
+      "intervals": 20,
+      "min_z": -0.00076,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 21,
+      "support_mm": 5.5691
+    },
+    "Dodge": {
+      "intervals": 22,
+      "min_z": -0.00018,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 23
+    },
+    "Guard": {
+      "intervals": 32,
+      "min_z": -0.00018,
+      "seam_max": 1e-07,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 33
+    },
+    "Slash1": {
+      "intervals": 18,
+      "min_z": -0.00018,
+      "seam_max": 1.5853312,
+      "max_local_offset_mm": 0.0083,
+      "contact_frames_checked": 19,
+      "hip_range_mm": {
+        "lateral": 120.41,
+        "forward": 118.81,
+        "vertical": 179.0
+      },
+      "max_stance_mm": 646.26,
+      "max_torso_tilt_deg": 15.63,
+      "strike_contact_samples": 37,
+      "tip_peak_step_mm": 564.07,
+      "ready_seam_mm": 0.0004,
+      "step_lift_mm": 86.315,
+      "planted_slip_mm": 0.0
+    },
+    "Slash2": {
+      "intervals": 18,
+      "min_z": -0.00018,
+      "seam_max": 1.10007,
+      "max_local_offset_mm": 0.0033,
+      "contact_frames_checked": 19,
+      "hip_range_mm": {
+        "lateral": 114.0,
+        "forward": 94.85,
+        "vertical": 166.25
+      },
+      "max_stance_mm": 646.26,
+      "max_torso_tilt_deg": 19.71,
+      "strike_contact_samples": 37,
+      "tip_peak_step_mm": 504.46,
+      "step_lift_mm": 86.316,
+      "planted_slip_mm": 0.0,
+      "combo_splice_mm": 0.0
+    },
+    "Slash3": {
+      "intervals": 20,
+      "min_z": -0.00018,
+      "seam_max": 1.0960585,
+      "max_local_offset_mm": 0.0116,
+      "contact_frames_checked": 21,
+      "hip_range_mm": {
+        "lateral": 124.0,
+        "forward": 118.0,
+        "vertical": 195.0
+      },
+      "max_stance_mm": 494.62,
+      "max_torso_tilt_deg": 19.81,
+      "strike_contact_samples": 41,
+      "tip_peak_step_mm": 532.98,
+      "step_lift_mm": 86.315,
+      "planted_slip_mm": 0.0,
+      "combo_splice_mm": 0.0
+    },
+    "Slash4": {
+      "intervals": 24,
+      "min_z": -0.00018,
+      "seam_max": 1.6768638,
+      "max_local_offset_mm": 0.0065,
+      "contact_frames_checked": 25,
+      "hip_range_mm": {
+        "lateral": 66.0,
+        "forward": 140.68,
+        "vertical": 280.47
+      },
+      "max_stance_mm": 457.74,
+      "max_torso_tilt_deg": 24.03,
+      "strike_contact_samples": 49,
+      "tip_peak_step_mm": 533.91,
+      "ready_seam_mm": 0.0002,
+      "step_lift_mm": 87.707,
+      "planted_slip_mm": 0.001,
+      "combo_splice_mm": 0.0
+    }
+  }
+}

@@ -1,5 +1,8 @@
 """Blender 3.4.1 -b --factory-startup --python-exit-code 1 -P ArtSource/Court/bake.py -- [CenJi|Redwing|NineTail]"""
 import bpy, sys, json, struct
+import os
+import shutil
+import subprocess
 from collections import defaultdict
 from math import tau, sin, cos, sqrt
 from mathutils.bvhtree import BVHTree
@@ -399,7 +402,8 @@ def export(name):
     chunk = json.dumps(doc, separators=(',', ':')).encode()
     chunk += b' ' * (-len(chunk) % 4)
     blob = struct.pack('<I4s', len(chunk), b'JSON') + chunk + bytes(binary)
-    dest = HERE.parents[1] / 'Game' / 'Assets' / (name + 'Battle.glb')
+    dest = folder / 'CourtRaw' / (name + 'Battle.glb')
+    dest.parent.mkdir(exist_ok=True)
     dest.write_bytes(struct.pack('<4sII', b'glTF', 2, len(blob) + 12) + blob)
     tris = sum(doc['accessors'][p['indices']]['count'] // 3 for p in prims)
     print('EXPORTED', dest.name, 'prims=', len(prims), 'tris=', tris,
@@ -408,6 +412,16 @@ def export(name):
 
 
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-for name in args or ['CenJi', 'Redwing', 'NineTail']:
+heroes = args or ['CenJi', 'Redwing', 'NineTail']
+for name in heroes:
     assert name in ('CenJi', 'Redwing', 'NineTail'), f'Unknown hero: {name}'
     export(name)
+
+# Finish outside Blender's bundled Python to keep native meshoptimizer dependencies isolated.
+import bake_maps
+for name in heroes:
+    bake_maps.export(name)
+python = os.environ.get('ASTRAL_PYTHON') or shutil.which('python3') or shutil.which('python')
+if not python:
+    raise RuntimeError("Set ASTRAL_PYTHON or run finish.py with your host Python")
+subprocess.run([python, str(HERE / 'finish.py'), *heroes], check=True)

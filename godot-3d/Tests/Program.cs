@@ -147,6 +147,23 @@ foreach (Hero hero in Enum.GetValues<Hero>())
     Check(failed.Health == 0 && !failed.Won && failed.Frame == 900, "tower defeat and stop");
 }
 
+// A held cut may not pause the mover or delay the fan to match animation.
+var moving = new Duel(character: Hero.Redwing);
+var cutTicks = new List<int>();
+moving.Emitted += e =>
+{
+    if (e.Kind != Cue.Cut) return;
+    cutTicks.Add(moving.Frame);
+    Check(e.From == moving.Position && e.To == e.From + north, "cut follows the moving attack origin");
+};
+for (int tick = 1; tick <= 53; tick++)
+{
+    moving.Step(new Command(Vector2.UnitX, north, Cut));
+    Check(moving.Chain == (tick - 1) / 13 % 4 + 1, "no extra cut during recovery");
+    Check(Math.Abs(moving.Position.X - tick * 4.6f / Duel.Hz) < .0001f, "no movement lock during cuts");
+}
+Check(cutTicks.SequenceEqual(new[] { 1, 14, 27, 40, 53 }), "moving Redwing combo cadence and wrap");
+
 Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");
 var assetsDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Game/Assets"));
 AssetCheck.Run(Path.Combine(assetsDir, "CenJi.glb"));

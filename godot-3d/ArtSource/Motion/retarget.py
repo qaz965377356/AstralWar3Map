@@ -172,8 +172,13 @@ def load_mocap_library(force=False):
     for clip_name, (phase_shift, is_loop) in _NEEDED_CLIPS.items():
         act = bpy.data.actions.get(clip_name)
         if act is None:
+            # Blender 5.x imports the glTF clip name without Blender 3.4's rig suffix.
+            act = bpy.data.actions.get(clip_name.removesuffix('_Rig'))
+        if act is None:
             raise KeyError(f'Action {clip_name} missing in {REF_GLTF}')
         arm.animation_data.action = act
+        if hasattr(act, 'slots') and len(act.slots) == 1:
+            arm.animation_data.action_slot = act.slots[0]
         f0 = int(round(act.frame_range[0]))
         f1 = int(round(act.frame_range[1]))
         count = max(2, f1 - f0)
@@ -321,7 +326,7 @@ def roll_weight(mc, t, shift, drop, lean, turn):
             turn + weight * 9 * sin(radians(yaw)))
 
 
-def solve_arm(d, pts, side, target, wrist=None):
+def solve_arm(d, pts, side, target, wrist=None, pole=None):
     """Two-link reach in world space, preserving both lengths even at full extension."""
     s = 1 if side == 'L' else -1
     a, b, c = (pts[k + side] for k in ('Arm', 'Fore', 'Hand'))
@@ -330,7 +335,8 @@ def solve_arm(d, pts, side, target, wrist=None):
     axis = (target - shoulder).normalized()
     span = clamp((target - shoulder).length, abs(upper - lower) + .01, upper + lower - .006)
     along = (upper * upper - lower * lower + span * span) / (2 * span)
-    pole = V((s * .60, .60, -1))
+    if pole is None:
+        pole = V((s * .60, .60, -1))
     bend = (pole - axis * pole.dot(axis)).normalized()
     elbow = shoulder + axis * along + bend * sqrt(max(0, upper * upper - along * along))
     end = shoulder + span * axis
@@ -364,7 +370,7 @@ _STANCES = (
 
 
 def strike_body(pts, toe_out, clip, t, reference, timing, winding, impact,
-                depth, stride=1.0):
+                depth, stride=1.0, *, ready=(-8, 26, -23, 18, 9), direction=None, stances=_STANCES):
     """Shared foot plants and torso transfer. Return a sampler for the weapon/hand arcs."""
     stage = int(clip[-1])
     antic, hit, hold = timing
@@ -373,7 +379,7 @@ def strike_body(pts, toe_out, clip, t, reference, timing, winding, impact,
     load = ease(t / antic) * (1 - ease((t - hold) / (1 - hold)))
     strike = ease((t - antic + .07) / (hit - antic + .07))
     lag = sin(pi * t) ** 2 * (2 * ease((t - antic) / (hold - antic)) - 1)
-    sign = -1 if stage == 2 else 1
+    sign = (-1 if stage == 2 else 1) if direction is None else direction
     lag *= sign
 
     def arc(start, coil, hit_pose, finish):
@@ -383,7 +389,6 @@ def strike_body(pts, toe_out, clip, t, reference, timing, winding, impact,
                           (1, *finish)])
 
     # Coil and release around a low guard, with a distinct carry pose at each splice.
-    ready = (-8, 26, -23, 18, 9)
     turn = ready[stage - 1] * (1 - ease(t / antic))
     turn += load * (winding + (impact - winding) * strike)
     turn += ready[stage] * ease((t - hold) / (1 - hold))
@@ -400,8 +405,8 @@ def strike_body(pts, toe_out, clip, t, reference, timing, winding, impact,
     feet = {}
     for index, side in enumerate(('L', 'R')):
         s = 1 if side == 'L' else -1
-        before = V(_STANCES[stage - 1][index])
-        after = V(_STANCES[stage][index])
+        before = V(stances[stage - 1][index])
+        after = V(stances[stage][index])
         # The lead foot lands at impact. The trailing foot follows while the
         # blade decelerates and is down by the earliest repeat cue.
         lead = side == ('R' if stage % 2 else 'L')
@@ -412,7 +417,7 @@ def strike_body(pts, toe_out, clip, t, reference, timing, winding, impact,
         goal = V((xy.x + hips.x, xy.y, ankle.z + lift))
         yaw = s * (9 if lead else 14) - toe_out[side]
         # Only change toe direction in the air.
-        if stage > 1:
+        if stage > 1 or stances[0] == stances[-1]:
             yaw += (5 if lead else -5) * s * (1 - smoother(u))
         feet[side] = (goal, rot(z=yaw), -45 * lift)
         a, b = pts['Thigh' + side], pts['Shin' + side]

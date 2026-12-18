@@ -14,14 +14,19 @@ public partial class Arena : Node3D
         private static readonly string[] ActionClips = ["Guard", "Dodge", "Slash1", "Slash2", "Slash3", "Slash4"];
 
         public readonly Node3D Model;
+        private readonly MeshInstance3D detail;
+        private readonly MeshInstance3D field;
         public readonly AnimationPlayer Motion;
         public readonly AnimationTree Tree;
         public readonly AnimationNodeStateMachinePlayback Playback;
         public readonly SpringBoneSimulator3D? Spring;
+        public readonly RedwingTrail? Trail;
 
         private string state = "Locomotion";
         private string locoLabel = "Idle";
+        private readonly bool movingCuts;
         private float speedBlend;
+        private float strideWeight;
         private string actionNode = "";
 
         public string ActiveClip => state == "Locomotion" ? locoLabel : state;
@@ -29,13 +34,18 @@ public partial class Arena : Node3D
         public Fighter(Hero hero)
         {
             Model = GD.Load<PackedScene>($"res://Assets/{hero}Battle.glb").Instantiate<Node3D>();
+            // Siblings share a skin, animation tree and textures. Switch only at the menu boundary.
+            detail = (MeshInstance3D)Model.FindChild($"{hero}Battle", true, false);
+            field = (MeshInstance3D)Model.FindChild($"{hero}Field", true, false);
+            ShowDetail(true);
+            var configured = new HashSet<StandardMaterial3D>();
             var filtered = new Dictionary<Texture2D, Texture2D>();
             foreach (var node in Model.FindChildren("*", "MeshInstance3D", true, false))
             {
                 var mesh = ((MeshInstance3D)node).Mesh;
                 for (int i = 0; i < mesh.GetSurfaceCount(); i++)
                 {
-                    if (mesh.SurfaceGetMaterial(i) is not StandardMaterial3D mat) continue;
+                    if (mesh.SurfaceGetMaterial(i) is not StandardMaterial3D mat || !configured.Add(mat)) continue;
                     // Keep the baked creases. The directional lights provide highlights.
                     mat.VertexColorUseAsAlbedo = true;
                     mat.MetallicSpecular = mat.Metallic > .25f ? .38f : .15f;
@@ -66,7 +76,8 @@ public partial class Arena : Node3D
                     Motion.GetAnimation(name).LoopMode = Animation.LoopModeEnum.Linear;
             }
 
-            Tree = BuildAnimationTree(Motion);
+            movingCuts = hero == Hero.Redwing;
+            Tree = BuildAnimationTree(Motion, movingCuts);
             Model.AddChild(Tree);
             Tree.AnimPlayer = Tree.GetPathTo(Motion);
             Tree.Active = true;
@@ -74,10 +85,13 @@ public partial class Arena : Node3D
 
             var skeletons = Model.FindChildren("*", "Skeleton3D", true, false);
             if (skeletons.Count > 0 && skeletons[0] is Skeleton3D skeleton)
+            {
                 Spring = AttachSpringPhysics(skeleton, hero);
+                if (movingCuts) Trail = new RedwingTrail(skeleton);
+            }
         }
 
-        private static AnimationTree BuildAnimationTree(AnimationPlayer player)
+        private static AnimationNodeBlendSpace1D Locomotion()
         {
             // 1D BlendSpace for silky Idle <-> Walk <-> Run velocity blending with cycle sync.
             var locomotion = new AnimationNodeBlendSpace1D
@@ -91,8 +105,13 @@ public partial class Arena : Node3D
             locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Walk" }, 0.35f);
             locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Run" }, 1f);
 
+            return locomotion;
+        }
+
+        private static AnimationTree BuildAnimationTree(AnimationPlayer player, bool movingCuts)
+        {
             var sm = new AnimationNodeStateMachine();
-            sm.AddNode("Locomotion", locomotion);
+            sm.AddNode("Locomotion", Locomotion());
             var actions = new List<string>();
             foreach (string clip in ActionClips)
             {
@@ -125,20 +144,44 @@ public partial class Arena : Node3D
             sm.AddTransition("Start", "Locomotion", Xfade(0f, auto: true));
             foreach (string clip in actions)
             {
-                // Snappy entry (60ms) into attacks/dodge/guard, cushioned recovery (190ms) back to Locomotion.
-                sm.AddTransition("Locomotion", clip, Xfade(0.06f));
-                sm.AddTransition(clip, "Locomotion", Xfade(0.19f));
+                // Two ticks leave the opening sweep visible even in the 13-tick chain.
+                bool cut = movingCuts && clip.StartsWith("Slash", System.StringComparison.Ordinal);
+                sm.AddTransition("Locomotion", clip, Xfade(cut ? 2f / Duel.Hz : 0.06f));
+                sm.AddTransition(clip, "Locomotion", Xfade(cut ? 5f / Duel.Hz : 0.19f));
                 foreach (string other in actions)
                 {
                     if (other == clip) continue;
-                    sm.AddTransition(clip, other, Xfade(0.07f));
+                    bool toCut = movingCuts && other.StartsWith("Slash", System.StringComparison.Ordinal);
+                    sm.AddTransition(clip, other, Xfade(toCut ? 2f / Duel.Hz : 0.07f));
                 }
             }
 
             var root = new AnimationNodeBlendTree();
             root.AddNode("state_machine", sm);
             root.AddNode("time_scale", new AnimationNodeTimeScale());
-            root.ConnectNode("time_scale", 0, "state_machine");
+            string output = "state_machine";
+            if (movingCuts)
+            {
+                // Keep one independent gait clock running through all four cuts.
+                // Derive paths from the imported tracks, including the skeleton prefix.
+                var legs = new AnimationNodeBlend2 { FilterEnabled = true, Sync = true };
+                var run = player.GetAnimation("Run");
+                for (int i = 0; i < run.GetTrackCount(); i++)
+                {
+                    var path = run.TrackGetPath(i);
+                    if (path.GetSubNameCount() == 0) continue;
+                    string bone = path.GetSubName(0).ToString();
+                    if (bone is "Hips" or "ThighR" or "ThighL" or "ShinR" or "ShinL" or
+                        "FootR" or "FootL" or "ToeR" or "ToeL" or "SkirtF" or "SkirtB" or "SkirtL" or "SkirtR")
+                        legs.SetFilterPath(path, true);
+                }
+                root.AddNode("stride", Locomotion());
+                root.AddNode("legs", legs);
+                root.ConnectNode("legs", 0, output);
+                root.ConnectNode("legs", 1, "stride");
+                output = "legs";
+            }
+            root.ConnectNode("time_scale", 0, output);
             root.ConnectNode("output", 0, "time_scale");
 
             return new AnimationTree
@@ -238,6 +281,17 @@ public partial class Arena : Node3D
             return sim;
         }
 
+        public void ShowDetail(bool choosing)
+        {
+            detail.Visible = choosing;
+            field.Visible = !choosing;
+        }
+
+#if DEBUG
+        public bool CorrectMesh(bool choosing) =>
+            detail.IsVisibleInTree() == choosing && field.IsVisibleInTree() != choosing;
+#endif
+
         public void SetPaused(bool paused)
         {
             Tree.Set("parameters/time_scale/scale", paused ? 0f : 1f);
@@ -247,21 +301,36 @@ public partial class Arena : Node3D
         {
             state = "Locomotion";
             locoLabel = "Idle";
-            speedBlend = 0f;
+            speedBlend = strideWeight = 0f;
+            if (movingCuts)
+            {
+                Tree.Set("parameters/stride/blend_position", 0f);
+                Tree.Set("parameters/legs/blend_amount", 0f);
+            }
             actionNode = "";
             Tree.Set("parameters/time_scale/scale", 1f);
             Tree.Set("parameters/state_machine/Locomotion/blend_position", 0f);
             Playback.Start("Locomotion", true);
             Spring?.Reset();
+            Trail?.SetTick(-1, 0);
         }
 
-        public void UpdateLocomotion(bool moving, bool walk)
+        public void UpdateMotion(bool moving, bool walk, bool action, bool normalCut)
         {
+            if (action && !movingCuts) return;
             float target = !moving ? 0f : walk ? 0.35f : 1f;
             locoLabel = !moving ? "Idle" : walk ? "Walk" : "Run";
             // Responsive yet smooth speed damping so Idle <-> Walk <-> Run blends seamlessly.
             speedBlend = Mathf.MoveToward(speedBlend, target, target > speedBlend ? 0.16f : 0.12f);
             Tree.Set("parameters/state_machine/Locomotion/blend_position", speedBlend);
+            if (movingCuts)
+            {
+                bool stride = moving && (!action || normalCut);
+                strideWeight = Mathf.MoveToward(strideWeight, stride ? 1f : 0f, 1f / 3);
+                Tree.Set("parameters/stride/blend_position", speedBlend);
+                Tree.Set("parameters/legs/blend_amount", strideWeight);
+            }
+            if (action) return;
             if (state != "Locomotion")
             {
                 state = "Locomotion";
@@ -281,6 +350,7 @@ public partial class Arena : Node3D
         }
 
         public float MoveBlend => speedBlend;
+        public float StrideWeight => strideWeight;
     }
 
     public static StandardMaterial3D Paint(Color c, float glow = 0) => new()
@@ -306,6 +376,8 @@ public partial class Arena : Node3D
     private Fighter Actor => cast[(int)Duel.Character];
     private Skill request;
     private int actionUntil;
+    private bool redwingCut;
+    private float cutYaw;
     private float zoom = 1f;
     private float visualYaw, visualBank;
     private bool dragging, waitRelease;
@@ -315,7 +387,9 @@ public partial class Arena : Node3D
     internal bool Finished => Duel.Health == 0 || Duel.Won;
     internal string CurrentClip => Actor.ActiveClip;
 #if DEBUG
+    internal bool CorrectMesh => Actor.CorrectMesh(Choosing);
     internal AnimationNodeStateMachinePlayback MotionPlayback => Actor.Playback;
+    internal float MovingCutWeight => Actor.StrideWeight;
 #endif
     internal Vector2 TargetLabel(int i) => camera.UnprojectPosition(
         beacons[i].Position + Vector3.Up * (Duel.Targets[i].Boss ? 2.47f : 1.33f));
@@ -377,6 +451,7 @@ public partial class Arena : Node3D
         Duel.Emitted += OnCue;
         request = Skill.None;
         actionUntil = 0;
+        redwingCut = false;
         Paused = false;
         visualYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
         visualBank = 0f;
@@ -396,6 +471,7 @@ public partial class Arena : Node3D
             f.Model.Visible = active;
             f.Tree.Active = active;
         }
+        Actor.ShowDetail(Choosing);
         Actor.Model.Position = Vector3.Zero;
         Actor.ResetToIdle();
         hud.QueueRedraw();
@@ -530,25 +606,32 @@ public partial class Arena : Node3D
             int stage = Mathf.Clamp(Duel.Chain, 1, 4);
             string clip = $"Slash{stage}";
             int frames = Duel.CutFrames;
-            // Allow full follow-through recovery when player stops tapping, while keeping combo cadence snappy.
-            actionUntil = Duel.Frame + frames + (stage == 4 ? 10 : 6);
-            float clipLen = Actor.Motion.HasAnimation(clip) ? (float)Actor.Motion.GetAnimation(clip).Length : 0.6f;
-            float speed = Mathf.Clamp(clipLen / (frames / 60f) * 0.72f, 1.15f, 2.35f);
+            redwingCut = Duel.Character == Hero.Redwing;
+            cutYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
+            float clipLen = (float)Actor.Motion.GetAnimation(clip).Length;
+            // Redwing's last key is the next cut's first key. Reach it before
+            // the next legal input, including the longer 4 -> 1 sheathing cut.
+            float fullRate = clipLen * Duel.Hz / frames;
+            actionUntil = Duel.Frame + frames + (redwingCut ? 0 : stage == 4 ? 10 : 6);
+            float speed = redwingCut ? fullRate : Mathf.Clamp(fullRate * .72f, 1.15f, 2.35f);
             Actor.Trigger(clip, restart: true, speed: speed);
         }
         else if (cue.Kind is Cue.Frost or Cue.Ring or Cue.Dash)
         {
+            redwingCut = false;
             string clip = cue.Kind == Cue.Dash ? "Slash3" : cue.Kind == Cue.Frost ? "Slash2" : "Slash4";
             actionUntil = Duel.Frame + 22;
             Actor.Trigger(clip, restart: true, speed: 1.55f);
         }
         else if (cue.Kind == Cue.Dodge)
         {
+            redwingCut = false;
             actionUntil = Duel.Frame + 23;
             Actor.Trigger("Dodge", restart: true, speed: 1.85f);
         }
         else if (cue.Kind == Cue.Guard)
         {
+            redwingCut = false;
             actionUntil = 0;
             Actor.Trigger("Guard", restart: false, speed: 1f);
         }
@@ -560,7 +643,10 @@ public partial class Arena : Node3D
         Actor.Model.Position = new(pos.X, 0, pos.Y);
 
         // Smooth visual rotation + run turning bank (~8.5 deg cap) without delaying Duel.Facing.
-        float targetYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
+        // Movement can change Facing after the hit. Keep the visible arc on
+        // the already emitted fan until another action takes over.
+        bool cutting = redwingCut && Duel.Frame < actionUntil;
+        float targetYaw = cutting ? cutYaw : Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
         if (snapFacing)
         {
             visualYaw = targetYaw;
@@ -569,7 +655,7 @@ public partial class Arena : Node3D
         else
         {
             float turnDiff = Mathf.AngleDifference(visualYaw, targetYaw);
-            visualYaw = Mathf.LerpAngle(visualYaw, targetYaw, Duel.Frame < actionUntil ? 0.42f : 0.26f);
+            visualYaw = Mathf.LerpAngle(visualYaw, targetYaw, cutting ? .63f : Duel.Frame < actionUntil ? .42f : .26f);
             float targetBank = moving && !walk && Duel.Frame >= actionUntil
                 ? Mathf.Clamp(-turnDiff * 0.40f * Actor.MoveBlend, -0.145f, 0.145f)
                 : 0f;
@@ -578,7 +664,9 @@ public partial class Arena : Node3D
         Actor.Model.Rotation = new(0, visualYaw, visualBank);
 
         if (Duel.Guarding) Actor.Trigger("Guard");
-        else if (Duel.Frame >= actionUntil) Actor.UpdateLocomotion(moving, walk);
+        Actor.UpdateMotion(moving, walk, Duel.Guarding || Duel.Frame < actionUntil, cutting);
+
+        Actor.Trail?.SetTick(cutting && !Finished ? Duel.CutFrames + Duel.Frame - actionUntil : -1, Duel.Chain);
 
         var focus = Actor.Model.Position * .74f + Vector3.Up * .46f;
         camera.Position = focus + new Vector3(0, 11.6f, 8.9f) * zoom;

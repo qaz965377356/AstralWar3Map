@@ -5,7 +5,7 @@ from math import cos, sin, pi, tau, sqrt
 from mathutils import Vector as V, Matrix as M
 from retarget import (
     FPS, CLIP_FRAMES, VELOCITY, rot, at, align, clamp, ease, mix_rot,
-    spline, roll_weight, strike_body, solve_arm, aim_grip, sample_mocap, solve_leg_toe, foot_locomotion,
+    spline, roll_weight, solve_arm, aim_grip, sample_mocap, solve_leg_toe, foot_locomotion,
 )
 
 RED = {}
@@ -329,50 +329,413 @@ def _locomotion_and_base(clip, t):
     return d
 
 
-# Tip directions and relative wrist targets for descending cut, rising return,
-# cross-cut and overhead finish. The carry pose is shared by adjacent takes.
-_CARRY = ((-.29, -.29, -.14, -37, -17), (.11, -.405, -.205, 35, -30),
-          (-.37, -.27, .10, -51, 25), (.10, -.398, -.038, 40, 4),
-          (-.23, -.29, -.205, -18, -35))
-_CUTS = (
-    ('Sword_Attack_Rig', (.18, .38, .49), -29, 43, .067,
-     (-.43, -.22, .27, -48, 51), (.135, -.459, -.144, 42, -26)),
-    ('Punch_Cross_Rig', (.17, .38, .49), 42, -20, .062,
-     (.17, -.405, -.186, 46, -38), (-.473, -.31, .16, -49, 36)),
-    ('Punch_Jab_Rig', (.21, .405, .53), -42, 51, .076,
-     (-.55, -.085, 0, -76, -8), (.226, -.422, .018, 64, 5)),
-    ('Sword_Attack_Rig', (.26, .46, .60), -18, 31, .105,
-     (-.30, -.39, .355, -17, 57), (-.082, -.546, -.179, 9, -37)),
+# The four clips share a continuous 30 Hz timeline, including the carry
+# between the early repeat cue and the next wind-up. Coordinates in metres.
+_BEATS = (0, 18, 36, 56, 80)
+
+
+def _track(keys):
+    return [(f / _BEATS[-1], *pose) for f, *pose in keys]
+
+
+# Frame, hip position, pelvis yaw, forward bend, side bend, shoulder yaw.
+# The poses are in a turning frame. Feet below are in stage coordinates.
+# A tight draw opens into a low cut, a tall return, a travelling turn,
+# and a braced finish. Pause the body before seating the blade.
+_GUARD = (.032, -.014, 1.012, 18, 3, 2, 26)
+_WEIGHT = _track([
+    (0, *_GUARD),
+    (2, .067, .005, .930, 31, 14, 7, 44),
+    (4, .048, -.042, .790, 19, 35, 6, 48),
+    (6, -.058, -.147, .725, -22, 37, -9, 4),
+    (9, -.168, -.285, .765, -39, 25, -23, -55),
+    (11, -.189, -.303, .793, -38, 14, -17, -68),
+    (13, -.185, -.290, .810, -36, 11, -13, -67),
+    (17, -.148, -.214, .958, -21, -3, -4, -47),
+    (19, -.158, -.225, .979, -10, -7, -9, -40),
+    (21, -.089, -.271, .957, 15, 5, -11, -19),
+    (24, .099, -.321, .835, 37, 25, 12, 44),
+    (26, .165, -.342, .779, 45, 33, 19, 68),
+    (28, .161, -.329, .789, 43, 30, 18, 71),
+    (32, .115, -.165, .914, 14, 14, 5, 38),
+    (36, .086, -.167, .935, 5, 8, 4, 32),
+    (38, .084, -.164, .915, 1, 9, 6, 33),
+    (40, .028, -.198, .878, -10, 20, 2, 19),
+    (42, -.110, -.211, .738, -37, 35, -10, -22),
+    (44, -.231, -.204, .701, -49, 38, -19, -53),
+    (46, -.284, -.149, .806, -50, 24, -13, -68),
+    (48, -.279, -.157, .930, -49, 9, -3, -66),
+    (50, -.257, -.215, .975, -40, 1, 6, -58),
+    (52, -.152, -.170, .943, -26, 9, 7, -40),
+    (54, -.051, -.101, .945, -22, 7, 1, -34),
+    (56, -.015, -.061, .939, -21, 4, -5, -30),
+    (58, .048, -.059, .981, -19, -4, -4, -31),
+    (60, .034, -.060, .980, -10, -13, 2, -22),
+    (62, .055, -.115, .889, 11, 2, 7, -5),
+    (65, .130, -.200, .616, 33, 42, 10, 34),
+    (67, .114, -.155, .554, 38, 49, 15, 52),
+    (69, .103, -.135, .558, 36, 46, 15, 54),
+    (71, .064, -.085, .778, 25, 33, 9, 36),
+    (74, .060, -.053, .953, 8, 6, -5, 12),
+    (76, .044, -.064, .991, 8, 1, -4, 13),
+    (78, .022, -.032, 1.009, 15, 2, 0, 24),
+    (80, *_GUARD),
+])
+
+# Unwrapped yaw keeps the body going through the back view in one direction.
+_TURN = _track([
+    (0, 0), (37, 0), (40, -12), (42, -28), (44, -55), (46, -98),
+    (48, -161), (50, -245), (52, -327), (54, -355), (56, -360), (80, -360),
+])
+
+
+def _turn(frame):
+    return spline(frame / _BEATS[-1], _TURN)[0]
+
+
+# Each footfall has a takeoff, landing, clearance and a fixed landing pose.
+# Offsets bend the flight path around the support leg during the turn.
+_RIGHT = (-.092, .104, -12)
+_LEFT = (.157, -.279, 18)
+_STEPS = {
+    'R': [(2, 8, .092, (-.284, -.395, -28), (-.067, -.018)),
+          (26, 31, .113, (-.171, .030, -35), (-.064, .009)),
+          (37, 41, .124, (-.140, -.083, -105), (-.067, .052)),
+          (45, 49, .184, (-.272, -.324, -310), (.103, -.114)),
+          (51.6, 57, .173, (-.258, .296, -373), (-.100, .017)),
+          (68, 73, .098, (*_RIGHT[:2], _RIGHT[2]-360), (-.044, .025))],
+    'L': [(11, 16, .078, (-.018, .029, 14), (.064, .021)),
+          (18, 24, .169, (.278, -.407, 25), (.065, -.025)),
+          (41, 45, .185, (-.388, -.090, -188), (-.063, -.179)),
+          (49, 51.4, .141, (.112, -.058, -342), (-.020, .167)),
+          (60, 64, .161, (*_LEFT[:2], _LEFT[2]-360), (.055, -.124))],
+}
+
+
+def _step(side, frame):
+    x, y, yaw = _LEFT if side == 'L' else _RIGHT
+    lift = roll = 0.
+    for start, end, height, mark, bow in _STEPS[side]:
+        if frame <= start:
+            break
+        if frame >= end:
+            x, y, yaw = mark
+            continue
+        u = (frame - start) / (end - start)
+        arc = sin(pi * u) ** 2
+        lift = height * arc
+        roll = (24 - 38*u) * arc
+        s = u*u*(3 - 2*u)
+        x, y, yaw = V((x, y, yaw)).lerp(V(mark), s)
+        x += bow[0] * arc
+        y += bow[1] * arc
+        break
+    ankle = V((x, y, R['Foot' + side].z + lift))
+    # Drive the back heel from the toe joint during the deep final cut.
+    # Hold the forefoot in place until its recovery step starts.
+    heel = 0.
+    if side == 'R':
+        heel = 39 * ease((frame - 64) / 3) * ease((71 - frame) / 3)
+        toe = R['ToeR'] - R['FootR']
+        ankle += rot(z=yaw - TOE_OUT[side]) @ (toe - rot(heel) @ toe)
+        ankle.z += .003 * ease(heel / 28)  # rounded front of the sole
+    return ankle, yaw, roll, heel
+
+
+def _stance(d, frame, centre, pelvis, facing):
+    feet = {side: _step(side, frame) for side in ('L', 'R')}
+    for side, (ankle, *_) in feet.items():
+        a, b, c = (R[key + side] for key in ('Thigh', 'Shin', 'Foot'))
+        reach = (b - a).length + (c - b).length - .012
+        offset = pelvis @ (a - R['Hips'])
+        span = centre + offset - ankle
+        limit = ankle.z - offset.z + sqrt(max(0., reach**2 - span.xy.length_squared))
+        centre.z = .5 * (centre.z + limit - sqrt((centre.z - limit)**2 + .018**2))
+    d['Hips'] = at(R['Hips'], pelvis, centre)
+    knees = {}
+    for side, (ankle, yaw, roll, heel) in feet.items():
+        # Share twist between the toe direction and the turning pelvis. A
+        # shortest-arc swing alone would leave the stocking facing the camera.
+        pivot = ease((frame - 34) / 5) * ease((55 - frame) / 5)
+        direction = .58*yaw + .42*facing
+        steering = facing + clamp(.25*(yaw - facing), -12, 12) + (17 if side == 'L' else -17)
+        direction += pivot * (steering - direction)
+        toe = rot(roll + heel, 0, yaw - TOE_OUT[side])
+        pole = rot(z=direction) @ V((0, -1, 0))
+        knee = solve_leg_toe(d, R, side, ankle, toe, -.6*roll - heel, pole)
+        hip = d['Hips'] @ R['Thigh' + side]
+        for name, child, origin, dest, angle in (
+                ('Thigh', 'Shin', hip, knee, .66*facing + .34*yaw),
+                ('Shin', 'Foot', knee, ankle, .24*facing + .76*yaw)):
+            key = name + side
+            turn = rot(z=angle)
+            swing = align(R[child + side] - R[key], turn.inverted() @ (dest - origin))
+            d[key] = at(R[key], turn @ swing, origin)
+        knees[side] = knee
+    return knees
+
+
+# Wrist target relative to the upper chest, yaw from -Y, pitch above the horizon.
+_HIGH = (-.289, -.274, .205, -45, 51)
+_LOW = (.067, -.424, -.123, 31, -14)
+_OPEN = (-.266, -.269, .271, -29, 67)
+_ARCS = (
+    [(.22, -.408, -.210, .014, 96, -14),
+     (.34, -.356, -.363, -.045, 44, -9),
+     (.46, -.28, -.492, .005, -8, 6),
+     (.605, -.395, -.316, .126, -59, 29),
+     (.722, -.413, -.268, .144, -65, 31),
+     (.89, -.334, -.283, .170, -50, 39), (1, *_HIGH)],
+    [(0, *_HIGH), (.115, -.298, -.242, .223, -42, 51),
+     (.28, -.184, -.443, .058, -19, 26),
+     (.416, -.026, -.509, -.116, 14, -8),
+     (.555, .125, -.399, -.196, 52, -32),
+     (.66, .142, -.363, -.182, 58, -29),
+     (.85, .106, -.385, -.113, 42, -16), (1, *_LOW)],
+    [(0, *_LOW), (.135, .086, -.366, -.081, 35, -16),
+     (.255, .060, -.407, -.062, 24, -9),
+     (.40, -.120, -.339, -.068, -6, 18),
+     (.50, -.221, -.251, -.036, -14, 41),
+     (.60, -.231, -.222, .062, -13, 68),
+     (.72, -.167, -.165, .231, -16, 92),
+     (.82, -.198, -.218, .255, -19, 82),
+     (.94, -.265, -.263, .272, -28, 66), (1, *_OPEN)],
+    [(0, *_OPEN), (.114, -.267, -.257, .318, -32, 77),
+     (.194, -.216, -.266, .351, -21, 76),
+     (.256, -.151, -.431, .242, -8, 52),
+     (.434, -.124, -.541, -.071, 5, -11),
+     (.54, -.107, -.447, -.208, 14, -37),
+     (.595, -.118, -.438, -.202, 17, -36),
+     (.702, -.305, -.385, -.045, 53, -12),
+     (.81, -.409, -.210, .015, 96, -14)],
+)
+
+_MOUTH = V((.282, -.095, 1.016))
+_SAYA = V((.556, .337, .395)) - _MOUTH
+_FORTE = V((-.333, -.102, .89))
+_STEEL = BLADE_TIP_REST - _FORTE
+_GRIP = R['Blade']
+_EXIT = rot(12, 0, 101)
+_SAYA_REST = _EXIT.inverted() @ align(_SAYA, _EXIT @ V((0, -1, 0)))
+# Match the curvature to the scabbard with the edge up, independent of the wrist.
+_EDGE = _SAYA_REST @ align(_STEEL, _SAYA)
+_SAG = V((-.525, -.179, .553)) - _FORTE
+_BOW = V((.434, .121, .715)) - _MOUTH
+
+
+def _flat(v):
+    v = v.copy()
+    v.y = 0
+    return v.normalized()
+
+
+_EDGE = align(_flat(_EDGE @ _SAG), _flat(_SAYA_REST @ _BOW)) @ _EDGE
+
+
+def _reach(d, side, wrist, pole=None):
+    # Ease the last 65 mm of extension so the elbow does not lock then spring back.
+    a, b, c = (R[k + side] for k in ('Arm', 'Fore', 'Hand'))
+    shoulder = d['Shoulder' + side] @ a
+    arm = wrist - shoulder
+    soft = (a - b).length + (b - c).length - .071
+    if arm.length > soft:
+        u = (arm.length - soft) / .065
+        wrist = shoulder + arm.normalized() * (soft + .065 * u / sqrt(1 + u*u))
+    solve_arm(d, R, side, wrist, pole=pole)
+
+
+# Palm roll and flex (degrees) keep the long counterweight clear of the cuffs.
+_PALM = (
+    [(0, 51, 29), (.115, 38, 23), (.215, 12, 16), (.326, 35, -10),
+     (.44, 12, -29), (.56, 0, -8), (.73, 0, 0), (1, 0, 0)],
+    [(0, 0, 0), (.24, 0, -14), (.44, 0, -32), (.59, -5, -41),
+     (.76, 0, -32), (1, 0, -32)],
+    [(0, 0, -32), (.17, 5, -38), (.31, 5, -33), (.47, 0, -12),
+     (.61, 0, 0), (1, 0, 0)],
+    [(0, 0, 0), (.26, 0, -11), (.44, 2, -26), (.565, 8, -33),
+     (.677, 46, -13), (.75, 22, 9), (.825, 12, 23), (.93, 45, 26), (1, 51, 29)],
 )
 
 
-def _slash(clip, t):
-    i = int(clip[-1]) - 1
-    ref, timing, coil, hit, depth, start, end = _CUTS[i]
-    d, knees, arc, load, lag, *_ = strike_body(R, TOE_OUT, clip, t, ref, timing, coil, hit, depth, 1.07)
-    d['Hair'] = d['Head'] @ at(R['Hair'], rot(24.0 * load + 18.0 * abs(lag), -22.0 * lag, -24.0 * lag))
-    d['Ends'] = d['Hair'] @ at(R['Ends'], rot(18.0 * abs(lag), -26.0 * lag, -18.0 * lag))
+# Rotate the cutting plane through each crossing so the pommel clears the
+# flared cuff. Keep the steel coaxial with the scabbard during entry and exit.
+_EDGE_ROLL = (
+    [(0, 0, 0, 0), (.235, 0, 0, 0), (.32, -8, 1, 6), (.39, -12, 12, 10),
+     (.495, -3, 8, 1), (.65, 0, 0, 0), (1, 0, 0, 0)],
+    [(0, 0, 0, 0), (.23, 0, 0, 0), (.395, 4, 9, -5),
+     (.56, 13, 14, -15), (.79, 6, 14, -8), (1, 6, 14, -8)],
+    [(0, 6, 14, -8), (.17, 9, 10, -10), (.31, 6, 11, -7),
+     (.48, 1, 3, -2), (.65, 0, 0, 0), (1, 0, 0, 0)],
+    [(0, 0, 0, 0), (.255, 0, 0, 0), (.41, 4, 10, -6), (.525, 8, 15, -10),
+     (.63, -5, 29, 6), (.692, -13, 5, 10), (.808, 0, 0, 0), (1, 0, 0, 0)],
+)
 
-    for side, s in [('L', 1), ('R', -1)]:
-        knee = knees[side]
-        fwd = max(0.0, -knee.y)
-        lift = ease(fwd / 0.34)
-        d['Skirt' + side] = d['Hips'] @ M.Translation((0.018 * s * load, -0.025 * lift, 0.036 * lift)) @ at(
-            R['Skirt' + side], rot(-70.0 * fwd - 6.0 * load, -s * 10.0 * load - 12.0 * lag, -14.0 * lag))
-    max_fwd = max(0.0, -knees['L'].y, -knees['R'].y)
-    max_back = max(0.0, knees['L'].y, knees['R'].y)
-    d['SkirtF'] = d['Hips'] @ M.Translation((0.0, -0.030 * ease(max_fwd / 0.32), 0.028 * ease(max_fwd / 0.32))) @ at(
-        R['SkirtF'], rot(-62.0 * max_fwd - 8.0 * load, -8.0 * lag, 0.0))
-    d['SkirtB'] = d['Hips'] @ at(R['SkirtB'], rot(46.0 * max_back + 18.0 * load + 14.0 * abs(lag), -12.0 * lag, 0.0))
 
-    _scabbard(d, lag, load)
-    x, y, z, yaw, pitch = arc(_CARRY[i], start, end, _CARRY[i + 1])
-    solve_arm(d, R, 'R', d['Chest'] @ R['Chest'] + V((x, y, z)))
-    aim_grip(d, R, 'Blade', BLADE_VEC_REST, yaw, pitch)
+def _katana(d, i, t, lag, load):
+    # During the first and last 4 frames solve the right hand from the mouth.
+    # In between, let the two wrists follow separate arcs.
+    x, y, z, yaw, pitch = spline(t, _ARCS[i])
+    if i == 0:
+        u = .58 * ease(t / .225) + .42 * clamp(t / .225)
+        free = ease((t - .215) / .165)
+    elif i == 3:
+        u = .58 * ease((1 - t) / .188) + .42 * clamp((1 - t) / .188)
+        free = ease((.818 - t) / .177)
+    else:
+        u = free = 1.0
+    _scabbard(d, .75 * lag, load)
+    mouth = V((.262, -.215, 1.115)).lerp(V((.488, -.214, 1.082)), u)
+    draw_rot = rot(21 - 7*u, 0, 111 - 15*u)
+    sheath = draw_rot @ _SAYA_REST
+    left = (mouth + sheath.to_3x3() @ (R['HandL'] - _MOUTH)).lerp(d['HandL'] @ R['HandL'], free)
+    sheath = mix_rot(sheath, d['HandL'], free)
+    _reach(d, 'L', left)
+    d['HandL'] = at(R['HandL'], sheath, d['ForeL'] @ R['HandL'])
+    angle = draw_rot if free == 0 else rot(-pitch, 0, yaw)
+    # The spine and the scabbard both bow. Lead the point along the measured
+    # centreline and align the blade at the throat as the insertion depth changes.
+    depth = .717 - .757*u
+    side = _flat(_SAYA_REST @ _BOW)
+    tangent = V((0, -1, 0))
+    tilt = (.18 - .235*max(0., depth)) * (1-free)
+    curve = align(tangent, tangent + side * tilt)
+    angle = angle @ curve
+    edge = angle @ rot(y=-26*free) @ _EDGE
+    # Rotate the cuff and hand continuously with the hilt instead of computing
+    # a shortest-arc rotation from a nearly antiparallel forearm every frame.
+    guard = angle @ rot(y=9) @ align(_STEEL, V((0, -1, 0)))
+    tip = d['HandL'] @ _MOUTH + draw_rot @ (tangent * depth + side * (.108*depth*(.806-depth) - .004))
+    grip = tip + (draw_rot @ curve @ _EDGE).to_3x3() @ (_GRIP - BLADE_TIP_REST)
+    # Keep the elbow outboard while unsheathing. Share the roll between the
+    # forearm and wrist so that the palm stays on the same point of the handle.
+    palm = rot(*spline(t, _PALM[i]))
+    hand = guard @ palm
+    pole = V((-.97, .64, -.69)).lerp(V((-.6, .6, -1)), free)
+    target = d['Chest'] @ R['Chest'] + V((x, y, z))
+    for _ in range(4):
+        wrist = grip + hand.to_3x3() @ (R['HandR'] - _GRIP)
+        _reach(d, 'R', wrist.lerp(target, free), pole)
+        fore = d['ForeR'].to_3x3().to_4x4()
+        hand = mix_rot(guard, fore, .36 - .135 * free) @ palm
+    axis = (R['HandR'] - R['ForeR']).normalized()
+    _, roll = (fore.inverted() @ hand).to_quaternion().to_swing_twist('Z')
+    d['ForeR'] = d['ForeR'] @ at(R['ForeR'], M.Rotation(-.55 * roll, 4, axis))
+    d['HandR'] = at(R['HandR'], hand, d['ForeR'] @ R['HandR'])
+    edge = edge @ rot(*spline(t, _EDGE_ROLL[i]))
+    d['Blade'] = at(_GRIP, edge, d['HandR'] @ _GRIP)
+
+
+# Tilt, bank, sweep and the independent counter-swing of the scabbard.
+_PLANE = _track([
+    (0, 0, 0, 7, 0), (3, 8, 6, 15, 0), (5, 11, 2, 4, 0),
+    (8, 4, 2, 2, 12), (12, -3, 5, -11, 41), (16, -4, 1, -10, 12),
+    (19, -5, -4, -5, 4), (23, 0, 2, -3, 0), (27, 3, 6, 10, -14),
+    (30, 2, 8, 12, -8), (35, -2, 2, 9, 4), (39, 4, -4, 10, 3),
+    (43, 8, 0, 8, 19), (46, 4, -3, 1, 34), (49, -1, 0, 4, 13),
+    (52, 0, -3, 7, 4), (55, 0, -2, -7, 14), (59, -4, 1, -4, 11),
+    (62, -5, 0, 2, 2), (65, -6, 0, 3, 6), (68, -5, 4, 6, 16),
+    (70, -3, 4, 9, 12), (73, -13, -9, 0, 0), (75, -5, -3, -7, 0),
+    (78, 0, 0, 4, 0), (80, 0, 0, 7, 0),
+])
+
+
+def _arms(d, i, t, plane, effort, lag):
+    pitch, bank, turn, counter = plane
+    swing = rot(pitch, bank, turn)
+    anchor = V((0, -.048, 1.275))
+    guide = at(R['Chest'], swing.inverted() @ d['Chest'].to_3x3().to_4x4(), anchor)
+    arms = {'Chest': guide}
+    for side, sign in [('L', 1), ('R', -1)]:
+        arms['Shoulder' + side] = guide @ at(
+            R['Shoulder' + side], rot(4 * effort, -5 * sign * effort, 7 * lag))
+    _katana(arms, i, t, lag, effort)
+    follow = d['Chest'] @ guide.inverted()
+    for key in arms:
+        if key != 'Chest':
+            d[key] = follow @ arms[key]
+    # The sword arm drives across the body. Swing the left elbow back on
+    # the opening stroke and carry the entire scabbard through the reversal.
+    draw_back = at(d['ShoulderL'] @ R['ArmL'], rot(counter, -.32 * abs(counter), 0))
+    for key in ('ArmL', 'ForeL', 'HandL'):
+        d[key] = draw_back @ d[key]
+
+
+def _panels(d, knees, effort, lag):
+    local = d['Hips'].inverted()
+    front = back = 0.
+    for side, sign in [('L', 1), ('R', -1)]:
+        knee = local @ knees[side]
+        fwd = max(0., -knee.y)
+        front = max(front, fwd)
+        back = max(back, knee.y)
+        lift = ease(fwd / .34)
+        flare = max(0., sign*knee.x - .15)
+        d['Skirt' + side] = d['Hips'] @ M.Translation((.018*sign*effort, -.025*lift, .036*lift)) @ at(
+            R['Skirt' + side], rot(-73*fwd - 6*effort, -sign*(9*effort + 78*flare) - 10*lag, -14*lag))
+    lift = ease(front / .32)
+    d['SkirtF'] = d['Hips'] @ M.Translation((0, -.030*lift, .028*lift)) @ at(
+        R['SkirtF'], rot(-76*front - 8*effort, -8*lag, 0))
+    d['SkirtB'] = d['Hips'] @ at(R['SkirtB'], rot(53*back + 21*effort + 14*abs(lag), -12*lag, 0))
+
+
+def _form(i, t, idle=0.):
+    if i == 2:
+        # Start the sweep promptly and leave space to tuck the elbow through
+        # the fastest part of the pivot without a one-frame spike at the tip.
+        (t,) = spline(t, [(0, 0), (.10, .118), (.19, .224), (.30, .329), (.40, .414),
+                        (.5, .496), (.60, .586), (.65, .639), (.71, .713), (.80, .841), (.94, .956), (1, 1)])
+    frame = _BEATS[i] + CLIP_FRAMES['Slash' + str(i + 1)] * t
+    u = frame / _BEATS[-1]
+    x, y, z, belt, lean, bank, turn = spline(u, _WEIGHT)
+    breath = .5 - .5*cos(tau*idle)
+    shift = sin(tau*idle)
+    centre = V((x - .036*breath, y + .014*shift, z - .022*breath))
+    lean += 4*breath
+    bank -= 3*breath
+    turn += 5*shift
+    belt -= 3*shift
+    effort = .25 + .75*ease((.97 - z) / .19)
+
+    yaw = _turn(frame)
+    follow = ease(frame / 3) * ease((80 - frame) / 4)
+    upcoming = turn + follow * (spline(u + 2/_BEATS[-1], _WEIGHT)[-1] - turn)
+
+    def trail(delay):
+        value = spline((frame - delay)/_BEATS[-1], _WEIGHT)[-1] + _turn(frame - delay)
+        return follow * clamp((turn + yaw - value) / (40 + 12*delay), -1, 1)
+
+    lag, ends = trail(3), trail(6)
+    d = {'Root': M.Identity(4)}
+    pelvis = rot(.35*lean, .31*bank, belt)
+    knees = _stance(d, frame, centre, rot(z=yaw) @ pelvis, belt + yaw)
+    _panels(d, knees, effort, lag)
+
+    # Spot the target just before the shoulders complete the turn.
+    spot = .48 * (_turn(frame + 1.5) - yaw)
+    upper = {}
+    base = at(R['Hips'], pelvis, centre)
+    upper['Spine'] = at(R['Spine'], rot(.81*lean, .79*bank, .52*belt + .48*turn), base @ R['Spine'])
+    upper['Chest'] = at(R['Chest'], rot(lean, bank, turn), upper['Spine'] @ R['Chest'])
+    upper['Neck'] = at(R['Neck'], rot(.56*lean, .66*bank, .56*turn + .54*spot), upper['Chest'] @ R['Neck'])
+    upper['Head'] = at(R['Head'], rot(2 + .21*lean, .45*bank, .31*upcoming + spot - 3*shift),
+                       upper['Neck'] @ R['Head'])
+    upper['Hair'] = upper['Head'] @ at(R['Hair'], rot(20*effort + 11*abs(lag) + 3*breath, -23*lag, -32*lag))
+    upper['Ends'] = upper['Hair'] @ at(R['Ends'], rot(15*abs(ends) + 2*shift, -25*ends, -24*ends))
+
+    plane = spline(u, _PLANE)
+    if i == 3:
+        # Brake, lift the wrist clear, then let the point wait at the mouth.
+        t += .038 * ease((frame - 68) / 3.5) * ease((75 - frame) / 3.5)
+    _arms(upper, i, t, plane, effort, lag)
+    pivot = at(centre, rot(z=yaw))
+    for key, pose in upper.items():
+        d[key] = pivot @ pose
     return d
 
 
 def redwing(clip, t):
     if clip.startswith('Slash'):
-        return _slash(clip, t)
+        return _form(int(clip[-1]) - 1, t)
+    if clip == 'Idle':
+        return _form(0, 0., t)
     return _locomotion_and_base(clip, t)

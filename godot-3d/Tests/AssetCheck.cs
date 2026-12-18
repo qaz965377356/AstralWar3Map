@@ -77,7 +77,7 @@ static class AssetCheck
             string[] heroBones = hero.Value switch
             {
                 Hero.CenJi => ["Parasol", "Braid", "Tassel", "Sleeve", "TrainL", "HemL", "TrainR", "HemR"],
-                Hero.Redwing => ["Blade", "Ends", "SkirtF", "SkirtB", "SkirtL", "SkirtR"],
+                Hero.Redwing => ["Blade", "FistR", "Saya", "Ends", "SkirtF", "SkirtB", "SkirtL", "SkirtR"],
                 Hero.NineTail => [
                     "EarL", "EarR", "HairL", "HairEndL", "HairR", "HairEndR",
                     "SleeveL", "SleeveEndL", "SleeveR", "SleeveEndR",
@@ -88,6 +88,18 @@ static class AssetCheck
                 _ => []
             };
             foreach (var bone in heroBones) Require(joints.Contains(bone), $"{hero} missing hero bone {bone}");
+
+            if (hero == Hero.Redwing)
+            {
+                bool Attached(string child, string parent)
+                {
+                    var bone = nodes.EnumerateArray().Single(node => node.GetProperty("name").GetString() == parent);
+                    return bone.TryGetProperty("children", out var children) && children.EnumerateArray()
+                        .Any(id => nodes[id.GetInt32()].GetProperty("name").GetString() == child);
+                }
+                Require(Attached("Blade", "FistR") && Attached("FistR", "HandR"), "katana detached from right palm");
+                Require(Attached("Saya", "Hips"), "saya must stay on the belt when left hand takes the grip");
+            }
 
             Require(BattleClips.Keys.ToHashSet().SetEquals(names), $"{hero} battle clips mismatch: {string.Join(",", names)}");
             foreach (var clip in g.GetProperty("animations").EnumerateArray())
@@ -161,50 +173,90 @@ static class AssetCheck
         var images = g.GetProperty("images");
         int expectedImages = hero switch
         {
+            Hero.CenJi => 5,
             Hero.Redwing => 24,
             Hero.NineTail => 26,
             _ => 3
         };
         Require(images.GetArrayLength() == expectedImages && images.EnumerateArray().All(a => a.TryGetProperty("bufferView", out _)), "Embedded textures");
 
-        int tris = 0;
-        foreach (var prim in g.GetProperty("meshes")[0].GetProperty("primitives").EnumerateArray())
+        var meshes = g.GetProperty("meshes");
+        int detail = 0;
+        if (hero.HasValue)
         {
-            var attr = prim.GetProperty("attributes");
-            foreach (var key in new[] { "POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0" })
-                Require(attr.TryGetProperty(key, out _), key);
+            Require(meshes.GetArrayLength() == 2, $"{hero} needs a menu and a field mesh");
+            foreach (var mat in g.GetProperty("materials").EnumerateArray())
+            {
+                if (!mat.TryGetProperty("normalTexture", out var normal)) continue;
+                var color = mat.GetProperty("pbrMetallicRoughness").GetProperty("baseColorTexture");
+                int Source(JsonElement slot) => g.GetProperty("textures")[slot.GetProperty("index").GetInt32()]
+                    .GetProperty("source").GetInt32();
+                Require(Source(normal) != Source(color), $"{hero} base color used as a normal");
+            }
+        }
+        for (int layer = 0; layer < meshes.GetArrayLength(); layer++)
+        {
+            var weighted = new bool[joints.Length];
             if (hero.HasValue)
             {
-                JsonElement Stream(string key) => access[attr.GetProperty(key).GetInt32()];
-                int Start(JsonElement stream) => Offset(views[stream.GetProperty("bufferView").GetInt32()]) + Offset(stream);
-                int count = Stream("POSITION").GetProperty("count").GetInt32();
-                foreach (string key in new[] { "TANGENT", "COLOR_0", "JOINTS_0", "WEIGHTS_0" })
-                    Require(Stream(key).GetProperty("count").GetInt32() == count, key);
-                var joint = Stream("JOINTS_0");
-                var weight = Stream("WEIGHTS_0");
-                Require(joint.GetProperty("componentType").GetInt32() == 5121 &&
-                        weight.GetProperty("componentType").GetInt32() == 5126, "skin storage");
-                int ids = Start(joint), weights = Start(weight);
-                for (int v = 0; v < count; v++)
-                {
-                    float sum = 0;
-                    for (int j = 0; j < 4; j++)
-                    {
-                        Require(data[ids++] < joints.Length, "joint out of range");
-                        float w = BitConverter.ToSingle(data, weights);
-                        weights += 4;
-                        Require(w >= 0 && w <= 1, "bad skin weight");
-                        sum += w;
-                    }
-                    Require(Math.Abs(sum - 1) < .0002f, "weights not normalized");
-                }
+                string label = $"{hero}{(layer == 0 ? "Battle" : "Field")}";
+                var node = nodes.EnumerateArray().Single(n => n.TryGetProperty("mesh", out var m) && m.GetInt32() == layer);
+                Require(node.GetProperty("skin").GetInt32() == 0 && node.GetProperty("name").GetString() == label,
+                    $"Missing skinned node {label}");
             }
-            tris += access[prim.GetProperty("indices").GetInt32()].GetProperty("count").GetInt32() / 3;
-        }
-        if (hero == Hero.NineTail)
-            Require(tris <= 220000, $"NineTail triangle budget exceeded: {tris}");
+            int tris = 0;
+            foreach (var prim in meshes[layer].GetProperty("primitives").EnumerateArray())
+            {
+                var attr = prim.GetProperty("attributes");
+                foreach (var key in new[] { "POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0" })
+                    Require(attr.TryGetProperty(key, out _), key);
+                if (hero.HasValue)
+                {
+                    JsonElement Stream(string key) => access[attr.GetProperty(key).GetInt32()];
+                    int Start(JsonElement stream) => Offset(views[stream.GetProperty("bufferView").GetInt32()]) + Offset(stream);
+                    int count = Stream("POSITION").GetProperty("count").GetInt32();
+                    foreach (string key in new[] { "TANGENT", "COLOR_0", "JOINTS_0", "WEIGHTS_0" })
+                        Require(Stream(key).GetProperty("count").GetInt32() == count, key);
+                    var index = access[prim.GetProperty("indices").GetInt32()];
+                    int indexCount = index.GetProperty("count").GetInt32();
+                    Require(index.GetProperty("componentType").GetInt32() == 5123 && indexCount > 0 && indexCount % 3 == 0,
+                        $"{hero} expected triangles with 16-bit indices");
+                    int start = Start(index);
+                    for (int i = 0; i < indexCount; ++i)
+                        Require(BitConverter.ToUInt16(data, start + 2 * i) < count, "Index out of range");
+                    var joint = Stream("JOINTS_0");
+                    var weight = Stream("WEIGHTS_0");
+                    Require(joint.GetProperty("componentType").GetInt32() == 5121 &&
+                            weight.GetProperty("componentType").GetInt32() == 5126, "skin storage");
+                    int ids = Start(joint), weights = Start(weight);
+                    for (int v = 0; v < count; v++)
+                    {
+                        float sum = 0;
+                        for (int j = 0; j < 4; j++)
+                        {
+                            int jointId = data[ids++];
+                            Require(jointId < joints.Length, "joint out of range");
+                            float w = BitConverter.ToSingle(data, weights);
+                            weights += 4;
+                            Require(w >= 0 && w <= 1, "bad skin weight");
+                            if (w > 0) weighted[jointId] = true;
+                            sum += w;
+                        }
+                        Require(Math.Abs(sum - 1) < .0002f, "weights not normalized");
+                    }
+                }
+                tris += access[prim.GetProperty("indices").GetInt32()].GetProperty("count").GetInt32() / 3;
+            }
+            if (hero == Hero.Redwing)
+                foreach (string key in new[] { "Blade", "FistR", "HandL", "Saya" })
+                    Require(weighted[Array.IndexOf(joints, key)], $"unbound Redwing {key}, mesh {layer}");
+            if (hero == Hero.NineTail)
+                Require(tris <= 220000, $"NineTail triangle budget exceeded: {tris}");
 
-        Console.WriteLine($"PASS {Path.GetFileName(path)}: {tris} triangles, {joints.Length} joints, {names.Length} clips, {images.GetArrayLength()} textures");
+            if (layer == 0) detail = tris;
+            else if (hero.HasValue) Require(tris < detail, $"{hero} field mesh did not reduce geometry");
+            Console.WriteLine($"PASS {Path.GetFileName(path)} mesh {layer}: {tris} triangles, {joints.Length} joints, {names.Length} clips, {images.GetArrayLength()} textures");
+        }
     }
 
     private static int Offset(JsonElement element) => element.TryGetProperty("byteOffset", out var v) ? v.GetInt32() : 0;

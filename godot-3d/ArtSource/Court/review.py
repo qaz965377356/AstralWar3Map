@@ -15,7 +15,7 @@ sys.path[:0] = [
 
 from retarget import FPS, CLIP_FRAMES, LOOP_CLIPS, VELOCITY, ease, rot
 from choreography import P as CENJI_P, SOLE as CENJI_SOLE, TOE_OUT as CENJI_TOE, WALK_FLAT as C_WF, WALK_OFF as C_WO, RUN_CONTACT as C_RC
-from movement import R as RED_P, SOLE as RED_SOLE, TOE_OUT as RED_TOE, WALK_FLAT as R_WF, WALK_OFF as R_WO, RUN_CONTACT as R_RC
+from movement import BLADE_TIP_REST, R as RED_P, SOLE as RED_SOLE, TOE_OUT as RED_TOE, WALK_FLAT as R_WF, WALK_OFF as R_WO, RUN_CONTACT as R_RC
 from rig import N as NINE_P, SOLE as NINE_SOLE, TOE_OUT as NINE_TOE, WALK_FLAT as N_WF, WALK_OFF as N_WO, RUN_CONTACT as N_RC
 
 out_court = base / 'Review/Court'
@@ -80,6 +80,19 @@ def _load_clean_scene():
         bpy.data.actions.remove(a)
     scene.render.fps = FPS
     return scene
+
+
+def _import_hero(name, field):
+    """Keep one skinned sibling for Blender inspection, matching Arena.ShowDetail."""
+    before = set(bpy.context.scene.objects)
+    bpy.ops.import_scene.gltf(filepath=str(assets / (name + 'Battle.glb')))
+    meshes = [o for o in bpy.context.scene.objects if o.type == 'MESH' and o not in before]
+    target = name + ('Field' if field else 'Battle')
+    body = next(o for o in meshes if o.name.split('.')[0] == target)
+    for obj in meshes:
+        if obj != body:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    return body
 
 
 def _map_clips(actions):
@@ -169,7 +182,7 @@ def _video_sampling(scene):
 def render_demo_mp4(name):
     """Render continuous 9-action showcase MP4 (Idle->Walk->Run->Dodge->Guard->Slash1~4)."""
     scene = _load_clean_scene()
-    bpy.ops.import_scene.gltf(filepath=str(assets / (name + 'Battle.glb')))
+    _import_hero(name, True)
     rig = next(o for o in scene.objects if o.type == 'ARMATURE')
     for tr in rig.animation_data.nla_tracks:
         tr.mute = True
@@ -263,7 +276,7 @@ def render_compare_mp4(name):
 
     before_objs = set(scene.objects)
     before_acts = set(bpy.data.actions)
-    bpy.ops.import_scene.gltf(filepath=str(assets / f'{name}Battle.glb'))
+    _import_hero(name, True)
     new_rig = next(o for o in scene.objects if o.type == 'ARMATURE' and o not in before_objs)
     new_acts = {a.name: a for a in bpy.data.actions if a not in before_acts}
 
@@ -358,7 +371,8 @@ def contact_surfaces(name, body):
                                     'ForeR', 'ArmR', 'Chest', 'Spine', 'Hair', 'Ends', 'Braid',
                                     'Tassel', 'Sleeve', 'ArmL', 'ForeL'])
     elif name == 'Redwing':
-        subject = (labels == 'HandL') & ((z < .92) | (y > .055))
+        subject = ((labels == 'Saya') if 'Saya' in groups else
+                   (labels == 'HandL') & ((z < .92) | (y > .055)))
         obstacles = np.isin(labels, ['ThighL', 'ShinL', 'ThighR', 'ShinR', 'Spine', 'Hips',
                                     'Chest', 'SkirtF', 'SkirtB', 'SkirtR', 'SkirtL'])
     else:
@@ -375,14 +389,53 @@ def contact_surfaces(name, body):
         polygons = dense.reshape(-1, 3).tolist()
         return lambda coords: BVHTree.FromPolygons(coords[indices].tolist(), polygons, all_triangles=True)
 
-    return surface(subject), surface(obstacles)
+    def contact(coords, strike=False):
+        hits = subject_mesh(coords).overlap(obstacle_mesh(coords))
+        if hits:
+            return 'accessory', len(hits)
+        if strike and name == 'Redwing':
+            torso = clothed_body(coords)
+            for part, build in (('steel', steel), ('pommel', pommel)):
+                hits = build(coords).overlap(torso)
+                if hits:
+                    return part, len(hits)
+        return None
+
+    subject_mesh, obstacle_mesh = surface(subject), surface(obstacles)
+    if name == 'Redwing':
+        # Skip the joint's grip region and the left-hand sheath around the blade.
+        steel = surface((labels == 'Blade') & (z < .91))
+        pommel = surface((labels == 'Blade') & (z > 1.02))
+        clothed_body = surface(~np.isin(labels, ['Blade', 'HandR', 'HandL', 'FistR', 'Saya']))
+    return contact
 
 
-def check(name, do_render=True, do_video=True):
+def check_maps(name, body):
+    """Validate image data after import, including the old all-white MR regression."""
+    if name == 'CenJi':
+        for source in ('HairNormal', 'BrocadeNormal'):
+            im = bpy.data.images[source]
+            assert im.colorspace_settings.name == 'Non-Color', source
+            pixels = np.empty(len(im.pixels), np.float32)
+            im.pixels.foreach_get(pixels)
+            assert np.ptp(pixels[::4]) > .01 and pixels[2::4].min() > .9, source
+        return
+    fabric = 'nylon' if name == 'Redwing' else 'white_stocking'
+    mat = body.data.materials[fabric]
+    shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    split = shader.inputs['Roughness'].links[0]
+    assert split.from_socket.name in ('G', 'Green'), (name, split.from_socket.name)
+    im = split.from_node.inputs[0].links[0].from_node.image
+    pixels = np.empty(len(im.pixels), dtype=np.float32)
+    im.pixels.foreach_get(pixels)
+    assert np.ptp(pixels[1::4]) > .01 and pixels[2::4].max() == 0, im.name
+
+
+def check(name, field, do_render=True, do_video=True):
     scene = _load_clean_scene()
-    bpy.ops.import_scene.gltf(filepath=str(assets / (name + 'Battle.glb')))
+    body = _import_hero(name, field)
+    check_maps(name, body)
     rig = next(o for o in scene.objects if o.type == 'ARMATURE')
-    body = next(o for o in scene.objects if o.type == 'MESH' and o.name != 'Studio floor')
     for track in rig.animation_data.nla_tracks:
         track.mute = True
 
@@ -394,7 +447,7 @@ def check(name, do_render=True, do_video=True):
         scene.frame_set(int(clips[clip].frame_range[0]) + i)
 
     body.data.calc_loop_triangles()
-    subject, obstacles = contact_surfaces(name, body)
+    contact = contact_surfaces(name, body)
     tri_count = len(body.data.loop_triangles)
     joint_count = len(rig.data.bones)
     if name == 'NineTail':
@@ -402,6 +455,7 @@ def check(name, do_render=True, do_video=True):
 
     report = {
         'hero': name,
+        'mesh': body.name,
         'triangles': tri_count,
         'joints': joint_count,
         'clips': {},
@@ -409,6 +463,7 @@ def check(name, do_render=True, do_video=True):
     coords = np.empty((len(body.data.vertices), 3), dtype=np.float32)
 
     previous_cut = None
+    ready = None
     for k, action in clips.items():
         n = round(action.frame_range[1] - action.frame_range[0])
         assert n == CLIP_FRAMES[k], (name, k, n, CLIP_FRAMES[k])
@@ -417,12 +472,28 @@ def check(name, do_render=True, do_video=True):
         contacts = {}
         steps = {'L': [], 'R': []}
         max_offset = 0
+        blade_path = []
+        hips = []
+        stance = []
+        lean = []
         for i in range(n + 1):
             sample(k, i)
             for bone in rig.pose.bones:
                 if bone.name == 'Hips' or bone.name.startswith(('Skirt', 'Sleeve')):
                     continue
                 max_offset = max(max_offset, bone.location.length)
+            if name == 'Redwing' and (k == 'Idle' or k.startswith('Slash')):
+                # Measure on the imported skeleton, independently of the choreography.
+                bones = rig.pose.bones
+                pelvis = rig.matrix_world @ bones['Hips'].head
+                spine = (rig.matrix_world @ bones['Neck'].head) - pelvis
+                hips.append(tuple(pelvis))
+                lean.append(float(np.degrees(np.arctan2(spine.xy.length, spine.z))))
+                ankles = [rig.matrix_world @ bones['Foot' + s].head for s in ('L', 'R')]
+                stance.append((ankles[0] - ankles[1]).xy.length)
+            if name == 'Redwing' and k.startswith('Slash'):
+                blade = rig.pose.bones['Blade']
+                blade_path.append(rig.matrix_world @ blade.matrix @ blade.bone.matrix_local.inverted() @ BLADE_TIP_REST)
             if k.startswith('Slash'):
                 for side in steps:
                     foot = rig.pose.bones['Foot' + side]
@@ -432,8 +503,8 @@ def check(name, do_render=True, do_video=True):
             mesh = body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
             mesh.vertices.foreach_get('co', coords.ravel())
             assert np.isfinite(coords).all(), (name, k, i)
-            hits = subject(coords).overlap(obstacles(coords))
-            assert not hits, (name, k, i, 'intersecting triangle pairs', len(hits))
+            hits = contact(coords, strike=bool(blade_path))
+            assert hits is None, (name, k, i, 'intersecting triangle pairs', hits)
             lowest = min(lowest, float(coords[:, 2].min()))
             if i == 0:
                 first = coords.copy()
@@ -443,6 +514,32 @@ def check(name, do_render=True, do_video=True):
         entry = {'intervals': n, 'min_z': round(lowest, 5), 'seam_max': round(delta, 7)}
         entry['max_local_offset_mm'] = round(max_offset * 1000, 4)
         entry['contact_frames_checked'] = n + 1
+        if hips:
+            entry['hip_range_mm'] = dict(zip(('lateral', 'forward', 'vertical'),
+                                             (round(1000*x, 2) for x in np.ptp(hips, axis=0).tolist())))
+            entry['max_stance_mm'] = round(1000 * max(stance), 2)
+            entry['max_torso_tilt_deg'] = round(max(lean), 2)
+        if name == 'Redwing' and k == 'Idle':
+            ready = first
+        if blade_path:
+            # Check the interpolated poses too. Keep the full-frame endpoints in
+            # coords for the existing seam and foot-contact tests.
+            half = np.empty_like(coords)
+            for tick in range(n):
+                scene.frame_set(int(action.frame_range[0]) + tick, subframe=.5)
+                evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
+                evaluated.data.vertices.foreach_get('co', half.ravel())
+                hits = contact(half, strike=True)
+                assert hits is None, (name, k, tick + .5, 'intersecting triangle pairs', hits)
+            entry['strike_contact_samples'] = 2 * n + 1
+            peak = max((b - a).length for a, b in zip(blade_path, blade_path[1:]))
+            entry['tip_peak_step_mm'] = round(1000 * peak, 2)
+            assert peak < .60, (name, k, 'blade jump', peak)
+            if k in ('Slash1', 'Slash4'):
+                pose = first if k == 'Slash1' else coords
+                error = float(abs(ready - pose).max())
+                assert error < .0005, (name, k, 'ready seam', error)
+                entry['ready_seam_mm'] = round(1000 * error, 4)
         assert max_offset <= .01, (name, k, 'joint displacement m', max_offset)
         if k.startswith('Slash'):
             # At least one sole stays planted. A grounded foot must not slide.
@@ -469,8 +566,9 @@ def check(name, do_render=True, do_video=True):
     print('REVIEW', name, f'tris={tri_count} joints={joint_count}',
           {k: (v.get('support_mm', '-'), v['min_z'], v['seam_max']) for k, v in report['clips'].items()},
           flush=True)
-    (out_court / (name + '.json')).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-    if name == 'NineTail':
+    suffix = '.json' if field else '-Detail.json'
+    (out_court / (name + suffix)).write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    if field and name == 'NineTail':
         (out_nine / 'audit.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
 
     if not do_render:
@@ -493,14 +591,20 @@ def check(name, do_render=True, do_video=True):
         bpy.ops.render.render(write_still=True)
 
     # 1) Portrait Icon (24 samples eliminates Cycles denoiser face mottling)
-    sample('Idle', 0)
-    scene.render.film_transparent = True
     scene.render.image_settings.file_format = 'PNG'
     scene.render.image_settings.color_mode = 'RGBA'
-    if name == 'Redwing':
-        shot(assets / 'RedwingIcon.png', 576, 576, icon_scale, icon_z, 96)
-    else:
-        shot(assets / (name + 'Icon.png'), 288, 288, icon_scale, icon_z, 24)
+    if not field:
+        sample('Idle', 0)
+        scene.render.film_transparent = True
+        if name == 'Redwing':
+            # Follow the actual guard. A fixed camera cropped the shifted face.
+            head = rig.matrix_world @ rig.pose.bones['Head'].head
+            x, z = head.x + .013, head.z + .088
+            shot(assets / 'RedwingIcon.png', 576, 576, icon_scale, z, 96,
+                 cam_pos=(x, -6, z + .10), aim=(x, head.y, z))
+        else:
+            shot(assets / (name + 'Icon.png'), 288, 288, icon_scale, icon_z, 24)
+        return
 
     # 2) Multi-angle core pose plate (Front Idle, Rear Idle, Walk Side, Run Side, Guard, Slash4)
     scene.render.film_transparent = False
@@ -532,15 +636,23 @@ def check(name, do_render=True, do_video=True):
     render_plate(
         out_court / f'{name}.png',
         [('Idle', 0, 0), ('Idle', 0, 172), ('Walk', 7, -52), ('Run', 5, 38), ('Guard', 8, 22), ('Slash4', 11, -26)],
-        span=11.5, w=2400, h=580,
+        span=13.5 if name == 'Redwing' else 11.5, w=2680 if name == 'Redwing' else 2400, h=580,
     )
     # 3) 4-hit Combo Plate (Slash1, Slash2, Slash3, Slash4 at peak strike frames)
     combo_dest = out_nine / 'Combo.png' if name == 'NineTail' else out_court / f'{name}-Combo.png'
-    render_plate(
-        combo_dest,
-        [('Slash1', 7, -28), ('Slash2', 7, 22), ('Slash3', 9, 42 if name == 'NineTail' else -18), ('Slash4', 11, -30)],
-        span=8.4, w=1960, h=580,
-    )
+    if name == 'Redwing':
+        # The former impact frames pointed the blade straight at the camera.
+        render_plate(combo_dest,
+                     [('Slash1', 12, 14), ('Slash2', 9, 18), ('Slash3', 8, 14), ('Slash4', 12, -34)],
+                     span=11.8, w=2320, h=600)
+        # Hold the view fixed while the leading foot and the shoulders change sides.
+        render_plate(out_court / 'Redwing-Pivot.png',
+                     [('Slash3', frame, 12) for frame in (1, 5, 8, 11, 14, 18)],
+                     span=17.8, w=2880, h=544)
+    else:
+        render_plate(combo_dest,
+                     [('Slash1', 7, -28), ('Slash2', 7, 22), ('Slash3', 9, 42 if name == 'NineTail' else -18), ('Slash4', 11, -30)],
+                     span=8.4, w=1960, h=580)
     # 4) Combat overhead view
     over_dest = out_nine / 'Overhead.png' if name == 'NineTail' else out_court / f'{name}-Overhead.png'
     render_plate(
@@ -562,4 +674,5 @@ do_video = '--no-video' not in raw_args and do_render
 names = [a for a in raw_args if not a.startswith('--')] or ['CenJi', 'Redwing', 'NineTail']
 for hero_name in names:
     assert hero_name in HERO_META, f'Unknown hero: {hero_name}'
-    check(hero_name, do_render=do_render, do_video=do_video)
+    check(hero_name, False, do_render=do_render, do_video=False)
+    check(hero_name, True, do_render=do_render, do_video=do_video)
