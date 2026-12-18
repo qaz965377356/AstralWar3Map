@@ -1,0 +1,80 @@
+{
+  "file": "NineTail.V1.glb",
+  "sha256": "5724769b51f32d2540b8e032309c169ce5bdcd01ee5e607c5161dd91c28beeb1",
+  "meshes": 26,
+  "triangles": 1098710,
+  "materials": 52,
+  "textures": 21,
+  "feet_m": [
+    0.0,
+    0.0
+  ],
+  "crown_height_m": 1.85609,
+  "total_height_m": 1.96505,
+  "streamer_clearance_m": 0.06349,
+  "up": "+Y",
+  "front": "+Z",
+  "negative_tests": [
+    "REJECTED (truncated_glb)",
+    "REJECTED (nan_position)",
+    "REJECTED (bad_normal)",
+    "REJECTED (inf_tangent)",
+    "REJECTED (missing_stocking_normal)"
+  ],
+  "imported_materials": 52,
+  "images_checked": 22,
+  "triangle_contacts": {
+    "02-05": 0,
+    "11-24": 0,
+    "11-25": 0,
+    "13-16": 0,
+    "13-17": 0,
+    "15-16": 0,
+    "15-17": 0,
+    "14-16": 0,
+    "14-17": 0,
+    "16-17": 0,
+    "16-20": 778,
+    "17-21": 776,
+    "16-18": 2103,
+    "17-19": 1473
+  },
+  "contact_materials": {
+    "16-20": {
+      "a_mats": [
+        "white_stocking"
+      ],
+      "b_mats": [
+        "shoe_lacquer",
+        "shoe_lining"
+      ]
+    },
+    "17-21": {
+      "a_mats": [
+        "bare_leg_skin"
+      ],
+      "b_mats": [
+        "shoe_lacquer",
+        "shoe_lining"
+      ]
+    },
+    "16-18": {
+      "a_mats": [
+        "white_stocking"
+      ],
+      "b_mats": [
+        "crimson_cord",
+        "gold_bright"
+      ]
+    },
+    "17-19": {
+      "a_mats": [
+        "bare_leg_skin"
+      ],
+      "b_mats": [
+        "crimson_cord",
+        "crimson_deep"
+      ]
+    }
+  }
+}
