@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Astral.Core;
 
-public enum Hero { CenJi, Redwing }
+public enum Hero { CenJi, Redwing, NineTail }
 public enum Skill { None, Cut, Dash, Guard, Frost, Egret, Dodge }
 public enum Cue { Cut, Dash, Return, Guard, Counter, Frost, Ring, Dodge, Warning, Strike, Death }
 public readonly record struct Effect(Cue Kind, Vector2 From, Vector2 To, float Radius, int Frames);
@@ -41,8 +41,9 @@ public sealed class Duel
     public int Snow { get; private set; }
     public int Frame { get; private set; }
     public Hero Character { get; }
-    public int CutFrames => Character == Hero.Redwing ? 13 : 17;
-    public float CutReach => Character == Hero.Redwing ? 2.25f : 2.6f;
+    public int Chain => chain;
+    public int CutFrames => Character switch { Hero.Redwing => 13, Hero.NineTail => 15, _ => 17 };
+    public float CutReach => Character switch { Hero.Redwing => 2.25f, Hero.NineTail => 2.5f, _ => 2.6f };
     public bool Guarding => Frame < guardEnd;
     public bool Won => targets.Count > 0 && targets.All(t => t.Health == 0);
     public int Cooldown(Skill key) => Math.Max(0, ready[(int)key] - Frame);
@@ -112,7 +113,12 @@ public sealed class Duel
                 chain = Frame > nextCut ? 1 : chain % 4 + 1;
                 nextCut = Frame + 52;
                 ready[(int)key] = Frame + CutFrames;
-                int damage = Character == Hero.Redwing ? (chain == 4 ? 55 : 22) : (chain == 4 ? 47 : 26);
+                int damage = Character switch
+                {
+                    Hero.Redwing => chain == 4 ? 55 : 22,
+                    Hero.NineTail => chain == 4 ? 52 : 24,
+                    _ => chain == 4 ? 47 : 26
+                };
                 if (Fan(CutReach, damage, false) && chain == 4) Gain(1);
                 break;
             case Skill.Dash:

@@ -3,102 +3,178 @@ using Astral.Core;
 
 static class AssetCheck
 {
+    private static readonly Dictionary<string, int> BattleClips = new()
+    {
+        ["Idle"] = 96,
+        ["Walk"] = 28,
+        ["Run"] = 20,
+        ["Dodge"] = 22,
+        ["Guard"] = 32,
+        ["Slash1"] = 18,
+        ["Slash2"] = 18,
+        ["Slash3"] = 20,
+        ["Slash4"] = 24,
+    };
+
+    private static readonly HashSet<string> LoopClips = ["Idle", "Walk", "Run", "Guard"];
+
     // The project's Blender profile exports densely packed, embedded glTF 2 data.
-    public static void Run(string path, Hero? hero=null)
+    public static void Run(string path, Hero? hero = null)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
         static void Require(bool ok, string context)
         {
             if (!ok) throw new InvalidDataException(context);
         }
-        Require(reader.ReadUInt32()==0x46546c67 && reader.ReadUInt32()==2 &&
-                reader.ReadUInt32()==reader.BaseStream.Length,"GLB header");
-        var length=reader.ReadInt32();
-        Require(reader.ReadUInt32()==0x4e4f534a,"JSON chunk");
-        using var json=JsonDocument.Parse(reader.ReadBytes(length));
-        var g=json.RootElement;
-        int n=reader.ReadInt32();
-        Require(reader.ReadUInt32()==0x004e4942,"Binary chunk");
-        var data=reader.ReadBytes(n);
-        Require(data.Length==n,"Truncated binary data");
-        var views=g.GetProperty("bufferViews");
-        var access=g.GetProperty("accessors");
-        foreach(var view in views.EnumerateArray())
-            Require(Offset(view)+view.GetProperty("byteLength").GetInt32()<=n,"Invalid binary range");
-        foreach(var a in access.EnumerateArray())
+        Require(reader.ReadUInt32() == 0x46546c67 && reader.ReadUInt32() == 2 &&
+                reader.ReadUInt32() == reader.BaseStream.Length, "GLB header");
+        var length = reader.ReadInt32();
+        Require(reader.ReadUInt32() == 0x4e4f534a, "JSON chunk");
+        using var json = JsonDocument.Parse(reader.ReadBytes(length));
+        var g = json.RootElement;
+        int n = reader.ReadInt32();
+        Require(reader.ReadUInt32() == 0x004e4942, "Binary chunk");
+        var data = reader.ReadBytes(n);
+        Require(data.Length == n, "Truncated binary data");
+        var views = g.GetProperty("bufferViews");
+        var access = g.GetProperty("accessors");
+        foreach (var view in views.EnumerateArray())
+            Require(Offset(view) + view.GetProperty("byteLength").GetInt32() <= n, "Invalid binary range");
+        foreach (var a in access.EnumerateArray())
         {
-            if(a.GetProperty("componentType").GetInt32()!=5126) continue;
-            int columns=a.GetProperty("type").GetString() switch
+            if (a.GetProperty("componentType").GetInt32() != 5126) continue;
+            int columns = a.GetProperty("type").GetString() switch
             {
-                "SCALAR"=>1,"VEC2"=>2,"VEC3"=>3,"VEC4"=>4,"MAT4"=>16,_=>throw new InvalidDataException()
+                "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => throw new InvalidDataException()
             };
-            var view=views[a.GetProperty("bufferView").GetInt32()];
-            int bytes=4*columns*a.GetProperty("count").GetInt32();
-            Require(!view.TryGetProperty("byteStride",out _) && Offset(a)+bytes<=view.GetProperty("byteLength").GetInt32(),"Accessor bounds");
-            for(int i=0;i<bytes;i+=4)
-                Require(float.IsFinite(BitConverter.ToSingle(data,Offset(view)+Offset(a)+i)),"NaN/Inf in geometry or animation");
+            var view = views[a.GetProperty("bufferView").GetInt32()];
+            int bytes = 4 * columns * a.GetProperty("count").GetInt32();
+            Require(!view.TryGetProperty("byteStride", out _) && Offset(a) + bytes <= view.GetProperty("byteLength").GetInt32(), "Accessor bounds");
+            for (int i = 0; i < bytes; i += 4)
+                Require(float.IsFinite(BitConverter.ToSingle(data, Offset(view) + Offset(a) + i)), "NaN/Inf in geometry or animation");
         }
-        var names=g.GetProperty("animations").EnumerateArray().Select(a=>a.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing clip name")).ToArray();
-        foreach(var clip in new[]{"Idle","Walk","Guard","Slash"}) Require(names.Contains(clip),clip);
-        var nodes=g.GetProperty("nodes");
-        var joints=g.GetProperty("skins")[0].GetProperty("joints").EnumerateArray()
-            .Select(j=>nodes[j.GetInt32()].GetProperty("name").GetString() ?? throw new InvalidDataException("Missing joint name")).ToArray();
-        string[] bones=hero.HasValue ? ["Root","Head","Hair","HandR","HandL","ThighL","ThighR","FootR","FootL"]
-                                     : ["Head","Grip","Open","Fold","Sword","ThighL","ThighR"];
-        foreach(var bone in bones) Require(joints.Contains(bone),bone);
-        if (hero==Hero.CenJi) Require(joints.Contains("Parasol"),"parasol grip");
-        if (hero.HasValue)
+        var names = g.GetProperty("animations").EnumerateArray()
+            .Select(a => a.GetProperty("name").GetString() ?? throw new InvalidDataException("Missing clip name")).ToArray();
+        var nodes = g.GetProperty("nodes");
+        var joints = g.GetProperty("skins")[0].GetProperty("joints").EnumerateArray()
+            .Select(j => nodes[j.GetInt32()].GetProperty("name").GetString() ?? throw new InvalidDataException("Missing joint name")).ToArray();
+
+        if (!hero.HasValue)
         {
-            var lengths=new Dictionary<string,int> { ["Run"]=18,["Walk"]=26,["Dodge"]=21,["Idle"]=96,["Guard"]=24,["Slash"]=10 };
-            Require(lengths.Keys.ToHashSet().SetEquals(names),"battle clips");
-            foreach(var clip in g.GetProperty("animations").EnumerateArray())
+            foreach (var clip in new[] { "Idle", "Walk", "Guard", "Slash" }) Require(names.Contains(clip), clip);
+            foreach (var bone in new[] { "Head", "Grip", "Open", "Fold", "Sword", "ThighL", "ThighR" }) Require(joints.Contains(bone), bone);
+        }
+        else
+        {
+            string[] coreBones =
+            [
+                "Root", "Hips", "Spine", "Chest", "Neck", "Head", "Hair",
+                "ShoulderL", "ShoulderR", "ArmL", "ArmR", "ForeL", "ForeR", "HandL", "HandR",
+                "ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR", "ToeL", "ToeR"
+            ];
+            foreach (var bone in coreBones) Require(joints.Contains(bone), $"{hero} missing core bone {bone}");
+
+            string[] heroBones = hero.Value switch
             {
-                int frames=lengths[clip.GetProperty("name").GetString()!];
-                foreach(var sampler in clip.GetProperty("samplers").EnumerateArray())
+                Hero.CenJi => ["Parasol", "Braid", "Tassel", "Sleeve", "TrainL", "HemL", "TrainR", "HemR"],
+                Hero.Redwing => ["Blade", "Ends", "SkirtF", "SkirtB", "SkirtL", "SkirtR"],
+                Hero.NineTail => [
+                    "EarL", "EarR", "HairL", "HairEndL", "HairR", "HairEndR",
+                    "SleeveL", "SleeveEndL", "SleeveR", "SleeveEndR",
+                    "RibbonL", "RibbonEndL", "RibbonR", "RibbonEndR",
+                    "SkirtF", "SkirtB", "SkirtL", "SkirtR",
+                    "Tail01", "Tail02", "Tail03", "Tail04"
+                ],
+                _ => []
+            };
+            foreach (var bone in heroBones) Require(joints.Contains(bone), $"{hero} missing hero bone {bone}");
+
+            Require(BattleClips.Keys.ToHashSet().SetEquals(names), $"{hero} battle clips mismatch: {string.Join(",", names)}");
+            foreach (var clip in g.GetProperty("animations").EnumerateArray())
+            {
+                string clipName = clip.GetProperty("name").GetString()!;
+                int frames = BattleClips[clipName];
+                bool isLoop = LoopClips.Contains(clipName);
+                foreach (var sampler in clip.GetProperty("samplers").EnumerateArray())
                 {
-                    var times=access[sampler.GetProperty("input").GetInt32()];
-                    Require(times.GetProperty("count").GetInt32()==frames+1 &&
-                        times.GetProperty("min")[0].GetSingle()==0 &&
-                        Math.Abs(times.GetProperty("max")[0].GetSingle()-frames/30f)<.0001f,"clip timing");
+                    var times = access[sampler.GetProperty("input").GetInt32()];
+                    Require(times.GetProperty("count").GetInt32() == frames + 1 &&
+                        times.GetProperty("min")[0].GetSingle() == 0 &&
+                        Math.Abs(times.GetProperty("max")[0].GetSingle() - frames / 30f) < .0001f, $"{hero} {clipName} clip timing");
+
+                    if (isLoop)
+                    {
+                        // Verify loop seam closure: first keyframe matches last keyframe (handling quaternion q == -q).
+                        var output = access[sampler.GetProperty("output").GetInt32()];
+                        int cols = output.GetProperty("type").GetString() switch { "VEC3" => 3, "VEC4" => 4, _ => 0 };
+                        if (cols > 0)
+                        {
+                            var view = views[output.GetProperty("bufferView").GetInt32()];
+                            int start = Offset(view) + Offset(output);
+                            int count = output.GetProperty("count").GetInt32();
+                            int last = start + (count - 1) * cols * 4;
+                            float dPos = 0f, dNeg = 0f;
+                            for (int c = 0; c < cols; c++)
+                            {
+                                float a0 = BitConverter.ToSingle(data, start + c * 4);
+                                float a1 = BitConverter.ToSingle(data, last + c * 4);
+                                dPos = Math.Max(dPos, Math.Abs(a0 - a1));
+                                dNeg = Math.Max(dNeg, Math.Abs(a0 + a1));
+                            }
+                            float diff = cols == 4 ? Math.Min(dPos, dNeg) : dPos;
+                            Require(diff < 0.002f, $"{hero} {clipName} loop seam mismatch ({diff})");
+                        }
+                    }
                 }
             }
         }
-        var images=g.GetProperty("images");
-        Require(images.GetArrayLength()==(hero==Hero.Redwing ? 24 : 3) && images.EnumerateArray().All(a=>a.TryGetProperty("bufferView",out _)),"Embedded textures");
-        int tris=0;
-        foreach(var prim in g.GetProperty("meshes")[0].GetProperty("primitives").EnumerateArray())
+
+        var images = g.GetProperty("images");
+        int expectedImages = hero switch
         {
-            var attr=prim.GetProperty("attributes");
-            foreach(var key in new[]{"POSITION","NORMAL","TEXCOORD_0","JOINTS_0","WEIGHTS_0"})
-                Require(attr.TryGetProperty(key,out _),key);
+            Hero.Redwing => 24,
+            Hero.NineTail => 26,
+            _ => 3
+        };
+        Require(images.GetArrayLength() == expectedImages && images.EnumerateArray().All(a => a.TryGetProperty("bufferView", out _)), "Embedded textures");
+
+        int tris = 0;
+        foreach (var prim in g.GetProperty("meshes")[0].GetProperty("primitives").EnumerateArray())
+        {
+            var attr = prim.GetProperty("attributes");
+            foreach (var key in new[] { "POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0" })
+                Require(attr.TryGetProperty(key, out _), key);
             if (hero.HasValue)
             {
                 JsonElement Stream(string key) => access[attr.GetProperty(key).GetInt32()];
-                int Start(JsonElement stream) => Offset(views[stream.GetProperty("bufferView").GetInt32()])+Offset(stream);
-                int count=Stream("POSITION").GetProperty("count").GetInt32();
-                foreach(string key in new[]{"TANGENT","COLOR_0","JOINTS_0","WEIGHTS_0"})
-                    Require(Stream(key).GetProperty("count").GetInt32()==count,key);
-                var joint=Stream("JOINTS_0");
-                var weight=Stream("WEIGHTS_0");
-                Require(joint.GetProperty("componentType").GetInt32()==5121 &&
-                        weight.GetProperty("componentType").GetInt32()==5126,"skin storage");
-                int ids=Start(joint),weights=Start(weight);
-                for(int v=0;v<count;v++)
+                int Start(JsonElement stream) => Offset(views[stream.GetProperty("bufferView").GetInt32()]) + Offset(stream);
+                int count = Stream("POSITION").GetProperty("count").GetInt32();
+                foreach (string key in new[] { "TANGENT", "COLOR_0", "JOINTS_0", "WEIGHTS_0" })
+                    Require(Stream(key).GetProperty("count").GetInt32() == count, key);
+                var joint = Stream("JOINTS_0");
+                var weight = Stream("WEIGHTS_0");
+                Require(joint.GetProperty("componentType").GetInt32() == 5121 &&
+                        weight.GetProperty("componentType").GetInt32() == 5126, "skin storage");
+                int ids = Start(joint), weights = Start(weight);
+                for (int v = 0; v < count; v++)
                 {
-                    float sum=0;
-                    for(int j=0;j<4;j++)
+                    float sum = 0;
+                    for (int j = 0; j < 4; j++)
                     {
-                        Require(data[ids++]<joints.Length,"joint out of range");
-                        float w=BitConverter.ToSingle(data,weights);
-                        weights+=4;
-                        Require(w>=0 && w<=1,"bad skin weight");
-                        sum+=w;
+                        Require(data[ids++] < joints.Length, "joint out of range");
+                        float w = BitConverter.ToSingle(data, weights);
+                        weights += 4;
+                        Require(w >= 0 && w <= 1, "bad skin weight");
+                        sum += w;
                     }
-                    Require(Math.Abs(sum-1)<.0002f,"weights not normalized");
+                    Require(Math.Abs(sum - 1) < .0002f, "weights not normalized");
                 }
             }
-            tris+=access[prim.GetProperty("indices").GetInt32()].GetProperty("count").GetInt32()/3;
+            tris += access[prim.GetProperty("indices").GetInt32()].GetProperty("count").GetInt32() / 3;
         }
+        if (hero == Hero.NineTail)
+            Require(tris <= 220000, $"NineTail triangle budget exceeded: {tris}");
+
         Console.WriteLine($"PASS {Path.GetFileName(path)}: {tris} triangles, {joints.Length} joints, {names.Length} clips, {images.GetArrayLength()} textures");
     }
 

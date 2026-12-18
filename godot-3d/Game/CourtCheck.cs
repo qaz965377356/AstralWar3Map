@@ -2,154 +2,190 @@
 using Godot;
 using Astral.Core;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace Astral;
 
 // Opt in with play.cmd -Verify. Exercise the viewport's real input dispatch,
-// animation playback, forward renderer and menu. No hooks in the simulation.
+// AnimationTree 4-hit combo, SpringBoneSimulator3D, forward renderer and 3-hero menu.
 public partial class CourtCheck : Node
 {
-    private Arena arena=null!;
+    private Arena arena = null!;
     private async Task Frames(int count)
     {
-        for(int i=0;i<count;i++)await ToSignal(GetTree(),SceneTree.SignalName.PhysicsFrame);
-        await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
+        for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
-    private static void KeyEvent(Key key,bool down) =>
-        Input.ParseInputEvent(new InputEventKey { Keycode=key,PhysicalKeycode=key,Pressed=down });
+    private static void KeyEvent(Key key, bool down) =>
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down });
     private async Task Tap(Key key)
     {
-        KeyEvent(key,true);
+        KeyEvent(key, true);
         await Frames(2);
-        KeyEvent(key,false);
+        KeyEvent(key, false);
         await Frames(2);
     }
-    private void Check(bool result,string label)
+    private void Check(bool result, string label)
     {
-        if (!result)throw new InvalidOperationException($"{label}: {arena.CurrentClip} frame={arena.Duel.Frame} paused={arena.Paused}");
-        GD.Print("PASS ",label);
+        if (!result) throw new InvalidOperationException($"{label}: {arena.CurrentClip} chain={arena.Duel.Chain} frame={arena.Duel.Frame} paused={arena.Paused}");
+        GD.Print("PASS ", label);
     }
     private void Shot(string name)
     {
-        var view=GetViewport().GetTexture().GetImage();
-        var path=ProjectSettings.GlobalizePath($"res://../Dist/{name}.png");
-        if (view.SavePng(path)!=Error.Ok) throw new InvalidOperationException(path);
+        var view = GetViewport().GetTexture().GetImage();
+        var path = ProjectSettings.GlobalizePath($"res://../Dist/{name}.png");
+        if (view.SavePng(path) != Error.Ok) throw new InvalidOperationException(path);
     }
-    private void Click(float x,float y,bool down)
+    private void Click(float x, float y, bool down)
     {
-        GetViewport().PushInput(new InputEventMouseButton {
-            ButtonIndex=MouseButton.Left, Position=new(x,y), Pressed=down
-        },true);
+        GetViewport().PushInput(new InputEventMouseButton
+        {
+            ButtonIndex = MouseButton.Left, Position = new(x, y), Pressed = down
+        }, true);
     }
+
+    private async Task VerifyFourHitCombo(string tag)
+    {
+        var seen = new HashSet<string>();
+        KeyEvent(Key.J, true);
+        for (int i = 0; i < 72; i++)
+        {
+            await Frames(1);
+            if (arena.CurrentClip.StartsWith("Slash", StringComparison.Ordinal))
+                seen.Add(arena.CurrentClip);
+        }
+        KeyEvent(Key.J, false);
+        Check(seen.Contains("Slash1") && seen.Contains("Slash2") &&
+              seen.Contains("Slash3") && seen.Contains("Slash4"),
+              $"{tag} 4-hit combo ({string.Join(",", seen)})");
+    }
+
     public override async void _Ready()
     {
         try
         {
-            arena=(Arena)GetParent();
+            arena = (Arena)GetParent();
             await Frames(32);
-            Check(arena.Choosing && arena.Duel.Frame==0 && arena.CurrentClip=="Idle","menu idle");
+            Check(arena.Choosing && arena.Duel.Frame == 0 && arena.CurrentClip == "Idle", "menu idle");
             Shot("CenJi");
-            Click(240,480,true);
-            Click(240,480,false);
-            await Frames(18);
-            Check(arena.Duel.Character==Hero.Redwing && arena.Choosing,"click Redwing");
+
+            // Select Redwing via card 2
+            Click(240, 440, true);
+            Click(240, 440, false);
+            await Frames(16);
+            Check(arena.Duel.Character == Hero.Redwing && arena.Choosing, "click Redwing");
             Shot("Redwing");
-            Click(990,430,true);
-            GetViewport().PushInput(new InputEventMouseMotion {Position=new(1240,430),Relative=new(250,0)},true);
-            Click(1240,430,false);
-            await Frames(6);
-            Shot("RedwingBack");
-            Click(300,625,true);
-            Click(300,625,false);
+
+            // Select NineTail via card 3 and drag-rotate turntable
+            Click(240, 550, true);
+            Click(240, 550, false);
+            await Frames(16);
+            Check(arena.Duel.Character == Hero.NineTail && arena.Choosing, "click NineTail");
+            Shot("NineTail");
+            Click(990, 430, true);
+            GetViewport().PushInput(new InputEventMouseMotion { Position = new(1240, 430), Relative = new(250, 0) }, true);
+            Click(1240, 430, false);
+            await Frames(10);
+            Shot("NineTailBack");
+
+            // Enter court as NineTail and test Walk, Run, 4-hit combo, Dodge, Guard
+            Click(300, 650, true);
+            Click(300, 650, false);
             await Frames(12);
-            Check(!arena.Choosing && arena.Duel.Frame>0 && arena.CurrentClip=="Idle","enter court");
-            Shot("Court");
-            Click(720,286,true);
-            Click(720,286,false);
-            await Frames(4);
-            Check(arena.CurrentClip=="Slash","left button cut");
-            await Tap(Key.Enter);
-            KeyEvent(Key.A,true);
+            Check(!arena.Choosing && arena.Duel.Frame > 0 && arena.CurrentClip == "Idle", "enter court NineTail");
+            KeyEvent(Key.A, true);
             await Frames(15);
-            KeyEvent(Key.A,false);
-            Check(arena.Duel.Position.X<-.4f && arena.CurrentClip=="Run","Redwing run");
-            Shot("Run");
-            KeyEvent(Key.J,true);
-            await Frames(6);
-            Check(arena.CurrentClip=="Slash","Redwing slash");
-            Shot("Slash");
-            await Frames(21);
-            KeyEvent(Key.J,false);
-            Check(arena.Duel.Targets[2].Health<180 || arena.Duel.Targets[3].Health<180,"Redwing damage");
+            KeyEvent(Key.A, false);
+            Check(arena.Duel.Position.X < -.4f && arena.CurrentClip == "Run", "NineTail run");
+            await Tap(Key.Enter);
+            await VerifyFourHitCombo("NineTail");
+            Shot("NineTailSlash");
             await Tap(Key.Space);
-            Check(arena.CurrentClip=="Dodge","dodge");
+            Check(arena.CurrentClip == "Dodge", "NineTail dodge");
+            await Tap(Key.E);
+            Check(arena.Duel.Guarding && arena.CurrentClip == "Guard", "NineTail guard");
+
+            // Switch to Redwing via Tab + 2 and test combo, run, pause
+            await Tap(Key.Tab);
+            await Tap(Key.Key2);
+            await Tap(Key.Enter);
+            Click(720, 286, true);
+            Click(720, 286, false);
+            await Frames(4);
+            Check(arena.CurrentClip == "Slash1", "left button Slash1");
+            await Tap(Key.Enter);
+            KeyEvent(Key.A, true);
+            await Frames(15);
+            KeyEvent(Key.A, false);
+            Check(arena.Duel.Position.X < -.4f && arena.CurrentClip == "Run", "Redwing run");
+            Shot("Run");
+            await VerifyFourHitCombo("Redwing");
+            Shot("Slash");
+            Check(arena.Duel.Targets[2].Health < 180 || arena.Duel.Targets[3].Health < 180, "Redwing damage");
+            await Tap(Key.Space);
+            Check(arena.CurrentClip == "Dodge", "Redwing dodge");
             await Tap(Key.Escape);
-            int frozen=arena.Duel.Frame;
+            int frozen = arena.Duel.Frame;
             await Frames(9);
-            Check(arena.Paused && arena.Duel.Frame==frozen,"pause");
+            Check(arena.Paused && arena.Duel.Frame == frozen, "pause");
+
+            // Switch to CenJi via Tab + 1 and test walk, 4-hit combo, guard, reset, skills, victory
             await Tap(Key.Tab);
             await Tap(Key.Key1);
-            Check(arena.Choosing && arena.Duel.Character==Hero.CenJi && !arena.Paused,"reselect CenJi");
-            Click(990,430,true);
-            GetViewport().PushInput(new InputEventMouseMotion {Position=new(1240,430),Relative=new(250,0)},true);
-            Click(1240,430,false);
-            await Frames(8);
-            Shot("CenJiBack");
+            Check(arena.Choosing && arena.Duel.Character == Hero.CenJi && !arena.Paused, "reselect CenJi");
             await Tap(Key.Enter);
-            KeyEvent(Key.Shift,true);
-            KeyEvent(Key.S,true);
+            KeyEvent(Key.Shift, true);
+            KeyEvent(Key.S, true);
             await Frames(18);
-            Check(arena.CurrentClip=="Walk" && arena.Duel.Position.Y>0,"CenJi walk");
-            KeyEvent(Key.S,false);
-            KeyEvent(Key.Shift,false);
+            Check(arena.CurrentClip == "Walk" && arena.Duel.Position.Y > 0, "CenJi walk");
+            KeyEvent(Key.S, false);
+            KeyEvent(Key.Shift, false);
             await Tap(Key.Enter);
-            KeyEvent(Key.J,true);
-            await Frames(7);
-            KeyEvent(Key.J,false);
-            Check(arena.CurrentClip=="Slash" && arena.Duel.Targets[3].Health<180,"CenJi attack");
+            await VerifyFourHitCombo("CenJi");
+            Check(arena.Duel.Targets[3].Health < 180, "CenJi attack");
             Shot("CenJiSlash");
             await Tap(Key.E);
-            Check(arena.Duel.Guarding && arena.CurrentClip=="Guard","guard");
+            Check(arena.Duel.Guarding && arena.CurrentClip == "Guard", "CenJi guard");
             await Frames(122);
             Shot("Warning");
             await Tap(Key.Enter);
-            Check(arena.Duel.Frame<15 && arena.Duel.Health==100 && arena.Duel.Targets[3].Health==180,"reset");
+            Check(arena.Duel.Frame < 15 && arena.Duel.Health == 100 && arena.Duel.Targets[3].Health == 180, "reset");
             await Tap(Key.R);
             await Frames(56);
-            Check(arena.Duel.Targets[3].Health==0,"three pulses");
+            Check(arena.Duel.Targets[3].Health == 0, "three pulses");
             await Tap(Key.Tab);
             await Tap(Key.Key2);
             await Tap(Key.Space);
-            KeyEvent(Key.D,true);
+            KeyEvent(Key.D, true);
             await Frames(125);
-            KeyEvent(Key.D,false);
-            Check(Mathf.IsEqualApprox(arena.Duel.Position.Length(),Duel.Limit),"boundary clamp");
-            Check(arena.CurrentClip=="Idle","stop at edge");
+            KeyEvent(Key.D, false);
+            Check(Mathf.IsEqualApprox(arena.Duel.Position.Length(), Duel.Limit), "boundary clamp");
+            Check(arena.CurrentClip == "Idle", "stop at edge");
             Shot("Boundary");
             await Tap(Key.Enter);
             await Tap(Key.Q);
-            Check(arena.Duel.Position.Length()>0 && arena.Duel.Cooldown(Skill.Dash)>0,"dash and cooldown");
+            Check(arena.Duel.Position.Length() > 0 && arena.Duel.Cooldown(Skill.Dash) > 0, "dash and cooldown");
             await Tap(Key.F);
-            Check(arena.Duel.Cooldown(Skill.Frost)>0,"fan skill");
+            Check(arena.Duel.Cooldown(Skill.Frost) > 0, "fan skill");
             await Tap(Key.Enter);
             await Tap(Key.R);
-            KeyEvent(Key.W,true);
+            KeyEvent(Key.W, true);
             await Frames(29);
-            KeyEvent(Key.W,false);
+            KeyEvent(Key.W, false);
             await Frames(20);
-            KeyEvent(Key.J,true);
+            KeyEvent(Key.J, true);
             await Frames(720);
-            KeyEvent(Key.J,false);
-            Check(arena.Duel.Won && arena.Duel.Health>0,"defeat all six");
-            GD.Print("Last FPS sample (test limit 120): ",Engine.GetFramesPerSecond());
+            KeyEvent(Key.J, false);
+            Check(arena.Duel.Won && arena.Duel.Health > 0, "defeat all six");
+            GD.Print("Last FPS sample (test limit 120): ", Engine.GetFramesPerSecond());
             Shot("Clear");
             await Tap(Key.Tab);
-            Check(arena.Choosing && arena.Duel.Frame==0,"return from victory");
+            Check(arena.Choosing && arena.Duel.Frame == 0, "return from victory");
             GD.Print("COURT VERIFIED");
             GetTree().Quit();
         }
-        catch(Exception e)
+        catch (Exception e)
         {
             GD.PushError(e.ToString());
             GetTree().Quit(1);

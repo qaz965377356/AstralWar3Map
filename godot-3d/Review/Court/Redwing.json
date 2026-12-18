@@ -1,34 +1,54 @@
 {
-  "Dodge": {
-    "intervals": 21,
-    "min_z": -0.00018,
-    "seam_max": 0.0
-  },
-  "Guard": {
-    "intervals": 24,
-    "min_z": -0.00018,
-    "seam_max": 0.0
-  },
-  "Idle": {
-    "intervals": 96,
-    "min_z": -0.00018,
-    "seam_max": 0.0
-  },
-  "Run": {
-    "intervals": 18,
-    "min_z": -0.00018,
-    "seam_max": 0.0,
-    "support_mm": 0.00059
-  },
-  "Slash": {
-    "intervals": 10,
-    "min_z": -0.00018,
-    "seam_max": 0.0
-  },
-  "Walk": {
-    "intervals": 26,
-    "min_z": -0.00018,
-    "seam_max": 0.0,
-    "support_mm": 0.00193
+  "hero": "Redwing",
+  "triangles": 195919,
+  "joints": 29,
+  "clips": {
+    "Idle": {
+      "intervals": 96,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    },
+    "Walk": {
+      "intervals": 28,
+      "min_z": -0.00018,
+      "seam_max": 0.0,
+      "support_mm": 0.0029
+    },
+    "Run": {
+      "intervals": 20,
+      "min_z": -0.00018,
+      "seam_max": 0.0,
+      "support_mm": 0.0029
+    },
+    "Dodge": {
+      "intervals": 22,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    },
+    "Guard": {
+      "intervals": 32,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    },
+    "Slash1": {
+      "intervals": 18,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    },
+    "Slash2": {
+      "intervals": 18,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    },
+    "Slash3": {
+      "intervals": 20,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    },
+    "Slash4": {
+      "intervals": 24,
+      "min_z": -0.00018,
+      "seam_max": 0.0
+    }
   }
 }

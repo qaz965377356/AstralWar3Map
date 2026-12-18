@@ -1,0 +1,54 @@
+{
+  "hero": "NineTail",
+  "triangles": 205706,
+  "joints": 45,
+  "clips": {
+    "Idle": {
+      "intervals": 96,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    },
+    "Walk": {
+      "intervals": 28,
+      "min_z": -0.0029,
+      "seam_max": 0.0,
+      "support_mm": 0.0008
+    },
+    "Run": {
+      "intervals": 20,
+      "min_z": -0.0028,
+      "seam_max": 0.0,
+      "support_mm": 0.0007
+    },
+    "Dodge": {
+      "intervals": 22,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    },
+    "Guard": {
+      "intervals": 32,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    },
+    "Slash1": {
+      "intervals": 18,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    },
+    "Slash2": {
+      "intervals": 18,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    },
+    "Slash3": {
+      "intervals": 20,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    },
+    "Slash4": {
+      "intervals": 24,
+      "min_z": -7e-05,
+      "seam_max": 0.0
+    }
+  }
+}
