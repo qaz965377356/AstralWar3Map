@@ -1,0 +1,15 @@
+{
+  "hero": "NineTail",
+  "mode": "test",
+  "views": [
+    "front",
+    "turn",
+    "reverse",
+    "side"
+  ],
+  "pixels": 840,
+  "updated_corners": 55956,
+  "p99_normal_error": 0.007473802215700586,
+  "p99_nonface_error": 0.0,
+  "shared_geometry_sha256": "5d8b63b167b582f52ba2106bea59a5e960fd37f6ff4c533e6a23e9e687188b09"
+}

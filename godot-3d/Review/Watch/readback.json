@@ -1,0 +1,34 @@
+{
+  "Wing": {
+    "draws": 4,
+    "triangles": 3894,
+    "parts": [
+      "Heart",
+      "PlumeL",
+      "PlumeR",
+      "Tail"
+    ]
+  },
+  "Bell": {
+    "draws": 5,
+    "triangles": 6814,
+    "parts": [
+      "Halo",
+      "Heart",
+      "PlumeL",
+      "PlumeR",
+      "Tail"
+    ]
+  },
+  "Marshal": {
+    "draws": 5,
+    "triangles": 9168,
+    "parts": [
+      "Heart",
+      "PlumeL",
+      "PlumeR",
+      "Shield",
+      "Sword"
+    ]
+  }
+}

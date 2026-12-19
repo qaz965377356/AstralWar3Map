@@ -4,28 +4,36 @@ namespace Astral.Core;
 
 public enum Hero { CenJi, Redwing, NineTail }
 public enum Skill { None, Cut, Dash, Guard, Frost, Egret, Dodge }
-public enum Cue { Cut, Dash, Return, Guard, Counter, Frost, Ring, Dodge, Warning, Strike, Death }
-public readonly record struct Effect(Cue Kind, Vector2 From, Vector2 To, float Radius, int Frames);
-public readonly record struct Command(Vector2 Move, Vector2 Aim, Skill Skill = Skill.None, bool Walk = false);
+public enum Cue
+{
+    Cut, Dash, Return, Guard, Counter, Frost, Ring, Dodge, Warning, Strike, Death,
+    Hit, Hurt, Heal, Graze, Shatter, Volley, Lance, Dive, Bloom, Awake, Victory,
+    Windup, Seal, Foxfire, Charge, Evade, Perfect, Cataclysm, BloodRing, Call,
+    Signal, Swoop, Barrage, Crush, Vanish, Passage, Arrive, Block
+}
+public readonly record struct Effect(Cue Kind, Vector2 From, Vector2 To, float Radius, int Frames,
+    int Value = 0, int Actor = -1, Skill Source = Skill.None);
+public readonly record struct Command(Vector2 Move, Vector2 Aim, Skill Skill = Skill.None, bool Walk = false,
+    bool? Brace = null);
 
-public sealed class Target(Vector2 position, bool boss)
+public sealed partial class Target(Vector2 position, bool boss, int? vitality = null)
 {
     public Vector2 Position { get; internal set; } = position;
     public bool Boss { get; } = boss;
     private static int Vitality(bool boss) => boss ? 1800 : 180;
-    public int MaxHealth => Vitality(Boss);
-    public int Health { get; internal set; } = Vitality(boss);
+    public int MaxHealth { get; } = vitality ?? Vitality(boss);
+    public int Health { get; internal set; } = vitality ?? Vitality(boss);
     public int Stagger { get; internal set; }
     public int FrozenUntil { get; internal set; }
 }
 
 // One step = one physics tick. Coordinates in metres on the XZ floor.
 // Targets are a stable ordered list. All follow-up attacks use saved world positions.
-public sealed class Duel
+public sealed partial class Duel
 {
     public const int Hz = 60;
     public const int RedwingCutFrames = 16;
-    public const float Limit = 9f, EgretRadius = 6f, Sweep = 0.5f;
+    public const float Limit = 12.6f, EgretRadius = 6f, Sweep = 0.5f;
     public const int WarningFrames = 60;
     public const float StrikeRadius = 1.65f;
     private readonly List<Target> targets = [];
@@ -44,9 +52,10 @@ public sealed class Duel
     public Hero Character { get; }
     public int Chain => chain;
     public int CutFrames => Character switch { Hero.Redwing => RedwingCutFrames, Hero.NineTail => 15, _ => 17 };
-    public float CutReach => Character switch { Hero.Redwing => 2.25f, Hero.NineTail => 2.5f, _ => 2.6f };
+    public float CutReach => Challenge && Character == Hero.NineTail ? FoxReach :
+        Character switch { Hero.Redwing => 2.25f, Hero.NineTail => 2.5f, _ => 2.6f };
     public bool Guarding => Frame < guardEnd;
-    public bool Won => targets.Count > 0 && targets.All(t => t.Health == 0);
+    public bool Won => !InWaves && targets.Count > 0 && targets.All(t => t.Health == 0);
     public int Cooldown(Skill key) => Math.Max(0, ready[(int)key] - Frame);
 
     public Duel(bool training = false, Hero character = Hero.CenJi)
@@ -67,8 +76,9 @@ public sealed class Duel
 
     public void Step(Command input)
     {
-        if (Health <= 0 || Won) return;
+        if (Health <= 0 || Won || AwaitingBoon) return;
         Frame++;
+        if (Challenge) { StepScarlet(input); return; }
         if (input.Aim.LengthSquared() > .0001f && !Guarding) Facing = Vector2.Normalize(input.Aim);
         var move = input.Move;
         if (move.LengthSquared() > 1) move = Vector2.Normalize(move);
@@ -96,13 +106,17 @@ public sealed class Duel
 
     private static Vector2 Clamp(Vector2 point) =>
         point.LengthSquared() > Limit * Limit ? Vector2.Normalize(point) * Limit : point;
-    private void Emit(Cue kind, Vector2 a, Vector2 b, float radius, int frames) =>
-        Emitted?.Invoke(new Effect(kind, a, b, radius, frames));
+    private void Emit(Cue kind, Vector2 a, Vector2 b, float radius, int frames, int value = 0,
+        int actor = -1, Skill source = Skill.None) =>
+        Emitted?.Invoke(new Effect(kind, a, b, radius, frames, value, actor, source));
 
     private void Gain(int count)
     {
+        int old = Snow;
         Snow = Math.Min(Snow + count, 3);
-        if (Snow == 3) ready[(int)Skill.Dash] = Frame;
+        if (Snow != 3) return;
+        ready[(int)Skill.Dash] = Frame;
+        if (Challenge && old < 3) Emit(Cue.Charge, Position, Position, 1, 20);
     }
 
     private void Cast(Skill key, Vector2 movement)

@@ -20,7 +20,8 @@ Copy-DemoFiles '.' @('global.json','NuGet.Config','play.cmd','setup-windows.cmd'
 Copy-DemoFiles 'Core' @('*.cs','*.csproj')
 Copy-DemoFiles 'Game' @('*.cs','*.cs.uid','*.csproj','Arena.tscn','project.godot')
 Copy-DemoFiles 'Game/Effects' @('*.cs','*.uid','*.gdshader')
-Copy-DemoFiles 'Game/Assets' @('*.glb','*.glb.import','*Icon.png','*Icon.png.import','Court.png','Court.png.import')
+Copy-DemoFiles 'Game/Audio' @('*.ogg','*.wav','*.import')
+Copy-DemoFiles 'Game/Assets' @('*.glb','*.glb.import','*.png','*.png.import')
 Copy-DemoFiles 'Tests' @('*.cs','*.csproj')
 Copy-DemoFiles 'Tools' @('environment.ps1','setup-windows.ps1','check.ps1','play.ps1')
 # The original high and prototype files are included for the offline regression suite.

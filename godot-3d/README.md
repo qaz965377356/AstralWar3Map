@@ -1,8 +1,10 @@
-# 星穹回廊 3D · 月下演武场
+# 星穹回廊 3D · 红月钟庭
 
 [试玩与操作](DEMO.md) · [战斗版烘焙和验收](ArtSource/Court/README.md) · [岑霁选角](Review/Court/SelectCenJi.png) · [赤蝶刀使选角](Review/Court/SelectRedwing.png)
 
-![Windows 实机演武场](Review/Court/Combat.png)
+[绘影版战斗录像](Review/Vesper/ScarletPrism.mp4) · [渲染与特效笔记](ArtSource/绘影版渲染笔记.md) · [三渲二角色建模研究](Docs/三渲二角色建模研究.md) · [交互对照图板](Review/CelModel/index.html)（下载后在本地打开，保留同目录图片）
+
+![红月钟庭 · 首领入场](Review/Watch/RoseHall.png)
 
 [角色建模最低标准](Docs/角色建模最低标准.md) · [验收记录模板](Docs/角色建模验收模板.md) · [项目视觉基准与岑霁复盘](Docs/岑霁建模复盘.md)
 
@@ -10,7 +12,7 @@
 
 [岑霁行走新旧对照](Review/Motion/Walk-01-02.mp4) · [岑霁基础动作说明](ArtSource/Motion/README.md) · [动作短片](Review/Motion/CenJi.mp4) · [四个关键姿势](Review/Motion/Keys.png) · [战斗俯角](Review/Motion/Overhead.png)
 
-Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)，不需要魔兽资源。本版可从岑霁和赤蝶刀使中选择一位，在月下庭院移动、攻击、闪避并击破晶石。正式肉鸽关卡、完整 Boss、多人和存档仍未实现。
+Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)。三名主角先后挑战暮色回廊、钟塔之门与双阶段蕾米莉亚，开场与半血各选择一次构筑。按 H 切换界面，按 T 进入原版训练。详见[钟庭场景和敌人验收](ArtSource/Watch/README.md)及[角色与声画记录](ArtSource/Scarlet/README.md)。当前版本是本机单人试玩，重试点仅在本次启动期间保留。
 
 ![岑霁 V6 静态精模，展示母版](Review/Atelier/Atelier.png)
 
@@ -30,8 +32,8 @@ Godot 4.8 .NET / C# / Forward+。独立于 [2D 原型](../godot/README.md)，不
 
 ## 玩法与代码位置
 
-[试玩说明](DEMO.md)列出选角、视角和键位。两名角色的动作、武器、普通攻击距离和节奏不同，技能共用训练场规则。场内有一座攻击塔和五枚晶石，击破后可重开或重新选人。
+[试玩说明](DEMO.md)列出选角、视角和键位。挑战模式使用[庭院](Core/Courtyard.cs)、[首领](Core/Scarlet.cs)和[三名角色的技能](Core/Techniques.cs)。独立训练场仍为一座攻击塔和五枚晶石。
 
 - [纯战斗规则](Core/Duel.cs)以 60 Hz 运行。[输入与角色](Game/Arena.cs)读取战斗结果驱动模型和镜头，[场景](Game/Court.cs)负责光照、庭院和训练靶，[界面](Game/Hud.cs)绘制选角、生命和提示。
-- 运行时使用 Game/Assets 下的 CenJiBattle.glb、RedwingBattle.glb、Garden.glb 和 Court.png。早期 CenJi.glb 保留做离线回归。角色母版、动作源、成品回读与 Windows 截图见[烘焙说明和验收](ArtSource/Court/README.md)。
+- 三名主角使用 Game/Assets 下的 CenJiBattle.glb、RedwingBattle.glb 和 NineTailBattle.glb。庭院使用 Garden.glb，小怪使用 Wing.glb、Bell.glb 与 Marshal.glb，首领使用 ScarletVesper.glb。早期 CenJi.glb 保留做离线回归。角色母版、动作源、成品回读与 Windows 截图见[烘焙说明和验收](ArtSource/Court/README.md)。
 - Windows 的 `play.cmd -Verify` 会打开游戏、模拟输入、保存截图到 Dist 并退出。仅在用户明确选择启动时执行。Mac 本轮未经实机验证。

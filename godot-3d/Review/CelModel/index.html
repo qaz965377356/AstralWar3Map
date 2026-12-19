@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>星穹回廊 · 三渲二角色造型研究</title>
+<style>
+:root{color-scheme:light dark;font-family:var(--font-sans,system-ui,"Microsoft YaHei",sans-serif);font-size:15px;line-height:1.55;color:var(--foreground,CanvasText);--weak:var(--muted-foreground,GrayText);--rule:var(--border,color-mix(in srgb,CanvasText 19%,Canvas));--focus:var(--foreground,CanvasText);--r:var(--radius,10px)}
+*{box-sizing:border-box}body{margin:0}main{max-width:1100px;margin:auto;padding-block:12px 22px}h1,h2,p,figure{margin:0}h1{font-size:clamp(21px,3vw,32px);letter-spacing:.018em;line-height:1.22}h2{font-size:18px;font-weight:640}p{max-width:76ch}small,.muted{color:var(--weak);font-size:13px}.eyebrow{font-size:11.5px;letter-spacing:.15em;font-weight:640;text-transform:uppercase;color:var(--weak);margin-bottom:5px}
+.top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:19px}
+nav,.options,.set{display:flex;gap:6px;align-items:center;flex-wrap:wrap}nav{gap:20px;border-bottom:1px solid var(--rule);margin-bottom:15px}button{font:inherit;font-weight:550;font-size:14px;border:1px solid var(--rule);padding:5px 13px;cursor:pointer;background:transparent;color:inherit;border-radius:100px;transition:background .13s,color .13s}button:hover{background:var(--secondary,color-mix(in srgb,CanvasText 8%,Canvas))}button[aria-pressed=true]{background:var(--foreground,CanvasText);border-color:transparent;color:var(--background,Canvas)}nav button{padding:4px 0 10px;border:none;border-radius:0;border-bottom:2px solid transparent;color:var(--weak)}nav button[aria-pressed=true]{background:transparent;color:var(--focus);border-bottom:2px solid var(--focus)}button:focus-visible,input:focus-visible{outline:2px solid var(--ring,Highlight);outline-offset:3px}.options{justify-content:space-between;gap:12px;margin-bottom:14px}.set+.set{border-left:1px solid var(--rule);padding-left:12px}.compact{display:flex;gap:12px;flex-wrap:wrap}
+[hidden]{display:none!important}.grid{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}.grid.multi{grid-template-columns:repeat(4,minmax(0,1fr))}.grid.triple{grid-template-columns:repeat(3,minmax(0,1fr))}.grid img,.slider img{width:100%;height:auto;display:block}.grid img{border-radius:var(--r)}.grid a{display:block}.cap{display:flex;align-items:center;gap:7px;line-height:1.5;margin-bottom:7px;font-weight:600;font-size:14px}.letter{font-family:var(--font-mono,monospace);color:var(--weak);font-size:12px}
+#insight{font-size:15px;margin:15px 0 8px;max-width:none}#caveat{max-width:none}.slider{position:relative;width:min(100%,680px);margin:auto;overflow:hidden;border-radius:var(--r);isolation:isolate;--split:50%}.slider .cut{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}.slider .seam{position:absolute;left:var(--split);height:100%;top:0;border-left:2px solid white;filter:drop-shadow(0 0 3px rgba(0,0,0,.55));pointer-events:none}.slider .seam:after{content:'‹ ›';font:bold 17px system-ui;display:grid;place-items:center;background:white;color:#181821;border-radius:50%;width:30px;height:30px;position:absolute;top:48%;left:-16px}.slider input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}.slider:focus-within{outline:3px solid var(--ring,Highlight);outline-offset:3px}.pairlabels{width:min(100%,680px);display:flex;justify-content:space-between;margin:auto}
+.notes{margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)}.numbers{display:grid;gap:8px;margin:14px 0 10px;max-width:750px}.stat{display:grid;grid-template-columns:75px 1fr 65px 83px;align-items:center;gap:9px;font-size:13px;font-variant-numeric:tabular-nums}.stat .bar{height:8px;background:var(--secondary,color-mix(in srgb,CanvasText 9%,Canvas));border-radius:4px;position:relative;overflow:hidden}.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--chart-1,#7479bc)}.stat strong,.stat small{text-align:right}a{color:inherit;text-underline-offset:3px}footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:20px;font-size:13px;color:var(--weak)}
+@media(max-width:800px){.grid.multi{grid-template-columns:repeat(2,minmax(0,1fr))}.set+.set{border:none;padding:0}.options,.compact{gap:9px}}
+@media(max-width:530px){body{font-size:14px}button{padding:5px 10px;font-size:13px}nav{gap:18px}.cap{font-size:12px;gap:4px}.letter{font-size:10.5px}.top{gap:6px}.grid{gap:6px}.grid.triple{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.triple figure:last-child{grid-column:1 / -1;width:calc(50% - 3px)}.stat{grid-template-columns:63px 1fr 52px 69px;gap:5px}.stat small{font-size:11px}.muted{font-size:12px}#insight{font-size:14px}.eyebrow{letter-spacing:.085em}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div class="eyebrow">Astral Spire &nbsp; / &nbsp; Character study</div>
+<div class="top"><h1>三渲二角色造型研究</h1><span class="muted">Blender 离线试样 · 未改动游戏模型</span></div>
+<nav aria-label="研究内容" id="tabs"></nav>
+<div class="options"><div class="set" id="heroes" role="group" aria-label="角色"></div><div id="display" class="set" role="group" aria-label="显示方式"></div></div>
+<div class="options" id="lightRow"><div class="compact"><div id="angle" class="set" role="group" aria-label="机位"></div><div id="light" class="set" role="group" aria-label="脸部明暗"></div></div></div>
+<div class="grid" id="gallery"></div>
+<div id="wipe" hidden>
+<div class="pairlabels"><span class="cap">A　战斗版法线</span><span class="cap">B　母版法线</span></div>
+<div class="slider" id="box">
+<img alt="战斗版法线" id="base">
+<img alt="同一战斗网格局部恢复母版法线" id="guide" class="cut">
+<span class="seam"></span>
+<input type="range" min="0" max="100" value="50" id="split" aria-label="拖动查看两组法线对比">
+</div></div>
+<p id="insight" aria-live="polite"></p>
+<p class="muted" id="caveat"></p>
+<section class="notes" id="stats">
+<h2>同位置顶点的法线夹角</h2>
+<p class="muted">中位数 · 同一比例尺 0° 到 20° · 右栏为匹配顶点数</p>
+<div class="numbers">
+<div class="stat"><span>赤蝶刀使</span><span class="bar"><i style="width:83.7605%"></i></span><strong>16.75°</strong><small>3,657 点</small></div>
+<div class="stat"><span>九尾狐仙</span><span class="bar"><i style="width:85.89%"></i></span><strong>17.18°</strong><small>3,856 点</small></div>
+<div class="stat"><span>岑霁</span><span class="bar"></span><strong>0.00°</strong><small>1,634 点</small></div>
+</div>
+<p class="muted">只统计脸前部位置与 UV 完全相同且唯一匹配的导出顶点。数值描述方向变化，不代表角色还原度。岑霁作为对照，计入统计，不做面部校正。</p>
+</section>
+<footer><span>点图可打开原尺寸 PNG。拖动对照也支持方向键。</span><span><a href="asset-audit.json">原始测量</a>　<a href="framing.json">机位与试摆</a></span></footer>
+<noscript>请启用 JavaScript 在本地切换角度。图板与图片保存在同一目录。</noscript>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const names={Redwing:'赤蝶刀使',NineTail:'九尾狐仙',CenJi:'岑霁'};
+const state={tab:'face',hero:'Redwing',angle:'front',light:'test',display:'pair',paint:'paint'};
+const controls={};
+function group(id,key,choices){
+  const host=$(id);
+  host.replaceChildren();
+  const buttons=Object.entries(choices).map(([value,label])=>{
+    const b=document.createElement('button');b.type='button';b.textContent=label;
+    b.dataset.choice=value;b.setAttribute('aria-pressed',String(value===state[key]));
+    b.addEventListener('click',()=>{
+      state[key]=value;
+      if(state.tab==='face' && state.hero==='CenJi')state.hero='Redwing';
+      paint();
+    });host.append(b);return b;
+  });controls[id]={key,buttons};
+}
+group('tabs','tab',{face:'脸部明暗',stance:'战斗动作',shape:'轮廓试摆'});
+group('heroes','hero',names);
+group('angle','angle',{front:'正面',turn:'右侧 37°',reverse:'左侧 42°',side:'正面侧光'});
+group('light','light',{test:'硬分色检查',soft:'近似游戏柔光'});
+const readings={
+  Redwing:{
+    face:'看鼻梁、唇下和下巴。硬分色把细碎的起伏放大，恢复原有法线能让脸侧的暗部连成大块，仍需单独控制下巴的收边。',
+    stance:'对比待机与第二击。前者的手、刀柄和肩袖紧挨在一起。第二击伸开双臂后，手臂之间出现空隙，长刀的方向也清楚了。',
+    shape:'反例最值得看。后发略向外摆，腰部露得更多。继续扬起后，发梢和刀鞘在画面左侧叠成一条，持刀者的识别度反而降低。'},
+  NineTail:{
+    face:'看鼻尖、眼下和嘴角。硬光能看出多余的小块明暗，柔光下变化小得多。继承脸部法线不会改变瞳孔、耳形和刘海。',
+    stance:'待机时尾巴、后发与飘带沿同一方向下垂。攻击时两条飘带分开成弧线，手势的方向也更清楚。侧后方会有一只耳朵被遮住。',
+    shape:'保持头、手、脚和飘带的姿势，只抬起白尾。尾尖向外摆以后能和两条垂带分开，幅度过大则会接近背发。'},
+  CenJi:{
+    stance:'待机时长后摆几乎盖住双脚。格挡和第二击依靠手臂与伞杆的方向区分。这里仅显示 GLB，游戏在运行时另外展开伞面。',
+    shape:'只转动后摆及下摆骨骼。原姿势看不到完整脚步，适当后提可露出双脚。过大的展开幅度更像持续受风，不能直接作为待机。'}
+};
+function figure(file,label,tag){
+  const fig=document.createElement('figure'), cap=document.createElement('figcaption');
+  const index=document.createElement('span');index.className='letter';index.textContent=tag;
+  cap.className='cap';cap.append(index,document.createTextNode(label));
+  const img=new Image();img.src=file;img.alt=names[state.hero]+' · '+label;
+  const link=document.createElement('a');link.href=file;link.target='_blank';link.rel='noopener';
+  link.append(img);fig.append(cap,link);$('gallery').append(fig);
+}
+function paint(){
+  const s=state,face=s.tab==='face',wipe=face&&s.display==='wipe';
+  const options=face?{pair:'并排',wipe:'拖动对照'}:{paint:'原色',silhouette:'纯剪影'};
+  const k=face?'display':'paint';
+  if(!controls.display || controls.display.key!==k)group('display',k,options);
+  for(const g of Object.values(controls))for(const b of g.buttons){
+    b.setAttribute('aria-pressed',String(b.dataset.choice===s[g.key]));
+    b.hidden=g.key==='hero'&&face&&b.dataset.choice==='CenJi';
+  }
+  $('gallery').replaceChildren();$('gallery').className='grid';
+  $('gallery').hidden=wipe;$('wipe').hidden=!wipe;$('lightRow').hidden=!face;$('stats').hidden=!face;
+  if(face){
+    const root=[s.hero,s.angle,s.light].join('-');
+    if(wipe){$('base').src=root+'-live.png';$('guide').src=root+'-guide.png'}
+    else{figure(root+'-live.png','战斗版法线','A');figure(root+'-guide.png','局部恢复母版法线','B')}
+    $('caveat').textContent='两图使用同一份战斗网格、同一套贴图和相同相机。只替换脸部一部分法线。'+
+      (s.light==='test'?'当前为刻意加硬的检查光，用于查找不连贯的阴影，实际游戏对比度更低。':'当前近似游戏的面部明暗阈值，省略了外描边、局部光和后期。')+
+      ' 角度表示相机绕角色的方向。';
+  }else{
+    const moving=s.tab==='stance';
+    $('gallery').classList.add(moving?'multi':'triple');
+    const list=moving?{Idle:'待机',Run:'跑动',Guard:'格挡',Slash2:'第二击'}:{Idle:'原待机',Study:'小幅试摆',Extreme:'大幅试摆'};
+    Object.entries(list).forEach(([id,title],i)=>figure(s.hero+'-'+id+'-'+s.paint+'.png',title,'0'+(i+1)));
+    $('caveat').textContent='1440 × 810，垂直视场 38°，固定取景区域 480 × 448。各图按同一比例展示，无技能特效和弹簧模拟。'+
+      (moving?'每段取一个姿势，未模拟游戏里的动作混合。':'这是同一待机帧上的骨骼试摆，未修改网格、武器和动作文件。');
+  }
+  $('insight').textContent=readings[s.hero][s.tab];
+}
+$('split').addEventListener('input',e=>$('box').style.setProperty('--split',e.target.value+'%'));
+paint();
+</script>
+</body>
+</html>

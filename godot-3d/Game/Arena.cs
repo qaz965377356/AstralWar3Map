@@ -21,6 +21,27 @@ public partial class Arena : Node3D
         public readonly AnimationNodeStateMachinePlayback Playback;
         public readonly SpringBoneSimulator3D? Spring;
         public readonly RedwingTrail? Trail;
+        public readonly Parasol? Canopy;
+        public readonly ImpactPose Response = new();
+        private readonly ShaderMaterial contactLight = new() { Shader=GD.Load<Shader>("res://Effects/ContactLight.gdshader") };
+        private bool glowing;
+        public void Glow(float energy,bool blocked)
+        {
+            bool lit=energy>.005f;
+            if (lit!=glowing) contactLight.SetShaderParameter("pulse",lit ? energy : 0f);
+            glowing=lit;
+            if (!lit) return;
+            contactLight.SetShaderParameter("pulse",energy);
+            contactLight.SetShaderParameter("tint",blocked ? new Color("70dcff") : new Color("ff6952"));
+        }
+        private EchoRig? echoes;
+        public void Echo(Node3D parent, Duel d, bool behind, Color accent)
+        {
+            if (Spring?.GetParent() is not Skeleton3D skeleton) return;
+            echoes ??= new EchoRig(parent, skeleton, field, accent);
+            echoes.Update(d, behind);
+        }
+        public void HideEchoes() => echoes?.Clear();
 
         private string state = "Locomotion";
         private string locoLabel = "Idle";
@@ -37,6 +58,9 @@ public partial class Arena : Node3D
             // Siblings share a skin, animation tree and textures. Switch only at the menu boundary.
             detail = (MeshInstance3D)Model.FindChild($"{hero}Battle", true, false);
             field = (MeshInstance3D)Model.FindChild($"{hero}Field", true, false);
+            field.MaterialOverlay=detail.MaterialOverlay=contactLight;
+            contactLight.SetShaderParameter("edge",hero switch {
+                Hero.CenJi=>new Color("adcfff"), Hero.Redwing=>new Color("df98d5"), _=>new Color("ffcccf") });
             ShowDetail(true);
             var configured = new HashSet<StandardMaterial3D>();
             var filtered = new Dictionary<Texture2D, Texture2D>();
@@ -69,6 +93,9 @@ public partial class Arena : Node3D
                 }
             }
 
+            var illustrator=new Illustrator(hero);
+            illustrator.Dress(detail);
+            illustrator.Dress(field);
             Motion = (AnimationPlayer)Model.FindChildren("*", "AnimationPlayer", true, false)[0];
             foreach (string name in LoopClips)
             {
@@ -76,7 +103,7 @@ public partial class Arena : Node3D
                     Motion.GetAnimation(name).LoopMode = Animation.LoopModeEnum.Linear;
             }
 
-            movingCuts = hero == Hero.Redwing;
+            movingCuts = true;
             Tree = BuildAnimationTree(Motion, movingCuts);
             Model.AddChild(Tree);
             Tree.AnimPlayer = Tree.GetPathTo(Motion);
@@ -86,8 +113,10 @@ public partial class Arena : Node3D
             var skeletons = Model.FindChildren("*", "Skeleton3D", true, false);
             if (skeletons.Count > 0 && skeletons[0] is Skeleton3D skeleton)
             {
+                skeleton.AddChild(Response);
                 Spring = AttachSpringPhysics(skeleton, hero);
-                if (movingCuts) Trail = new RedwingTrail(skeleton);
+                if (hero == Hero.Redwing) Trail = new RedwingTrail(skeleton);
+                if (hero == Hero.CenJi) Canopy = new Parasol(skeleton);
             }
         }
 
@@ -101,9 +130,9 @@ public partial class Arena : Node3D
                 BlendMode = AnimationNodeBlendSpace1D.BlendModeEnum.Interpolated,
                 SyncMode = AnimationNodeBlendSpace1D.SyncModeEnum.CyclicMutable,
             };
-            locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Idle" }, 0f);
-            locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Walk" }, 0.35f);
-            locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Run" }, 1f);
+            locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Idle" }, 0f, -1, "Idle");
+            locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Walk" }, 0.35f, -1, "Walk");
+            locomotion.AddBlendPoint(new AnimationNodeAnimation { Animation = "Run" }, 1f, -1, "Run");
 
             return locomotion;
         }
@@ -299,6 +328,8 @@ public partial class Arena : Node3D
 
         public void ResetToIdle()
         {
+            Response.Drive(0,Vector3.Zero,0);
+            Glow(0,false);
             state = "Locomotion";
             locoLabel = "Idle";
             speedBlend = strideWeight = 0f;
@@ -313,6 +344,7 @@ public partial class Arena : Node3D
             Playback.Start("Locomotion", true);
             Spring?.Reset();
             Trail?.SetTick(-1, 0);
+            Canopy?.Reset();
         }
 
         public void UpdateMotion(bool moving, bool walk, bool action, bool normalCut)
@@ -358,7 +390,7 @@ public partial class Arena : Node3D
         AlbedoColor = c, Roughness = .52f, EmissionEnabled = glow > 0, Emission = c, EmissionEnergyMultiplier = glow
     };
 
-    private readonly Camera3D camera = new() { Current = true, Far = 110 };
+    private readonly Camera3D camera = new() { Current = true, Near=.18f, Far = 110 };
     private readonly CameraAttributesPractical portraitLens = new()
     {
         DofBlurFarEnabled = true, DofBlurFarDistance = 5.1f, DofBlurFarTransition = 9, DofBlurAmount = .046f
@@ -369,6 +401,11 @@ public partial class Arena : Node3D
         LightEnergy = 1.18f, LightSpecular = .12f, OmniRange = 2.15f
     };
     private readonly Effects fx = new();
+    private readonly ScarletStage scarlet = new();
+    private readonly WatchStage watch = new();
+    private readonly CombatVfx magic = new();
+    private readonly Resonance sound = new();
+    private readonly Court court = new();
     private readonly Node3D field = new();
     private readonly Hud hud = new();
     private readonly Fighter[] cast = new Fighter[System.Enum.GetValues<Hero>().Length];
@@ -381,27 +418,55 @@ public partial class Arena : Node3D
     private float zoom = 1f;
     private float visualYaw, visualBank;
     private bool dragging, waitRelease;
+    private int lockEnd, finale, specialAt;
+    private int sceneIndex;
+    private bool resumeBoss;
+    internal bool BossUnlocked { get; private set; }
+    internal bool CheckpointPlan => resumeBoss;
+    private float shake;
+    private Vector3 focusPoint;
+    private float cameraDistance;
+    private Crest inscription;
+    private bool normalCut, focusLock = true;
+    private Cue special;
+    internal bool Planning { get; private set; }
+    internal bool Drafting => Planning || Duel.AwaitingBoon;
+    internal int Highlight { get; private set; }
+    internal bool Muted => sound.Muted;
+    internal bool FocusLock => focusLock;
+    internal bool Detailed { get; private set; }
+    internal int Finale => finale;
+    internal Vector2 Screen(V at, float height = 0) => camera.UnprojectPosition(new(at.X, height, at.Y));
+    internal int IntroAge { get; private set; }
     internal Duel Duel { get; private set; } = new(true);
     internal bool Choosing { get; private set; } = true;
     internal bool Paused { get; private set; }
     internal bool Finished => Duel.Health == 0 || Duel.Won;
     internal string CurrentClip => Actor.ActiveClip;
 #if DEBUG
-    internal bool CorrectMesh => Actor.CorrectMesh(Choosing);
+    internal bool CorrectMesh => Actor.CorrectMesh(Choosing || Duel.Challenge);
     internal AnimationNodeStateMachinePlayback MotionPlayback => Actor.Playback;
     internal float MovingCutWeight => Actor.StrideWeight;
     internal bool BladeLightVisible => Actor.Trail?.Visible == true;
+    internal string ScarletClip => scarlet.Clip;
+    internal bool MusicPlaying => sound.Playing;
+    internal int MusicIndex => sound.Act;
 #endif
     internal Vector2 TargetLabel(int i) => camera.UnprojectPosition(
         beacons[i].Position + Vector3.Up * (Duel.Targets[i].Boss ? 2.47f : 1.33f));
 
     public override void _Ready()
     {
-        AddChild(new Court());
+        AddChild(court);
         AddChild(camera);
         AddChild(fill);
         AddChild(fx);
         AddChild(field);
+        AddChild(scarlet);
+        AddChild(watch);
+        AddChild(magic);
+        AddChild(sound);
+        LoadPreferences();
         for (int i = 0; i < beacons.Length; i++)
         {
             beacons[i] = Court.Beacon(Duel.Targets[i].Boss);
@@ -418,13 +483,19 @@ public partial class Arena : Node3D
         layer.AddChild(hud);
         Choose(Hero.CenJi);
 #if DEBUG
+        foreach(var flag in OS.GetCmdlineUserArgs())
+            if (flag.StartsWith("--glass=")) CallDeferred(nameof(GlassPlate),flag.Substring(8));
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--verify-court") >= 0)
             AddChild(new CourtCheck());
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--verify-scarlet") >= 0)
+            AddChild(new ScarletCheck());
 #endif
     }
 
     private void Choose(Hero hero)
     {
+        resumeBoss=false;
+        Planning = false;
         Choosing = true;
         dragging = false;
         Reset(hero);
@@ -436,30 +507,78 @@ public partial class Arena : Node3D
         hud.QueueRedraw();
     }
 
-    private void Begin()
+    private void Plan(bool checkpoint=false)
     {
+        resumeBoss=checkpoint;
         Choosing = dragging = false;
-        Reset(Duel.Character);
+        Planning = true;
+        Highlight = (int)inscription;
+        Reset(Duel.Character, true);
+        camera.Attributes = portraitLens;
+        camera.Fov = 30;
+        camera.Position = new(-1.37f, 1.54f, 3.93f);
+        camera.LookAt(new(-1.37f, 1.23f, -2.45f));
+        Actor.Model.Visible = false;
+        scarlet.Preview();
+        sound.Menu();
+    }
+
+    private void Pick(int index)
+    {
+        if (index is < 0 or > 2) return;
+        if (Planning)
+        {
+            inscription = (Crest)index;
+            Begin(true,resumeBoss);
+        }
+        else if (Duel.ChooseBoon((Boon)(index + 1)))
+        {
+            Actor.SetPaused(false);
+            scarlet.Pause(false);
+            request = Skill.None;
+            waitRelease = Input.IsMouseButtonPressed(MouseButton.Left);
+            sceneIndex=2;
+            court.SetAct(2);
+            sound.Scene(2);
+            Sync(false, false, true);
+        }
+    }
+
+    private void Begin(bool challenge,bool checkpoint=false)
+    {
+        Planning = Choosing = dragging = false;
+        Reset(Duel.Character, challenge, checkpoint);
         camera.Attributes = null;
         camera.Fov = 38;
         Sync(false, false, snapFacing: true);
     }
 
-    private void Reset(Hero hero)
+    private void Reset(Hero hero, bool challenge = false,bool checkpoint=false)
     {
+        CancelPointer();
         Duel.Emitted -= OnCue;
-        Duel = new Duel(true, hero);
+        Duel = !challenge ? new Duel(true,hero) : Planning || checkpoint
+            ? Duel.Scarlet(hero,inscription,checkpoint && !Planning) : Duel.Campaign(hero,inscription);
         Duel.Emitted += OnCue;
         request = Skill.None;
-        actionUntil = 0;
-        redwingCut = false;
+        actionUntil = lockEnd = finale = IntroAge = 0;
+        specialAt = -100;
+        ClearReactions();
+        redwingCut = normalCut = false;
         Paused = false;
         visualYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
         visualBank = 0f;
         waitRelease = Input.IsMouseButtonPressed(MouseButton.Left);
         fill.Visible = Choosing;
-        field.Visible = !Choosing;
+        field.Visible = !Choosing && !challenge;
         fx.Clear();
+        watch.Reset();
+        scarlet.Reset(challenge && !Duel.InWaves);
+        magic.Reset(challenge && !Planning);
+        sceneIndex=challenge && !Planning ? Duel.InWaves ? 3 : 1 : 0;
+        court.SetAct(Planning ? 1 : sceneIndex);
+        sound.Scene(sceneIndex);
+        hud.Reset();
         fx.Accent = hero switch
         {
             Hero.CenJi => new("69e3ff"),
@@ -468,11 +587,12 @@ public partial class Arena : Node3D
         };
         foreach (var f in cast)
         {
+            f.HideEchoes();
             bool active = f == Actor;
             f.Model.Visible = active;
             f.Tree.Active = active;
         }
-        Actor.ShowDetail(Choosing);
+        Actor.ShowDetail(Choosing || challenge);
         Actor.Model.Position = Vector3.Zero;
         Actor.ResetToIdle();
         hud.QueueRedraw();
@@ -482,19 +602,63 @@ public partial class Arena : Node3D
     {
         if (what != NotificationApplicationFocusOut || !IsNodeReady()) return;
         dragging = false;
-        if (!Choosing && !Finished) Pause(true);
+#if DEBUG
+        if (System.Array.Exists(OS.GetCmdlineUserArgs(), arg => arg.StartsWith("--glass="))) return;
+        // Scripted input and movie capture run unattended. Live play still
+        // pauses as soon as the player switches out of the window.
+        if (System.Array.Exists(OS.GetCmdlineUserArgs(), arg => arg is "--verify-scarlet" or "--verify-court")) return;
+#endif
+        if (!Choosing && !Drafting && !Finished) Pause(true);
     }
 
     private void Pause(bool paused)
     {
+        CancelPointer();
         Paused = paused;
         request = Skill.None;
         Actor.SetPaused(paused);
+        scarlet.Pause(paused);
+        sound.Pause(paused);
+        magic.Frozen=paused;
         hud.QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (SystemKey(e)) return;
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.M })
+        {
+            sound.Toggle();
+            hud.QueueRedraw();
+            return;
+        }
+        if (Drafting)
+        {
+            if (e is InputEventKey { Pressed: true, Echo: false } select)
+            {
+                switch (select.Keycode)
+                {
+                    case Key.Tab: Choose(Duel.Character); break;
+                    case Key.Escape when Planning: Choose(Duel.Character); break;
+                    case Key.P when Planning && BossUnlocked: resumeBoss=!resumeBoss; sound.Menu(); break;
+                    case Key.Key1: Pick(0); break;
+                    case Key.Key2: Pick(1); break;
+                    case Key.Key3: Pick(2); break;
+                    case Key.Left: case Key.A: case Key.Up: Highlight = (Highlight + 2) % 3; break;
+                    case Key.Right: case Key.D: case Key.Down: Highlight = (Highlight + 1) % 3; break;
+                    case Key.Enter: case Key.Space: Pick(Highlight); break;
+                }
+            }
+            else if (e is InputEventMouseMotion hover)
+            {
+                int index = hud.DraftHit(hover.Position);
+                if (index >= 0) Highlight = index;
+            }
+            else if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } selectCard)
+                Pick(hud.DraftHit(selectCard.Position));
+            hud.QueueRedraw();
+            return;
+        }
         if (Choosing)
         {
             if (e is InputEventKey { Pressed: true, Echo: false } key)
@@ -518,8 +682,9 @@ public partial class Arena : Node3D
                         break;
                     case Key.Enter:
                     case Key.Space:
-                        Begin();
+                        Plan();
                         break;
+                    case Key.T: Begin(false); break;
                 }
             }
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
@@ -531,7 +696,8 @@ public partial class Arena : Node3D
                     case 0: Choose(Hero.CenJi); break;
                     case 1: Choose(Hero.Redwing); break;
                     case 2: Choose(Hero.NineTail); break;
-                    case 3: Begin(); break;
+                    case 3: Plan(); break;
+                    case 4: Begin(false); break;
                     default: dragging = true; break;
                 }
             }
@@ -545,42 +711,76 @@ public partial class Arena : Node3D
         if (e is InputEventKey { Pressed: true, Echo: false } k)
         {
             if (k.Keycode == Key.Tab) { Choose(Duel.Character); return; }
-            if (k.Keycode == Key.Enter) { Begin(); return; }
+            if (k.Keycode == Key.Enter) { Begin(Duel.Challenge,Duel.Challenge && !Duel.InWaves); return; }
+            if (k.Keycode == Key.B && Duel.Challenge && (Paused || Finished)) { Plan(!Duel.InWaves); return; }
+            if (k.Keycode == Key.L && Duel.Challenge) { focusLock = !focusLock; hud.QueueRedraw(); return; }
+            if (k.Keycode == Key.H && Duel.Challenge) { Detailed=!Detailed; hud.QueueRedraw(); return; }
             if (k.Keycode == Key.Escape && !Finished) { Pause(!Paused); return; }
             if (Paused || Finished) return;
-            request = k.Keycode switch
+            var next = k.Keycode switch
             {
-                Key.Q => Skill.Dash, Key.E => Skill.Guard, Key.F => Skill.Frost,
-                Key.R => Skill.Egret, Key.Space => Skill.Dodge, Key.J => Skill.Cut, _ => request
+                Key.Q => Skill.Dash, Key.Ctrl => Skill.Guard,
+                Key.W when CursorDrive => Skill.Frost, Key.F when !CursorDrive => Skill.Frost,
+                Key.R => Skill.Egret, Key.Space => Skill.Dodge, Key.J => Skill.Cut, _ => Skill.None
             };
+            if (next != Skill.None && (request == Skill.None || next != Skill.Cut)) request = next;
         }
         if (!Paused && !Finished && e is InputEventMouseButton { Pressed: true } wheel)
         {
             int step = wheel.ButtonIndex switch { MouseButton.WheelUp => -1, MouseButton.WheelDown => 1, _ => 0 };
             zoom = Mathf.Clamp(zoom + .1f * step, .65f, 1.25f);
         }
-        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } b)
+        if (e is InputEventMouseButton { ButtonIndex:MouseButton.Right } guard)
         {
-            if (!b.Pressed) waitRelease = false;
-            else if (!Paused && !Finished && !waitRelease) request = Skill.Cut;
+            mouseBrace=guard.Pressed && !Paused && !Finished && !Duel.Passing;
+            if (mouseBrace) { request=Skill.Guard; clickToWalk=false; pursuit=null; }
+        }
+        if (e is InputEventMouseButton { ButtonIndex:MouseButton.Left } b)
+        {
+            if (!b.Pressed) { waitRelease=false; pointerDown=false; }
+            else if (!Paused && !Finished && !waitRelease && !Duel.Passing) LeftPress(b.Position);
         }
     }
 
     public override void _PhysicsProcess(double delta)
     {
-        if (Choosing || Paused || Finished) return;
+        if (toastTicks>0) {toastTicks--;hud.QueueRedraw();}
+        if (Choosing || Paused) return;
+        if (Planning) { scarlet.Preview(); return; }
+        if (Duel.AwaitingBoon) return;
+        if (Finished)
+        {
+            if (Duel.Challenge && finale < 110)
+            {
+                finale++;
+                if (!Duel.InWaves) scarlet.Finish(Duel, finale);
+                magic.Present(Duel, fx.Accent, finale);
+                hud.QueueRedraw();
+            }
+            return;
+        }
+        IntroAge++;
         int Down(Key key) => Input.IsPhysicalKeyPressed(key) ? 1 : 0;
-        V move = new(Down(Key.D) - Down(Key.A), Down(Key.S) - Down(Key.W));
+        V move=new(Down(Key.Right)-Down(Key.Left),Down(Key.Down)-Down(Key.Up));
+        if (!CursorDrive) move+=new V(Down(Key.D)-Down(Key.A),Down(Key.S)-Down(Key.W));
         bool walk = Input.IsKeyPressed(Key.Shift);
         bool auto = Input.IsPhysicalKeyPressed(Key.J);
-        if (!Input.IsMouseButtonPressed(MouseButton.Left)) waitRelease = false;
-        if (request == Skill.None && (auto || (!waitRelease && Input.IsMouseButtonPressed(MouseButton.Left))))
+        bool left=Input.IsMouseButtonPressed(MouseButton.Left);
+        if (!left) {waitRelease=false;pointerDown=false;}
+        if (request==Skill.None && (auto || (!CursorDrive && !waitRelease && left)))
             request = Skill.Cut;
 
         var mouse = GetViewport().GetMousePosition();
         var p = new Plane(Vector3.Up, 0).IntersectsRay(camera.ProjectRayOrigin(mouse), camera.ProjectRayNormal(mouse));
         var aim = p.HasValue ? new V(p.Value.X, p.Value.Z) - Duel.Position : Duel.Facing;
-        if (auto && request == Skill.Cut)
+        if (CursorDrive) DrivePointer(ref move,ref aim,auto);
+        if (mouseBrace && focusLock && Duel.Challenge && request!=Skill.Dodge)
+            aim=Duel.LockAim(Skill.Guard);
+        else if (pursuit is { Health:>0 } && CursorDrive && request is Skill.Cut or Skill.Dash or Skill.Frost)
+            aim=pursuit.Position-Duel.Position;
+        else if (Duel.Challenge && (auto || focusLock) && request is not (Skill.None or Skill.Dodge))
+            aim = Duel.LockAim(request);
+        else if (auto && request == Skill.Cut)
         {
             float best = float.MaxValue;
             foreach (var t in Duel.Targets)
@@ -592,47 +792,75 @@ public partial class Arena : Node3D
             }
         }
         else if (move != V.Zero && request is Skill.None or Skill.Dodge) aim = move;
+        else if (Duel.Challenge && focusLock && (request==Skill.None || !CursorDrive && request==Skill.Dodge))
+            aim = Duel.LockAim(request);
         fx.Tick(Duel.Frame + 1);
         var previous = Duel.Position;
-        Duel.Step(new(move, aim, request, walk));
+        int room=Duel.Wave;
+        Duel.Step(new(move,aim,request,walk,mouseBrace));
         request = Skill.None;
-        Sync(move != V.Zero && V.DistanceSquared(previous, Duel.Position) > .000001f, walk);
+        bool changed=Duel.Wave!=room;
+        if (changed) {CancelPointer();EnterRoom();}
+        Sync(!changed && !Duel.Passing && move != V.Zero && V.DistanceSquared(previous, Duel.Position) > .000001f, walk, changed);
     }
 
     private void OnCue(Effect cue)
     {
-        fx.Play(cue);
+        if (Duel.Challenge)
+        {
+            sound.Play(cue,Duel.Character,Duel.Frame);
+            magic.Add(cue, Duel);
+            hud.Notify(cue);
+            Feedback(cue);
+        }
+        else
+        {
+            fx.Play(cue);
+            if (cue.Kind is Cue.Cut or Cue.Frost or Cue.Ring or Cue.Dash or Cue.Dodge or Cue.Guard or Cue.Return or Cue.Counter)
+                sound.Play(cue,Duel.Character,Duel.Frame);
+        }
         if (cue.Kind == Cue.Cut)
         {
             int stage = Mathf.Clamp(Duel.Chain, 1, 4);
             string clip = $"Slash{stage}";
             int frames = Duel.CutFrames;
             redwingCut = Duel.Character == Hero.Redwing;
+            normalCut = true;
             cutYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
             float clipLen = (float)Actor.Motion.GetAnimation(clip).Length;
             // Redwing's last key is the next cut's first key. Reach it before
             // the next legal input, including the longer 4 -> 1 sheathing cut.
             float fullRate = clipLen * Duel.Hz / frames;
-            actionUntil = Duel.Frame + frames + (redwingCut ? 0 : stage == 4 ? 10 : 6);
-            float speed = redwingCut ? fullRate : Mathf.Clamp(fullRate * .72f, 1.15f, 2.35f);
+            actionUntil = Duel.Frame + frames + (redwingCut || Duel.Challenge ? 0 : stage == 4 ? 10 : 6);
+            float speed = redwingCut || Duel.Challenge ? fullRate : Mathf.Clamp(fullRate * .72f, 1.15f, 2.35f);
             Actor.Trigger(clip, restart: true, speed: speed);
         }
-        else if (cue.Kind is Cue.Frost or Cue.Ring or Cue.Dash)
+        else if (cue.Kind is Cue.Frost or Cue.Ring or Cue.Dash or Cue.Perfect)
         {
-            redwingCut = false;
-            string clip = cue.Kind == Cue.Dash ? "Slash3" : cue.Kind == Cue.Frost ? "Slash2" : "Slash4";
-            actionUntil = Duel.Frame + 22;
-            Actor.Trigger(clip, restart: true, speed: 1.55f);
+            if (cue.Kind == Cue.Ring && cue.Value > 0) return;
+            normalCut = redwingCut = false;
+            special = cue.Kind;
+            specialAt = Duel.Frame;
+            string clip = cue.Kind switch { Cue.Dash => "Slash3", Cue.Frost => "Slash2", Cue.Perfect => "Slash1", _ => "Slash4" };
+            int span = cue.Kind switch { Cue.Dash => 15, Cue.Ring => 35, Cue.Perfect => 14, _ => 22 };
+            actionUntil = Duel.Frame + span;
+            lockEnd = Duel.Frame + Mathf.Min(14, span);
+            cutYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
+            Actor.Trigger(clip, restart: true, speed: (float)Actor.Motion.GetAnimation(clip).Length * Duel.Hz / span);
         }
         else if (cue.Kind == Cue.Dodge)
         {
-            redwingCut = false;
+            normalCut = redwingCut = false;
+            specialAt = -100;
+            lockEnd = 0;
             actionUntil = Duel.Frame + 23;
             Actor.Trigger("Dodge", restart: true, speed: 1.85f);
         }
         else if (cue.Kind == Cue.Guard)
         {
-            redwingCut = false;
+            normalCut = redwingCut = false;
+            specialAt = -100;
+            lockEnd = 0;
             actionUntil = 0;
             Actor.Trigger("Guard", restart: false, speed: 1f);
         }
@@ -646,8 +874,8 @@ public partial class Arena : Node3D
         // Smooth visual rotation + run turning bank (~8.5 deg cap) without delaying Duel.Facing.
         // Movement can change Facing after the hit. Keep the visible arc on
         // the already emitted fan until another action takes over.
-        bool cutting = redwingCut && Duel.Frame < actionUntil;
-        float targetYaw = cutting ? cutYaw : Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
+        bool cutting = normalCut && Duel.Frame < actionUntil;
+        float targetYaw = cutting || Duel.Frame < lockEnd ? cutYaw : Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
         if (snapFacing)
         {
             visualYaw = targetYaw;
@@ -666,8 +894,15 @@ public partial class Arena : Node3D
 
         if (Duel.Guarding) Actor.Trigger("Guard");
         Actor.UpdateMotion(moving, walk, Duel.Guarding || Duel.Frame < actionUntil, cutting);
+        Actor.Canopy?.Tick(Duel.Guarding && !Finished);
 
-        Actor.Trail?.SetTick(cutting && !Finished ? Duel.CutFrames + Duel.Frame - actionUntil : -1, Duel.Chain);
+        Actor.Trail?.SetTick(redwingCut && cutting && !Finished ? Duel.CutFrames + Duel.Frame - actionUntil : -1, Duel.Chain);
+        if (Duel.Challenge)
+        {
+            SyncChallenge(snapFacing);
+            hud.QueueRedraw();
+            return;
+        }
 
         var focus = Actor.Model.Position * .74f + Vector3.Up * .46f;
         camera.Position = focus + new Vector3(0, 11.6f, 8.9f) * zoom;

@@ -1,0 +1,288 @@
+{
+  "Redwing": {
+    "Idle": {
+      "key_fraction": 0.17,
+      "width": 136.9,
+      "height": 174.3,
+      "margin": 136.6
+    },
+    "Run": {
+      "key_fraction": 0.16,
+      "width": 133.5,
+      "height": 161.9,
+      "margin": 141.7
+    },
+    "Guard": {
+      "key_fraction": 0.52,
+      "width": 125.1,
+      "height": 261.7,
+      "margin": 61.1
+    },
+    "Slash2": {
+      "key_fraction": 0.39,
+      "width": 191.3,
+      "height": 216.7,
+      "margin": 90.0
+    },
+    "Study": {
+      "key_fraction": 0.17,
+      "width": 136.9,
+      "height": 174.3,
+      "margin": 136.6,
+      "pose_offsets_xyz_degrees": [
+        [
+          "Hair",
+          [
+            13,
+            3,
+            0
+          ]
+        ],
+        [
+          "Ends",
+          [
+            15,
+            3,
+            0
+          ]
+        ]
+      ]
+    },
+    "Extreme": {
+      "key_fraction": 0.17,
+      "width": 136.9,
+      "height": 174.3,
+      "margin": 136.6,
+      "pose_offsets_xyz_degrees": [
+        [
+          "Hair",
+          [
+            24,
+            6,
+            0
+          ]
+        ],
+        [
+          "Ends",
+          [
+            35,
+            1,
+            0
+          ]
+        ]
+      ]
+    }
+  },
+  "NineTail": {
+    "Idle": {
+      "key_fraction": 0.17,
+      "width": 100.4,
+      "height": 202.7,
+      "margin": 110.7
+    },
+    "Run": {
+      "key_fraction": 0.16,
+      "width": 170.8,
+      "height": 224.7,
+      "margin": 84.5
+    },
+    "Guard": {
+      "key_fraction": 0.52,
+      "width": 145.7,
+      "height": 212.6,
+      "margin": 96.5
+    },
+    "Slash2": {
+      "key_fraction": 0.39,
+      "width": 189.5,
+      "height": 195.0,
+      "margin": 116.0
+    },
+    "Study": {
+      "key_fraction": 0.17,
+      "width": 111.3,
+      "height": 202.7,
+      "margin": 110.7,
+      "pose_offsets_xyz_degrees": [
+        [
+          "Tail01",
+          [
+            19,
+            0,
+            0
+          ]
+        ],
+        [
+          "Tail02",
+          [
+            18,
+            0,
+            0
+          ]
+        ],
+        [
+          "Tail03",
+          [
+            28,
+            0,
+            0
+          ]
+        ],
+        [
+          "Tail04",
+          [
+            12,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    "Extreme": {
+      "key_fraction": 0.17,
+      "width": 117.2,
+      "height": 202.7,
+      "margin": 110.7,
+      "pose_offsets_xyz_degrees": [
+        [
+          "Tail01",
+          [
+            26,
+            -7,
+            0
+          ]
+        ],
+        [
+          "Tail02",
+          [
+            29,
+            0,
+            0
+          ]
+        ],
+        [
+          "Tail03",
+          [
+            27,
+            -3,
+            0
+          ]
+        ],
+        [
+          "Tail04",
+          [
+            15,
+            0,
+            0
+          ]
+        ]
+      ]
+    }
+  },
+  "CenJi": {
+    "Idle": {
+      "key_fraction": 0.17,
+      "width": 124.2,
+      "height": 199.5,
+      "margin": 110.7
+    },
+    "Run": {
+      "key_fraction": 0.16,
+      "width": 144.0,
+      "height": 215.4,
+      "margin": 83.1
+    },
+    "Guard": {
+      "key_fraction": 0.52,
+      "width": 164.4,
+      "height": 247.1,
+      "margin": 99.0
+    },
+    "Slash2": {
+      "key_fraction": 0.39,
+      "width": 263.3,
+      "height": 197.5,
+      "margin": 44.8
+    },
+    "Study": {
+      "key_fraction": 0.17,
+      "width": 157.2,
+      "height": 198.2,
+      "margin": 111.9,
+      "pose_offsets_xyz_degrees": [
+        [
+          "TrainL",
+          [
+            24,
+            0,
+            0
+          ]
+        ],
+        [
+          "TrainR",
+          [
+            24,
+            0,
+            0
+          ]
+        ],
+        [
+          "HemL",
+          [
+            13,
+            0,
+            0
+          ]
+        ],
+        [
+          "HemR",
+          [
+            13,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    "Extreme": {
+      "key_fraction": 0.17,
+      "width": 166.5,
+      "height": 191.6,
+      "margin": 118.6,
+      "pose_offsets_xyz_degrees": [
+        [
+          "TrainL",
+          [
+            32,
+            0,
+            0
+          ]
+        ],
+        [
+          "TrainR",
+          [
+            32,
+            0,
+            0
+          ]
+        ],
+        [
+          "HemL",
+          [
+            19,
+            0,
+            0
+          ]
+        ],
+        [
+          "HemR",
+          [
+            19,
+            0,
+            0
+          ]
+        ]
+      ]
+    }
+  }
+}

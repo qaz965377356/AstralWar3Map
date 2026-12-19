@@ -1,0 +1,79 @@
+{
+  "textures": {
+    "Image_0": [
+      256,
+      256
+    ],
+    "Image_1": [
+      128,
+      128
+    ]
+  },
+  "bones": 28,
+  "vertices": 55381,
+  "clips": {
+    "Cast": {
+      "span": 1.166,
+      "zRange": [
+        0.1597,
+        2.6049
+      ],
+      "maxStep": 0.83892,
+      "loopGap": 0.020949
+    },
+    "Dive": {
+      "span": 1.333,
+      "zRange": [
+        0.1752,
+        2.5104
+      ],
+      "maxStep": 0.16734,
+      "loopGap": 1.492601
+    },
+    "Fall": {
+      "span": 1.3,
+      "zRange": [
+        -2.0275,
+        2.5036
+      ],
+      "maxStep": 0.20743,
+      "loopGap": 4.403324
+    },
+    "Glide": {
+      "span": 1.0,
+      "zRange": [
+        0.4261,
+        2.6722
+      ],
+      "maxStep": 0.18535,
+      "loopGap": 0.0
+    },
+    "Hover": {
+      "span": 1.667,
+      "zRange": [
+        0.1752,
+        2.564
+      ],
+      "maxStep": 0.15775,
+      "loopGap": 0.0
+    },
+    "Lance": {
+      "span": 1.166,
+      "zRange": [
+        0.166,
+        2.8144
+      ],
+      "maxStep": 0.87666,
+      "loopGap": 0.036944
+    },
+    "Rose": {
+      "span": 1.166,
+      "zRange": [
+        0.1722,
+        2.7564
+      ],
+      "maxStep": 0.84151,
+      "loopGap": 0.0
+    }
+  }
+}

@@ -22,14 +22,17 @@ public partial class Hud : Control
         }
     };
     private static readonly string[] Names = ["岑霁", "赤蝶刀使", "九尾狐仙"];
-    private static readonly string[] Style = ["朱伞   ·   中距横扫", "长刀   ·   近身连斩", "灵袖   ·   仙狐游斗"];
+    private static readonly string[] Style = ["朱伞   ·   迎击破势", "长刀   ·   叠印连斩", "灵袖   ·   狐火游斗"];
     private static readonly string[][] Skills =
     [
         ["折枝", "掠雪", "听雪", "留冬", "千羽归霁"],
         ["连斩", "瞬切", "架刀", "引蝶", "绯蝶乱舞"],
         ["拂袖", "狐影", "灵幕", "樱岚", "九尾倾华"]
     ];
-    private static readonly string[] Keys = ["左键", "Q", "E", "F", "R", "空格"];
+    private static readonly string[] PointerKeys=["左键","Q","右键","W","R","空格"];
+    private static readonly string[] MoveKeys=["左键","Q","右键","F","R","空格"];
+    private string[] Keys=>Arena.CursorDrive ? PointerKeys : MoveKeys;
+    private string KeyText(string s)=>Arena.CursorDrive ? s.Replace("F ","W ") : s;
     private static readonly Skill[] Codes = [Skill.Cut, Skill.Dash, Skill.Guard, Skill.Frost, Skill.Egret, Skill.Dodge];
     // Three stacked 96px hero cards + Enter Court button cleanly aligned within 1440x810.
     private static readonly Rect2[] Buttons =
@@ -37,15 +40,24 @@ public partial class Hud : Control
         new(108, 286, 414, 96),
         new(108, 394, 414, 96),
         new(108, 502, 414, 96),
-        new(108, 622, 414, 64)
+        new(108, 622, 414, 64),
+        new(108, 699, 166, 40)
     ];
     private readonly Texture2D[] icons = new Texture2D[3];
     private int hover = -1;
+    private float uiTime;
+    public override void _Process(double delta)
+    {
+        uiTime+=(float)delta;
+        if (Arena.Drafting || Arena.Choosing || Arena.Paused || Arena.Finished) QueueRedraw();
+    }
 
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
+        spellCard=GD.Load<Texture2D>("res://Assets/ScarletCard.png");
+        moonCard=GD.Load<Texture2D>("res://Assets/MoonCard.png");
         for (int i = 0; i < icons.Length; i++)
             icons[i] = GD.Load<Texture2D>($"res://Assets/{(Hero)i}Icon.png");
     }
@@ -72,6 +84,7 @@ public partial class Hud : Control
 
     private void Gem(Vector2 p, float r, Color c)
     {
+        if (r<.45f || c.A<.01f) return;
         DrawColoredPolygon([p + Vector2.Up * r, p + Vector2.Right * r, p + Vector2.Down * r, p + Vector2.Left * r], c);
     }
 
@@ -89,7 +102,14 @@ public partial class Hud : Control
     public override void _Draw()
     {
         if (Arena.Choosing) DrawSelection();
+        else if (Arena.Drafting) DrawDraft();
+        else if (Arena.Duel.Challenge) DrawChallenge();
         else DrawDuel();
+        if (Arena.MessageTicks>0)
+        {
+            Facet(448,137,544,42,14,new("090c1ced"),Brass);
+            Center(Arena.Toast,720,165,18,Paper,null,520);
+        }
     }
 
     private void DrawSelection()
@@ -101,7 +121,7 @@ public partial class Hud : Control
         Gem(new(521, 98), 3, Gold);
         Text("星 穹 回 廊", 102, 196, 72, White, title);
         Text("选 择 角 色", 108, 258, 20, Gold);
-        Text("月下演武场", 430, 258, 17, Muted);
+        Text("红月异变", 445, 258, 17, Muted);
         int selection = (int)Arena.Duel.Character;
         for (int i = 0; i < 3; i++)
         {
@@ -109,29 +129,36 @@ public partial class Hud : Control
             var b = Buttons[i];
             float x = b.Position.X, y = b.Position.Y, h = b.Size.Y;
             var line = on ? Gold : hover == i ? Muted : new("58687e");
-            DrawRect(b, on ? new("34373df2") : hover == i ? new("23344bf2") : new("122036e0"));
-            DrawRect(b, line, false, on ? 2 : 1);
-            DrawRect(new(x + 2, y + 2, 102, h - 4), on ? new("947253") : new("354058"));
-            DrawTextureRect(icons[i], new(x + 7, y + 2, 92, 92), false);
-            DrawLine(new(x + 106, y + 3), new(x + 106, y + h - 3), line, 1);
+            Facet(x,y,b.Size.X,h,15,on ? new("3c303df3") : hover==i ? new("23344bf2") : new("101a30e0"),line);
+            HeroSeal(i,new(x+52,y+48));
+            Thread(new(x+107,y+15),new(x+107,y+h-15),new Color(line,.67f));
             Text(Names[i], x + 132, y + 43, 30, on ? White : Muted, title);
             Text(Style[i], x + 133, y + 74, 16, on ? Gold : Muted);
             Text("0" + (i + 1), x + 362, y + 34, 17, line, latin);
             if (on)
             {
-                DrawRect(new(x - 5, y + 8, 4, h - 16), Gold);
-                Gem(new(x + 377, y + 66), 7, Gold);
+                FeatherPair(new(x-3,y+59),-1,28,Gold);
+                Thread(new(x+24,y+3),new(x+389,y+3),new Color(Gold,.48f));
+                Gem(new(x + 377, y + 66), 7+1.2f*Mathf.Sin(uiTime*3), Gold);
                 Gem(new(x + 377, y + 66), 3.5f, Ink);
             }
         }
         var go = Buttons[3];
-        DrawRect(go, hover == 3 ? White : new Color("ecc78b"));
-        DrawRect(go.Grow(-5), new("99713c"), false, 1);
-        Text("进入演武场", go.Position.X, go.Position.Y + 42, 26, Ink, title, go.Size.X);
+        Facet(go.Position.X,go.Position.Y,go.Size.X,go.Size.Y,15,hover==3 ? White : new("ecc78b"),Gold);
+        Facet(go.Position.X+5,go.Position.Y+5,go.Size.X-10,go.Size.Y-10,12,new("ffffff00"),new("99713c"));
+        Text("迎 战 红 月", go.Position.X, go.Position.Y + 42, 26, Ink, title, go.Size.X);
         foreach (float x in new[] { 147f, 483f }) Gem(new(x, go.Position.Y + 32), 4, Ink);
-        Text("1 / 2 / 3  选择角色      Enter  进入", 108, 722, 16, Muted);
-        DrawRect(new(885, 752, 211, 37), new("091422a3"));
+        Facet(108,699,166,40,9,hover==4 ? new("354052") : new("112032bd"),hover==4 ? Gold : new("8e7b5d"));
+        Text("T   训练场",108,726,17,hover==4 ? Gold : White,null,166);
+        Text("1 / 2 / 3  换人     Enter  进入", 302, 725, 16, Muted);
+        Facet(1102,55,285,73,14,new("140f22dc"),new("cf9c78"));
+        Gem(new(1102,91),5,Rose);
+        Text("红月之夜    /    庭院与首领",1123,83,17,new("ffb3b1"));
+        Text("蕾米莉亚  ·  斯卡蕾特",1121,114,23,White,title);
+        Facet(885,752,211,37,13,new("091422bd"),new("cec09d69"));
         Text("按住左键拖动旋转", 885, 777, 16, White, null, 211);
+        Text(Arena.CursorDrive ? "F2   鼠标移动  ·  Q W R" : "F2   WASD 移动  ·  Q F R",108,778,16,Gold);
+        Text("F11   全屏",424,778,16,Muted);
     }
 
     private void DrawDuel()
@@ -166,12 +193,12 @@ public partial class Hud : Control
         Text($"月下演武   ·   击破晶石    {6 - left} / 6", 1125, 56, 20, White);
         bool bolt = duel.Frame % 360 < 180;
         string hint = duel.Targets[0].Health <= 0 ? "攻击塔已击破" :
-            bolt ? "下一击   雷击   ·   朝塔按 E 格挡" : "下一击   地裂   ·   离开红圈或闪避";
+            bolt ? "下一击   雷击   ·   朝塔按右键格挡" : "下一击   地裂   ·   离开红圈或闪避";
         Text(hint, 1125, 87, 16, Gold);
         DrawRect(new(1104, 107, 310, 36), new("101c2bcf"));
         Text("Tab  换人      Esc  暂停      Enter  重开", 1120, 131, 15, White);
         DrawRect(new(26, 713, 346, 72), Ink);
-        Text("WASD 移动    Shift 慢走    滚轮缩放", 44, 742, 17, White);
+        Text(Arena.CursorDrive ? "左键移动与追击   右键格挡   F2 切换" : "WASD 移动   右键格挡   F2 切换",44,742,17,White);
         Text("鼠标瞄准  ·  按住左键连击或 J 自动瞄准", 44, 770, 16, Muted);
         for (int i = 0; i < 6; i++)
         {

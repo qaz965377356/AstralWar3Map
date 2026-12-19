@@ -112,8 +112,8 @@ public partial class CourtCheck : Node
             Shot("NineTailBack");
 
             // Enter court as NineTail and test Walk, Run, 4-hit combo, Dodge, Guard
-            Click(300, 650, true);
-            Click(300, 650, false);
+            Click(169, 716, true);
+            Click(169, 716, false);
             await Frames(12);
             Check(!arena.Choosing && arena.Duel.Frame > 0 && arena.CurrentClip == "Idle", "enter court NineTail");
             KeyEvent(Key.A, true);
@@ -125,13 +125,13 @@ public partial class CourtCheck : Node
             Shot("NineTailSlash");
             await Tap(Key.Space);
             Check(arena.CurrentClip == "Dodge", "NineTail dodge");
-            await Tap(Key.E);
+            await Tap(Key.Ctrl);
             Check(arena.Duel.Guarding && arena.CurrentClip == "Guard", "NineTail guard");
 
             // Switch to Redwing via Tab + 2 and test combo, run, pause
             await Tap(Key.Tab);
             await Tap(Key.Key2);
-            await Tap(Key.Enter);
+            await Tap(Key.T);
             Click(720, 286, true);
             Click(720, 286, false);
             await Frames(4);
@@ -156,7 +156,7 @@ public partial class CourtCheck : Node
             await Tap(Key.Tab);
             await Tap(Key.Key1);
             Check(arena.Choosing && arena.Duel.Character == Hero.CenJi && !arena.Paused, "reselect CenJi");
-            await Tap(Key.Enter);
+            await Tap(Key.T);
             KeyEvent(Key.Shift, true);
             KeyEvent(Key.S, true);
             await Frames(18);
@@ -167,7 +167,7 @@ public partial class CourtCheck : Node
             await VerifyFourHitCombo("CenJi");
             Check(arena.Duel.Targets[3].Health < 180, "CenJi attack");
             Shot("CenJiSlash");
-            await Tap(Key.E);
+            await Tap(Key.Ctrl);
             Check(arena.Duel.Guarding && arena.CurrentClip == "Guard", "CenJi guard");
             await Frames(122);
             Shot("Warning");
@@ -178,7 +178,7 @@ public partial class CourtCheck : Node
             Check(arena.Duel.Targets[3].Health == 0, "three pulses");
             await Tap(Key.Tab);
             await Tap(Key.Key2);
-            await Tap(Key.Space);
+            await Tap(Key.T);
             KeyEvent(Key.D, true);
             await Frames(125);
             KeyEvent(Key.D, false);
@@ -197,7 +197,9 @@ public partial class CourtCheck : Node
             KeyEvent(Key.W, false);
             await Frames(20);
             KeyEvent(Key.J, true);
-            await Frames(720);
+            // A 16-tick Redwing cycle deals 121 damage in 64 ticks. With only
+            // the three initial pulses, the 1800 HP tower needs 53 swings.
+            await Frames(896);
             KeyEvent(Key.J, false);
             Check(arena.Duel.Won && arena.Duel.Health > 0, "defeat all six");
             GD.Print("Last FPS sample (test limit 120): ", Engine.GetFramesPerSecond());

@@ -1,0 +1,15 @@
+{
+  "hero": "Redwing",
+  "mode": "soft",
+  "views": [
+    "front",
+    "turn",
+    "reverse",
+    "side"
+  ],
+  "pixels": 840,
+  "updated_corners": 74406,
+  "p99_normal_error": 0.008053049226108722,
+  "p99_nonface_error": 0.0,
+  "shared_geometry_sha256": "da5376b96072bfe60c6bb2a5955bdd677048a818684525cb9282113578015a72"
+}

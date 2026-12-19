@@ -160,7 +160,9 @@ def tree(p,s):
                 u=V((uniform(-1,1),uniform(-1,1),uniform(-.97,.97)))*s*uniform(.048,.165)
                 v=u.orthogonal().normalized()*u.length*.82
                 tint=rng.choice(['cb7392','faacc0','fbd4d8','e18aa4','f5b8cf'])
-                face([q-u,q-v,q+u*1.4,q+v],tint,max(.35,1+delta.z*1.47),'Sakura')
+                # Full UV cards for the five-petal blossom shader. Keep branch positions
+                # and canopy density deterministic across the selection and combat shots.
+                face([q-u*1.37,q-v*1.44,q+u*1.4,q+v*1.44],tint,max(.35,1+delta.z*1.47),'Sakura')
 
 balustrade()
 gate(-5.65,13.7)
@@ -184,6 +186,11 @@ for layer,(points,polys,tints) in sets.items():
     mesh.from_pydata(points,[],polys)
     mesh.update()
     data=mesh.vertex_colors.new(name='Baked').data
+    if layer=='Sakura':
+        uv=mesh.uv_layers.new(name='Bloom').data
+        for poly in mesh.polygons:
+            for i,st in zip(poly.loop_indices,[(0,0),(0,1),(1,1),(1,0)]):uv[i].uv=st
+        data=mesh.vertex_colors['Baked'].data
     for poly,tint in zip(mesh.polygons,tints):
         if layer=='Garden' and poly.center.length<18:
             # Bake short-range lantern bounce and contact onto the rail, gate and stairs.

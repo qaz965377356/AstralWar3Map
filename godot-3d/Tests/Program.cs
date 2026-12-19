@@ -167,8 +167,11 @@ for (int tick = 1; tick <= 4 * moving.CutFrames + 1; tick++)
 }
 Check(cutTicks.SequenceEqual(new[] { 1, 17, 33, 49, 65 }), "moving Redwing combo cadence and wrap");
 
+ScarletCheck.Run(Check);
+CampaignCheck.Run(Check);
 Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");
 var assetsDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Game/Assets"));
+ScarletCheck.CheckGlb(assetsDir);
 AssetCheck.Run(Path.Combine(assetsDir, "CenJi.glb"));
 AssetCheck.Run(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../ArtSource/CenJi.high.glb")));
 foreach (Hero hero in Enum.GetValues<Hero>())
