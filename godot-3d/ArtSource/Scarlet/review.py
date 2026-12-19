@@ -9,7 +9,7 @@ from mathutils import Vector
 root = Path(__file__).resolve().parents[2]
 import sys
 vesper="--vespers" in sys.argv
-dest = root / ("Review/Vesper" if vesper else "Review/Scarlet")
+dest = root / ("Review/CelCut/Vesper" if vesper else "Review/Scarlet")
 dest.mkdir(exist_ok=True, parents=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -17,7 +17,10 @@ scene.render.fps = 30
 bpy.ops.import_scene.gltf(filepath=str(root / "Game/Assets" / ("ScarletVesper.glb" if vesper else "Scarlet.glb")))
 rig, = [o for o in scene.objects if o.type == "ARMATURE"]
 mesh, = [o for o in scene.objects if o.type == "MESH"]
-assert len(rig.data.bones) == 28 and len(mesh.data.materials) == 5
+assert len(rig.data.bones) == 28 and len(mesh.data.materials) == (8 if vesper else 5)
+if vesper:
+    assert {'PorcelainScarlet','IrisScarlet','HairScarlet','LashScarlet','Brocade'} <= set(mesh.data.materials.keys())
+    assert len(mesh.data.uv_layers)==2
 assert mesh.data.uv_layers and all(abs(sum(g.weight for g in v.groups)-1)<1e-5 for v in mesh.data.vertices)
 actions = {a.name.split("_")[0]: a for a in bpy.data.actions}
 for t in rig.animation_data.nla_tracks:
@@ -26,6 +29,8 @@ print("actions", list(actions))
 assert set(actions) == {"Hover", "Glide", "Lance", "Rose", "Cast", "Dive", "Fall"}
 textures = {i.name:list(i.size) for i in bpy.data.images if i.packed_file}
 assert len(textures) == 2
+if vesper:
+    assert [512,512] in textures.values()
 report = dict(textures=textures, bones=len(rig.data.bones), vertices=len(mesh.data.vertices), clips={})
 
 

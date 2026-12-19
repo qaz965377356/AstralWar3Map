@@ -169,8 +169,9 @@ Check(cutTicks.SequenceEqual(new[] { 1, 17, 33, 49, 65 }), "moving Redwing combo
 
 ScarletCheck.Run(Check);
 CampaignCheck.Run(Check);
-Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");
 var assetsDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Game/Assets"));
+CelCheck.Run(assetsDir,Check);
+Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");
 ScarletCheck.CheckGlb(assetsDir);
 AssetCheck.Run(Path.Combine(assetsDir, "CenJi.glb"));
 AssetCheck.Run(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../ArtSource/CenJi.high.glb")));

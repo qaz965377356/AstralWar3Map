@@ -5,12 +5,14 @@ The measurements are per exported vertex, not a screen-space quality score.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
+ASSETS = Path(os.environ.get('ASTRAL_STUDY_ASSETS', ROOT/'Game/Assets'))
 OUTPUT = ROOT / 'Review/CelModel'
 CASES = {
     'Redwing': ('Redwing/V4/Redwing.V4.glb', 'rose porcelain'),
@@ -83,7 +85,7 @@ def vertex_keys(pos, uv):
 def compare(name):
     src, skin = CASES[name]
     master = MeshFile(ROOT/'ArtSource'/src)
-    game = MeshFile(ROOT/'Game/Assets'/f'{name}Battle.glb')
+    game = MeshFile(ASSETS/f'{name}Battle.glb')
     source, uv, ref = master.face(skin)
     p, tex, before = game.face(skin, name+'Battle')
     lookup = {}
@@ -111,7 +113,7 @@ def compare(name):
         return sum(game.doc['accessors'][p['indices']]['count']//3 for p in mesh['primitives'])
     info = dict(
         reference=master.path.relative_to(ROOT).as_posix(), source_sha256=master.digest,
-        runtime=game.path.relative_to(ROOT).as_posix(), runtime_sha256=game.digest,
+        runtime='Game/Assets/'+game.path.name, runtime_sha256=game.digest,
         material=skin, mesh=detail['name'], total_triangles=count(detail),
         training_triangles=count(field), front_vertices=int(front.sum()), matched=int(matched.sum()),
         angle_median_deg=round(float(np.median(d)), 4),

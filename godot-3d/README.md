@@ -2,7 +2,9 @@
 
 [试玩与操作](DEMO.md) · [战斗版烘焙和验收](ArtSource/Court/README.md) · [岑霁选角](Review/Court/SelectCenJi.png) · [赤蝶刀使选角](Review/Court/SelectRedwing.png)
 
-[绘影版战斗录像](Review/Vesper/ScarletPrism.mp4) · [渲染与特效笔记](ArtSource/绘影版渲染笔记.md) · [三渲二角色建模研究](Docs/三渲二角色建模研究.md) · [交互对照图板](Review/CelModel/index.html)（下载后在本地打开，保留同目录图片）
+[四人模型改前改后](Review/CelCut/index.html) · [四人动作短片](Review/CelCut/Movement.mp4) · [本轮建模验收](Docs/三渲二角色改良验收.md) · [渲染与特效笔记](ArtSource/绘影版渲染笔记.md)
+
+[上一版战斗录像](Review/Vesper/ScarletPrism.mp4) · [前期三渲二角色建模研究](Docs/三渲二角色建模研究.md) · [法线和剪影试摆](Review/CelModel/index.html)。图板请保留同目录的图片后在本地打开。本轮改良使用 Blender 离线回读，尚未重新进行 Godot 实机验收。
 
 ![红月钟庭 · 首领入场](Review/Watch/RoseHall.png)
 

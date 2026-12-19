@@ -18,12 +18,17 @@ from choreography import P as CENJI_P, SOLE as CENJI_SOLE, TOE_OUT as CENJI_TOE,
 from movement import BLADE_TIP_REST, R as RED_P, SOLE as RED_SOLE, TOE_OUT as RED_TOE, WALK_FLAT as R_WF, WALK_OFF as R_WO, RUN_CONTACT as R_RC
 from rig import N as NINE_P, SOLE as NINE_SOLE, TOE_OUT as NINE_TOE, WALK_FLAT as N_WF, WALK_OFF as N_WO, RUN_CONTACT as N_RC
 
-out_court = base / 'Review/Court'
-out_motion = base / 'Review/Motion'
-out_nine = base / 'Review/NineTail/Battle'
+def folder(key, default):
+    path = next((s.split('=',1)[1] for s in sys.argv if s.startswith('--'+key+'=')), None)
+    return Path(path).resolve() if path else default
+
+review_root = folder('review-root', base/'Review')
+out_court = review_root / 'Court'
+out_motion = review_root / 'Motion'
+out_nine = review_root / 'NineTail/Battle'
 for d in (out_court, out_motion, out_nine):
     d.mkdir(parents=True, exist_ok=True)
-assets = base / 'Game/Assets'
+assets = folder('assets', base / 'Game/Assets')
 
 HERO_META = {
     'CenJi': (CENJI_P, CENJI_SOLE, CENJI_TOE, C_WF, C_WO, C_RC, 1.707, 0.425, '岑霁 · 朱伞'),
@@ -393,6 +398,10 @@ def contact_surfaces(name, body):
         hits = subject_mesh(coords).overlap(obstacle_mesh(coords))
         if hits:
             return 'accessory', len(hits)
+        if name == 'Redwing' and hair is not None:
+            hits = subject_mesh(coords).overlap(hair(coords))
+            if hits:
+                return 'sheath and hair', len(hits)
         if strike and name == 'Redwing':
             torso = clothed_body(coords)
             for part, build in (('steel', steel), ('pommel', pommel)):
@@ -404,6 +413,7 @@ def contact_surfaces(name, body):
     subject_mesh, obstacle_mesh = surface(subject), surface(obstacles)
     if name == 'Redwing':
         # Skip the joint's grip region and the left-hand sheath around the blade.
+        hair = surface(np.isin(labels,['Hair','Ends'])) if 'Saya' in groups else None
         steel = surface((labels == 'Blade') & (z < .91))
         pommel = surface((labels == 'Blade') & (z > 1.02))
         clothed_body = surface(~np.isin(labels, ['Blade', 'HandR', 'HandL', 'FistR', 'Saya']))
@@ -521,7 +531,7 @@ def check(name, field, do_render=True, do_video=True):
             entry['max_torso_tilt_deg'] = round(max(lean), 2)
         if name == 'Redwing' and k == 'Idle':
             ready = first
-        if blade_path:
+        if blade_path or (name == 'CenJi' and k == 'Walk'):
             # Check the interpolated poses too. Keep the full-frame endpoints in
             # coords for the existing seam and foot-contact tests.
             half = np.empty_like(coords)
@@ -529,8 +539,10 @@ def check(name, field, do_render=True, do_video=True):
                 scene.frame_set(int(action.frame_range[0]) + tick, subframe=.5)
                 evaluated = body.evaluated_get(bpy.context.evaluated_depsgraph_get())
                 evaluated.data.vertices.foreach_get('co', half.ravel())
-                hits = contact(half, strike=True)
+                hits = contact(half, strike=bool(blade_path))
                 assert hits is None, (name, k, tick + .5, 'intersecting triangle pairs', hits)
+            entry['half_frame_samples'] = n
+        if blade_path:
             entry['strike_contact_samples'] = 2 * n + 1
             peak = max((b - a).length for a, b in zip(blade_path, blade_path[1:]))
             entry['tip_peak_step_mm'] = round(1000 * peak, 2)

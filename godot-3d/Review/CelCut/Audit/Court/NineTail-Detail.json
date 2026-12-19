@@ -1,0 +1,84 @@
+{
+  "hero": "NineTail",
+  "mesh": "NineTailBattle",
+  "triangles": 205694,
+  "joints": 47,
+  "clips": {
+    "Idle": {
+      "intervals": 96,
+      "min_z": -7e-05,
+      "seam_max": 1e-07,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 97
+    },
+    "Walk": {
+      "intervals": 28,
+      "min_z": -0.0029,
+      "seam_max": 1e-07,
+      "max_local_offset_mm": 0.0009,
+      "contact_frames_checked": 29,
+      "support_mm": 0.0008
+    },
+    "Run": {
+      "intervals": 20,
+      "min_z": -0.00381,
+      "seam_max": 1e-07,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 21,
+      "support_mm": 0.3132
+    },
+    "Dodge": {
+      "intervals": 22,
+      "min_z": -7e-05,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 23
+    },
+    "Guard": {
+      "intervals": 32,
+      "min_z": -7e-05,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0006,
+      "contact_frames_checked": 33
+    },
+    "Slash1": {
+      "intervals": 18,
+      "min_z": -7e-05,
+      "seam_max": 0.6640959,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 19,
+      "step_lift_mm": 87.149,
+      "planted_slip_mm": 0.122
+    },
+    "Slash2": {
+      "intervals": 18,
+      "min_z": -7e-05,
+      "seam_max": 0.7299229,
+      "max_local_offset_mm": 0.0006,
+      "contact_frames_checked": 19,
+      "step_lift_mm": 84.904,
+      "planted_slip_mm": 0.415,
+      "combo_splice_mm": 0.0
+    },
+    "Slash3": {
+      "intervals": 20,
+      "min_z": -7e-05,
+      "seam_max": 0.7026272,
+      "max_local_offset_mm": 0.0009,
+      "contact_frames_checked": 21,
+      "step_lift_mm": 85.948,
+      "planted_slip_mm": 0.74,
+      "combo_splice_mm": 0.0
+    },
+    "Slash4": {
+      "intervals": 24,
+      "min_z": -7e-05,
+      "seam_max": 0.6965644,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 25,
+      "step_lift_mm": 86.994,
+      "planted_slip_mm": 0.635,
+      "combo_splice_mm": 0.0
+    }
+  }
+}

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>红月钟庭 · 角色回读</title>
+<style>
+:root{color-scheme:dark;--paper:#fff4ea;--periwinkle:#c9cedd;--accent:#f2c98d;--edge:#434356}
+*{box-sizing:border-box}body{margin:0;background:#13131e;color:var(--paper);font:15px/1.55 "Microsoft YaHei",sans-serif}
+main{max-width:1336px;margin:auto;padding:28px clamp(12px,3vw,44px) 48px}
+header,nav,section,figcaption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,section,figcaption{justify-content:space-between}header{border-bottom:1px solid var(--edge);padding-bottom:18px}
+small,.label{color:var(--accent);font-size:12px;letter-spacing:.18em}
+h1{font:600 clamp(22px,3vw,36px)/1.25 SimSun,serif;letter-spacing:.1em;margin:6px 0}
+button,a{border:1px solid var(--edge);color:var(--periwinkle);font:inherit;cursor:pointer;background:transparent;padding:6px 14px;border-radius:3px;text-decoration:none}
+button:hover,a:hover,button:focus-visible,a:focus-visible{border-color:var(--accent);color:white}
+button[aria-pressed=true]{color:#291420;background:#f4d6ae;border-color:#f4d6ae;font-weight:bold}
+section{margin:18px 0 12px}#views button{font-size:13px;padding:5px 10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+figure{margin:0;background:#202030;border:1px solid var(--edge);border-radius:5px;overflow:hidden}
+figcaption{padding:9px 16px;background:#262536;color:var(--periwinkle)}figcaption strong{color:var(--paper)}
+figure a{border:0;display:block;padding:0}img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#363c53}
+p{color:var(--periwinkle);margin:10px 0}#caption{color:var(--paper);font-size:16px;min-height:1.65em}
+footer{padding-top:14px;border-top:1px solid var(--edge);font-size:13px;color:#acaec4}
+@media(max-width:680px){.grid{gap:4px}figcaption{padding:6px;font-size:12px}button,a{padding:6px 9px}small{font-size:10px}main{padding-top:16px}}
+</style>
+<main>
+<header><div><small>星穹回廊　 /　 红月钟庭</small><h1>角色三渲二对照</h1></div>
+<nav><a href="Movement.mp4">▶ 四人动作短片</a><a href="../../Docs/三渲二角色改良验收.md">验收记录</a></nav></header>
+<section><nav id="people" aria-label="角色"></nav><nav id="views" aria-label="视角"></nav></section>
+<div class="grid">
+<figure><figcaption><strong id="left"></strong><small>01</small></figcaption><a target="_blank" rel="noopener"><img id="a" alt=""></a></figure>
+<figure><figcaption><strong id="right"></strong><small>02</small></figcaption><a target="_blank" rel="noopener"><img id="b" alt=""></a></figure>
+</div>
+<p id="caption" aria-live="polite"></p>
+<footer>离线 Blender 回读 · 同一角色的新旧图使用相同镜头、姿态采样点和主光。点击图片可看原尺寸。法线、遮蔽和发带高光来自模型，未叠加引擎描边、动态灯和弹幕。</footer>
+</main>
+<script>
+const actors=[
+ ['ScarletVesper','蕾米莉亚','看远侧眼的弧度、眉梢、银蓝色刘海、领褶和衣扣。帽檐和翼骨仍跟随原骨架。'],
+ ['CenJi','岑霁','看刘海下的明暗、眼下的痣和朱伞侧的衣摆。走路时，右后摆会在伞摆回的那一步收拢。'],
+ ['Redwing','赤蝶刀使','看鼻梁、脸颊和下颌的明暗分界。转到背后，留意暗色外发、酒红内层和刀鞘末端。'],
+ ['NineTail','九尾狐仙','看脸侧碎影、紫瞳与耳尖。待机保持一束白尾，跑动时尾尖向后舒展，和两条垂带错开。']
+]
+const views=['正面','斜侧','背面','战斗视距','动作','网格层级']
+const $=id=>document.getElementById(id)
+let actor=0,view=0
+function tabs(id,names,chosen,change){
+ const list=$(id)
+ list.replaceChildren(...names.map((name,i)=>{
+  const b=document.createElement('button')
+  b.textContent=name
+  b.setAttribute('aria-pressed',i===chosen?'true':'false')
+  b.onclick=()=>{change(i);show();$(id).children[i].focus()}
+  return b
+ }))
+}
+function show(){
+ const [key,title,note]=actors[actor],boss=actor===0
+ if(boss&&view===5)view=0
+ tabs('people',actors.map(a=>a[1]),actor,i=>actor=i)
+ tabs('views',views.slice(0,boss?5:6),view,i=>view=i)
+ const pose=['Front','Turn','Back',boss?'Hover':'Idle'][view]
+ const get=(dir,tag)=>dir+'/'+key+'-'+tag+'.png'
+ const pair=view===4?[[get('Current',boss?'Lance':'Run'),boss?'投枪':'跑动'],[get('Current',boss?'Dive':'Slash2'),boss?'俯冲':'第二斩']]:
+ view===5?[[get('Field','field-Turn'),'训练网格'],[get('Current','Turn'),'高精度网格']]:
+ [[get('Before',pose),'改前'],[get('Current',pose),'改后']]
+ pair.forEach(([src,label],i)=>{
+  const image=$(i?'b':'a')
+  $(i?'right':'left').textContent=title+' · '+label
+  image.alt=title+' '+views[view]+' '+label
+  image.src=src;image.parentElement.href=src
+ })
+ $('caption').textContent=note
+}
+show()
+</script>
+</html>

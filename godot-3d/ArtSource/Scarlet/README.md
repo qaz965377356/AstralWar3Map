@@ -6,7 +6,7 @@
 
 以玩家提供的 891eae6244cb5fe05a4ee690c0dcd797.mp4 为招式参考。开头 2–7 秒对应高速穿身与地面裂痕，25–32 秒对应蝠群扩张血环，约 62 秒对应落点血棘，96–102 秒对应蓄势、切镜、贯穿与残留地裂。直线与俯冲先定向，神枪切镜消失后仍有 58 帧可横移。余烬没有二次伤害。录像中的歌曲没有用作本关配乐。
 
-绘影版的[模型回读](../../Review/Vesper/readback.json)记录了 28 根骨骼和 67,509 个顶点。可对照[面部](../../Review/Vesper/Face.png)、[正面](../../Review/Vesper/Front.png)、[侧面](../../Review/Vesper/Side.png)、[背面](../../Review/Vesper/Back.png)、[施法](../../Review/Vesper/Cast.png)、[展翼](../../Review/Vesper/Dive.png)、[投枪](../../Review/Vesper/Lance.png)与[俯角](../../Review/Vesper/Court.png)。[战斗录像](../../Review/Vesper/ScarletPrism.mp4)展示实际场景与技能。
+当前绘影版的[模型回读](../../Review/CelCut/Vesper/readback.json)记录了 28 根骨骼和 106,313 个顶点。可对照[面部](../../Review/CelCut/Vesper/Face.png)、[正面](../../Review/CelCut/Vesper/Front.png)、[侧面](../../Review/CelCut/Vesper/Side.png)、[背面](../../Review/CelCut/Vesper/Back.png)、[施法](../../Review/CelCut/Vesper/Cast.png)、[展翼](../../Review/CelCut/Vesper/Dive.png)、[投枪](../../Review/CelCut/Vesper/Lance.png)与[俯角](../../Review/CelCut/Vesper/Court.png)。[上一版回读](../../Review/Vesper/readback.json)和[战斗录像](../../Review/Vesper/ScarletPrism.mp4)仍保留作对照，当前版详见[离线验收](../../Docs/三渲二角色改良验收.md)。
 
 从 godot-3d 目录执行。Windows 机器已备有 Blender 3.4.1、Python、NumPy、SciPy、Pillow 和 FFmpeg。离线重建模型需要本地的 map/resource/wave/models/Remilia.mdx、配套贴图和 tools/vfx_studio。重建切镜及语音时用 $video 指向原始录像，$ffmpeg 指向 FFmpeg 可执行文件。仓库已包含构建和运行所需的导出资源。若要复现首版模型，移除以下两条命令中的 --vespers 参数。
 
@@ -24,7 +24,7 @@ python ArtSource/Scarlet/cues.py $ffmpeg $video
 .\play.cmd -VerifyScarlet -Hero NineTail
 ```
 
-- [convert.py](convert.py) 只在离线制作时读取项目本地提供的骨架、网格、动作和贴图。绑定单位换算为 0.014 米，正面朝 +Z，Y 向上。新加的 [atelier.py](atelier.py) 重制翼膜、翼骨、侧发、帽檐、领结、袖口、多层裙摆和金属饰边。两张母版贴图内嵌，其余面料、金属和饰品使用顶点色与分材质参数。不要让导入器自动减面。
+- [convert.py](convert.py) 只在离线制作时读取项目本地提供的骨架、网格、动作和贴图。绑定单位换算为 0.014 米，正面朝 +Z，Y 向上。[atelier.py](atelier.py) 制作翼膜、翼骨、帽檐、领结、袖口、多层裙摆和金属饰边。带 `--vespers` 时，[vesper.py](../Cel/vesper.py) 继续制作脸部、曲面红瞳、眉睫、发束、领褶、上衣与手套，嵌入身体底图与 512 像素虹膜图。不要让导入器自动减面。
 - [review.py](review.py) 在空场景回读 GLB，按每段 41 个采样点检查，记录骨骼、权重、动作端点和高度。[首版回读报告](../../Review/Scarlet/readback.json)中的 loopGap 仅用于悬停与滑行。死亡片段按原始动作下沉，游戏在第 48 帧隐藏模型。
 - [music.py](music.py) 生成选人音乐和基础音效。[score.py](score.py) 与 [orchestra.py](orchestra.py) 离线合成三首独立循环的原创乐曲。庭院使用长笛、键盘与钟声，首领上半场用长音铜管与切分节奏，速度在 145–151 BPM 之间。下半场重排主题和转调，速度在 150–158 BPM 之间。过门插入短小节。系统 GM 音色库没有放入游戏。编曲研究参考[乐曲结构与创作说明](https://w.atwiki.jp/tohomusicdb/pages/142.html)和[ZUN 对铜管音色的访谈](https://en.touhougarakuta.com/article/specialtaidan_zun_hiroyuki_3-en/)，旋律重新创作。
 - [strikes.py](strikes.py) 生成刀、伞、狐火各自的挥动和命中音，另有重击、碎甲、格挡、闪身、处决及关卡提示音。命中音从实际伤害事件触发，群攻合并短时间内重复的声音。使用总线峰值限制器保护多声部叠加。

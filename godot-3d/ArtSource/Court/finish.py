@@ -9,10 +9,15 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import struct
+import sys
+import tempfile
 
 import meshoptimizer as opt
 import numpy as np
 from meshoptimizer.simplifier import lib
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'Cel'))
+from retouch import finish as finish_cel
 
 # meshoptimizer 0.2.30a0 does not declare this overload in its ctypes loader.
 if lib.meshopt_simplifyWithAttributes.argtypes is None:
@@ -360,7 +365,12 @@ def main():
         file = hero + 'Battle.glb'
         model = high(hero, args.source / file)
         field_mesh(model, hero)
-        model.save(args.out / file)
+        # Complete both mesh levels in memory, then publish only the dressed
+        # asset. A failed transfer leaves the previous playable GLB in place.
+        with tempfile.TemporaryDirectory(prefix='court-cel-') as scratch:
+            raw = Path(scratch)/file
+            model.save(raw)
+            finish_cel(hero,raw,args.out/file)
 
 
 if __name__ == '__main__':

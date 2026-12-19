@@ -73,7 +73,7 @@ public partial class Arena : Node3D
                     // Keep the baked creases. The directional lights provide highlights.
                     mat.VertexColorUseAsAlbedo = true;
                     mat.MetallicSpecular = mat.Metallic > .25f ? .38f : .15f;
-                    bool face = mat.ResourceName is "rose porcelain" or "face" or "face_porcelain";
+                    bool face = CelSurface.Zone(hero,mat.ResourceName)==CelZone.Face;
                     mat.DisableReceiveShadows = face;
                     mat.EmissionEnergyMultiplier = face ? .72f : .32f;
                     foreach (var slot in new[] { Map.Albedo, Map.Emission, Map.Normal, Map.Roughness })

@@ -60,7 +60,7 @@ internal partial class ScarletStage : Node3D
             for (int j = 0; j < mesh.GetSurfaceCount(); j++)
             {
                 if (mesh.SurfaceGetMaterial(j) is not StandardMaterial3D m) continue;
-                if (m.ResourceName.StartsWith("Brocade") || (j==2 && mesh.GetSurfaceCount()==5))
+                if (CelSurface.Zone(null,m.ResourceName)==CelZone.Brocade)
                 {
                     ((MeshInstance3D)item).SetSurfaceOverrideMaterial(j,brocade);
                     continue;
@@ -69,7 +69,7 @@ internal partial class ScarletStage : Node3D
                 m.DisableReceiveShadows = true;
                 m.MetallicSpecular = m.Metallic > .2f ? .58f : .16f;
                 m.VertexColorUseAsAlbedo=m.AlbedoTexture==null;
-                var layer=painter.Coat(m,j==1);
+                var layer=painter.Coat(m);
                 ((MeshInstance3D)item).SetSurfaceOverrideMaterial(j,layer);
                 cloth.Add(layer);
             }

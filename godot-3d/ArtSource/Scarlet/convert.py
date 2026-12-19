@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+import tempfile
 
 import numpy as np
 from atelier import tailor, keep_original
@@ -150,7 +151,18 @@ binary.extend(b"\0" * (-len(binary) % 4))
 doc["buffers"] = [dict(byteLength=len(binary))]
 header = json.dumps(doc, separators=(",", ":")).encode()
 header += b" " * (-len(header) % 4)
-out = ROOT / "Game/Assets" / ("ScarletVesper.glb" if vesper else "Scarlet.glb")
-out.write_bytes(struct.pack("<4sIII4s", b"glTF", 2, len(header)+len(binary)+28, len(header), b"JSON")
-                + header + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+directory = Path(sys.argv[sys.argv.index("--out")+1]) if "--out" in sys.argv else ROOT / "Game/Assets"
+directory.mkdir(parents=True, exist_ok=True)
+out = directory / ("ScarletVesper.glb" if vesper else "Scarlet.glb")
+payload = (struct.pack("<4sIII4s", b"glTF", 2, len(header)+len(binary)+28, len(header), b"JSON")
+           + header + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
+if vesper:
+    sys.path.insert(0, str(ROOT / "ArtSource/Cel"))
+    from retouch import finish as finish_cel
+    with tempfile.TemporaryDirectory(prefix='vesper-cel-') as scratch:
+        raw = Path(scratch)/out.name
+        raw.write_bytes(payload)
+        finish_cel("ScarletVesper",raw,out)
+else:
+    out.write_bytes(payload)
 print(out.name, out.stat().st_size, [x["name"] for x in doc["animations"]])

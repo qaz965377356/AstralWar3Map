@@ -10,10 +10,16 @@ internal sealed class Illustrator
     private readonly Shader shader=GD.Load<Shader>("res://Effects/Illustration.gdshader");
     private readonly Shader contour=GD.Load<Shader>("res://Effects/Contour.gdshader");
     private readonly Dictionary<StandardMaterial3D,ShaderMaterial> cache=new();
-    private readonly Color rim,ink;
+    private readonly Color rim,ink,sheen;
+    private readonly Hero? character;
 
     public Illustrator(Hero? hero)
     {
+        character=hero;
+        sheen=hero switch {
+            Hero.CenJi=>new("f5ecff"), Hero.NineTail=>new("ffe3ed"),
+            Hero.Redwing=>new("e493b0"), _=>new("c1d4ff")
+        };
         rim=hero switch {Hero.CenJi=>new("bad7ff"), Hero.NineTail=>new("f8b6ff"),_=>new("ff9fbc")};
         ink=hero switch {Hero.CenJi=>new("28162d"), Hero.NineTail=>new("341637"),_=>new("200c21")};
     }
@@ -26,16 +32,16 @@ internal sealed class Illustrator
         return m;
     }
 
-    public ShaderMaterial Coat(StandardMaterial3D mat,bool portrait=false)
+    public ShaderMaterial Coat(StandardMaterial3D mat)
     {
         if(cache.TryGetValue(mat,out var result)) return result;
         var m=new ShaderMaterial{Shader=shader};
         string name=mat.ResourceName.ToLowerInvariant();
-        bool face=portrait || name is "rose porcelain" or "face" or "face_porcelain";
-        bool flesh=face || name.StartsWith("skin") || name.StartsWith("peach");
-        bool hair=name.Contains("hair") || name.StartsWith("tail") ||
-            name is "moon" or "roots" or "frost" or "pearlgrey" or "slate" or "sweep" or "blue" or "silvery";
-        bool eye=name.Contains("iris") || name.StartsWith("lash") || name=="sclera" || name=="kohl" || name=="lid";
+        var zone=CelSurface.Zone(character,name);
+        bool face=zone==CelZone.Face;
+        bool flesh=face || zone==CelZone.Skin;
+        bool hair=zone is CelZone.Hair or CelZone.Wisps or CelZone.Mixed;
+        bool eye=zone==CelZone.Detail;
         if(mat.AlbedoTexture is {} tex) m.SetShaderParameter("paint",tex);
         m.SetShaderParameter("pigment",mat.AlbedoColor);
         m.SetShaderParameter("colour_mesh",mat.VertexColorUseAsAlbedo);
@@ -44,12 +50,16 @@ internal sealed class Illustrator
         m.SetShaderParameter("flesh",flesh);
         m.SetShaderParameter("face",face);
         m.SetShaderParameter("hair",hair);
+        m.SetShaderParameter("fur",zone==CelZone.Fur);
+        m.SetShaderParameter("mixed_hair",zone==CelZone.Mixed);
+        m.SetShaderParameter("sheen",sheen);
         m.SetShaderParameter("eye",eye);
         m.SetShaderParameter("reflection",rim);
-        if(!eye && !name.Contains("fine") && !name.Contains("edge"))
+        if(!eye && zone!=CelZone.Wisps && !name.Contains("fine") && !name.Contains("edge"))
         {
-            var pen=Pen(face ? .65f : hair ? .43f : mat.Metallic>.25f ? .43f : 1.03f);
-            if(hair) pen.SetShaderParameter("ink",ink.Lerp(rim,.31f));
+            var pen=Pen(face ? .74f : hair ? .61f : zone==CelZone.Fur ? .44f : mat.Metallic>.25f ? .43f : 1.03f);
+            pen.SetShaderParameter("guided",CelSurface.HasGuide(zone));
+            if(hair) pen.SetShaderParameter("ink",ink.Lerp(rim,.17f));
             m.NextPass=pen;
         }
         cache.Add(mat,m);

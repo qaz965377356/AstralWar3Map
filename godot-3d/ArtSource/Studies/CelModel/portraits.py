@@ -14,7 +14,7 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from inspect_assets import CASES, OUTPUT, ROOT, compare, degrees
+from inspect_assets import ASSETS, CASES, OUTPUT, compare, degrees
 
 VIEWS = {
     # Orbit in degrees. Light in camera coordinates (right/up/towards lens).
@@ -50,7 +50,7 @@ def load(name, res):
     sc.view_settings.exposure = -.085
     sc.world = bpy.data.worlds.new('Slate')
     sc.world.color = (.038, .047, .085)
-    path = ROOT / 'Game/Assets' / (name+'Battle.glb')
+    path = ASSETS / (name+'Battle.glb')
     bpy.ops.import_scene.gltf(filepath=str(path), import_shading='NORMALS')
     obj = bpy.data.objects[name+'Battle']
     for other in sc.objects:
@@ -84,7 +84,8 @@ def shaded_material(mat, skin, diagnostic):
     face = mat.name == skin
     name = mat.name.lower()
     hair = name.startswith('hair') or name in ('blue','bang','sweep','fall','under','frost','slate','moon')
-    lens = name in ('violet_iris', 'glaze', 'sclera', 'eyeliner', 'kohl', 'lash', 'faceted garnet')
+    lens = name in ('violet_iris', 'glaze', 'sclera', 'eyeliner', 'kohl', 'lash', 'faceted garnet',
+                    'irisscarlet', 'lashscarlet')
     geometry = nodes.new('ShaderNodeNewGeometry')
     dot = nodes.new('ShaderNodeVectorMath')
     dot.operation = 'DOT_PRODUCT'

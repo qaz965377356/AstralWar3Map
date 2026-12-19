@@ -1,0 +1,96 @@
+{
+  "CenJi": {
+    "face": {
+      "Battle": {
+        "samples": 1634,
+        "median_before": 0.0,
+        "max_after": 1e-05,
+        "interpolated_outside_strip": 0
+      },
+      "Field": {
+        "samples": 291,
+        "median_before": 0.0,
+        "max_after": 8e-06,
+        "interpolated_outside_strip": 0
+      }
+    },
+    "reshaped_vertices": 11271,
+    "secondary_tracks": 36,
+    "repaired_tangents": 2160,
+    "painted_vertices": {
+      "CenJiBattle": 46751,
+      "CenJiField": 25834
+    },
+    "empty_joint_slots_cleared": 0,
+    "input_sha256": "36f01df3ad620f972c508878918eece55d3b9ebf24c53c8c85c51ce20b3bf1ba",
+    "sha256": "10a753444f01cd4818bf06b1e16aa0735bd08b8708d25e98871ea80816df0b4b"
+  },
+  "Redwing": {
+    "face": {
+      "Battle": {
+        "samples": 3657,
+        "median_before": 16.7521,
+        "max_after": 2e-06,
+        "interpolated_outside_strip": 136
+      },
+      "Field": {
+        "samples": 692,
+        "median_before": 19.3236,
+        "max_after": 2e-06,
+        "interpolated_outside_strip": 136
+      }
+    },
+    "reshaped_vertices": 13948,
+    "secondary_tracks": 18,
+    "repaired_tangents": 2899,
+    "painted_vertices": {
+      "RedwingBattle": 73635,
+      "RedwingField": 39811
+    },
+    "empty_joint_slots_cleared": 616,
+    "input_sha256": "df17ad654f386f1318961c083ed53c943d26e5970086b9123e097b7a798fc302",
+    "sha256": "fd46638a71072d398028feb2ae2771eb9f6345aac86e6bc511ef909accca24f6"
+  },
+  "NineTail": {
+    "face": {
+      "Battle": {
+        "samples": 3856,
+        "median_before": 17.178,
+        "max_after": 2e-06,
+        "interpolated_outside_strip": 27
+      },
+      "Field": {
+        "samples": 783,
+        "median_before": 18.5466,
+        "max_after": 2e-06,
+        "interpolated_outside_strip": 27
+      }
+    },
+    "reshaped_vertices": 4325,
+    "secondary_tracks": 36,
+    "repaired_tangents": 111,
+    "painted_vertices": {
+      "NineTailBattle": 38103,
+      "NineTailField": 20761
+    },
+    "empty_joint_slots_cleared": 0,
+    "input_sha256": "733ee2aa34913bd74814437b8471e82b403b46ab794afa837d8bbcfbb75e1fc0",
+    "sha256": "6f2dbee2c197c25605c6728091c39704d06e2e8f47ea45ffd3cb391cf27150f3"
+  },
+  "ScarletVesper": {
+    "Silk": 1148,
+    "IrisScarlet": 2496,
+    "Brocade": 90460,
+    "Filigree": 45746,
+    "Garnet": 5608,
+    "PorcelainScarlet": 18144,
+    "LashScarlet": 6768,
+    "HairScarlet": 23456,
+    "painted_vertices": {
+      "Scarlet": 21432
+    },
+    "empty_joint_slots_cleared": 39692,
+    "input_sha256": "0a143feff8710a936f5f5356be0f8689dc8ac2da2439144c3936c88a8680236e",
+    "sha256": "d9f50c36eab40a4cece701cca7234976b8a197fa433b7ce34f04dba2db4e3f58"
+  }
+}
