@@ -4,7 +4,7 @@ using static Astral.Core.Skill;
 
 internal static class CampaignCheck
 {
-    private static Command Input(Duel d)
+    internal static Command Input(Duel d)
     {
         if (!d.InWaves) return ScarletCheck.Play(d);
         var foe=d.Closest(d.Position);
@@ -88,6 +88,7 @@ internal static class CampaignCheck
             int previous=1;
             for(int i=0;i<12000 && !d.Won && d.Health>0;i++)
             {
+                if (d.AwaitingRelic) d.ChooseRelic(0);
                 if (d.AwaitingBoon) d.ChooseBoon(b);
                 d.Step(Input(d));
                 if (d.Passing) { slides++; clean&=d.Shots.Count==0 && !d.Won; }

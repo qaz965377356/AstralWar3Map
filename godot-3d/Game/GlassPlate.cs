@@ -20,7 +20,11 @@ public partial class Arena
         async Task Next() => await ToSignal(RenderingServer.Singleton,RenderingServer.SignalName.FramePostDraw);
         async Task Until(int frame)
         {
-            while(Duel.Frame<frame && !Finished && !Duel.AwaitingBoon) await Next();
+            while(Duel.Frame<frame && !Finished && !Duel.AwaitingBoon)
+            {
+                if (Duel.AwaitingRelic) Pick(0);
+                await Next();
+            }
         }
         void Snap(string label,Image? image=null)
         {

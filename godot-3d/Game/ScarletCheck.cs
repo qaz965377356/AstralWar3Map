@@ -174,6 +174,24 @@ internal partial class ScarletCheck : Node
         int peak=0;
         while(!arena.Finished && physical++<9000)
         {
+            if (game.AwaitingRelic)
+            {
+                AllUp();
+                int tick=game.Frame;
+                await Frames(24);
+                Check(arena.Drafting && game.Frame==tick && game.Shots.Count==0,
+                      "relic draft suspends passage and input");
+                Shot("Relics");
+                if (!recording)
+                {
+                    var first=game.Offer(0);
+                    await Tap(Key.V);
+                    Check(!game.CanRedraw && first!=game.Offer(0), "fresh hand after redraw");
+                }
+                await Tap(Key.Key1);
+                Check(!arena.Drafting && game.Equipped!=Relic.None,"relic locked in");
+                continue;
+            }
             if (game.AwaitingBoon)
             {
                 AllUp();
@@ -305,6 +323,7 @@ internal partial class ScarletCheck : Node
             await Tap(Key.P);
             Check(arena.CheckpointPlan,"earned checkpoint across character changes");
             await Tap(Key.Key2);
+            if (arena.Duel.AwaitingRelic) await Tap(Key.Key1);
             await Tap(Key.L);
             Check(!arena.FocusLock,"free aim");
             await Tap(Key.L);

@@ -169,6 +169,7 @@ Check(cutTicks.SequenceEqual(new[] { 1, 17, 33, 49, 65 }), "moving Redwing combo
 
 ScarletCheck.Run(Check);
 CampaignCheck.Run(Check);
+RelicCheck.Run(Check);
 var assetsDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Game/Assets"));
 CelCheck.Run(assetsDir,Check);
 Console.WriteLine($"PASS {checks} checks, pure .NET, no engine");

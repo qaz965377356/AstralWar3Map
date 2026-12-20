@@ -267,7 +267,7 @@ internal partial class CombatVfx : Node3D
             float y = s.Friendly ? .97f + .16f*Mathf.Sin((s.Life+back)*.3f) : .34f;
             Vector3 p = At(s.Position-s.Velocity*(back/Duel.Hz),y);
             var v = At(s.Velocity).Normalized();
-            Color col = s.Friendly ? (d.Character == Hero.NineTail ? Lilac : Jade) :
+            Color col = s.RelicShot ? Gold : s.Friendly ? (d.Character == Hero.NineTail ? Lilac : Jade) :
                 s.Hue switch { 0=>Wine,3=>Jade,4=>new("fe2170"),_=>new("ff6825") };
             float size = s.Friendly ? .137f : s.Radius;
             if(s.Hue==2 && !s.Friendly)
@@ -296,6 +296,11 @@ internal partial class CombatVfx : Node3D
             if (s.Friendly || d.InWaves || s.Hue==1)
                 Needle(p-v*(s.Friendly ? .35f : .19f), -v, s.Friendly ? .76f : .42f, size*.6f, col);
             if (s.Friendly) Glow(p-v*.36f,.35f,accent,.91f);
+            if (s.RelicShot)
+            {
+                Star(p,.24f,Snow,.89f);
+                Bolt(p-v*.84f,p,.068f,Gold,.88f,.075f);
+            }
             if (s.Hue==4 && !s.Friendly)
             {
                 Needle(p,v,.64f,.085f,Gold);
@@ -357,6 +362,25 @@ internal partial class CombatVfx : Node3D
                 Glow(at,.21f,Gold,.7f);
             }
             Barrier(d,hero,face,accent);
+            // Hero-specific charges sit above the shoulders, separate from
+            // the gold stars circling the waist that empower Q.
+            for (int i=0;i<d.Stored;i++)
+            {
+                float a=face+Mathf.Pi+(i-1)*.96f;
+                var at=hero+Dir(a)*.84f+Vector3.Up*(1.43f+.16f*(i%2)+.075f*Mathf.Sin(clock*.086f+i));
+                if(d.Character==Hero.NineTail)
+                {
+                    Glow(at,.37f,Lilac,.92f);
+                    Needle(at,Vector3.Up+Dir(a)*.32f,.27f,.087f,Snow);
+                }
+                else
+                {
+                    var axis=Vector3.Up+Dir(a)*(d.Character==Hero.Redwing ? 1.55f : .43f);
+                    Facet(at,axis,.38f,.078f,accent,.97f,clock*.069f+i);
+                    Glow(at,.29f,accent,.62f);
+                }
+                Star(at,.14f,Snow,.9f);
+            }
             if (d.Veil) Ribbon(hero,1.65f,.31f,clock*.037f,Mathf.Tau,0,Lilac,.76f,.02f,.26f);
             if (d.Warning && d.Move == Pattern.Lance)
             {
@@ -399,6 +423,48 @@ internal partial class CombatVfx : Node3D
         var c=accent;
         switch(e.Kind)
         {
+            case Cue.Store:
+                Star(a+up*1.71f,.52f*fade,c,fade);
+                break;
+            case Cue.Unseal:
+                for(int i=0;i<e.Value;i++)
+                {
+                    var start=a+up*1.6f-Dir(yaw+(i-1)*.9f)*.8f;
+                    var end=b+up*(.81f+i*.13f);
+                    var sparkTip=start.Lerp(end,Mathf.Min(1,ease*1.55f));
+                    Bolt(start.Lerp(sparkTip,t),sparkTip,.115f*fade,c,fade,(i-1)*.45f);
+                    Star(sparkTip,.38f*fade,Snow,fade);
+                }
+                break;
+            case Cue.Prime:
+                // Both arcs use the very same centre/radius and fuse as the
+                // detonation test. Cool colours keep them distinct from tells.
+                Ribbon(a+up*.064f,r,.065f,0,Mathf.Tau,0,accent,.52f);
+                Ribbon(a+up*.085f,r*(1-t),.12f,t*4,Mathf.Tau,0,Gold,.82f);
+                for (int i=0;i<6;i++)
+                {
+                    var radial=Dir(i*Mathf.Tau/6+t*.79f);
+                    Star(a+radial*r+up*(.1f+.24f*t),.19f,Gold,.94f);
+                }
+                break;
+            case Cue.Burst:
+                Ribbon(a+up*.12f,r*ease,.31f,t,Mathf.Tau,0,c,fade);
+                Burst(a+up*.24f,t,r*.67f,20,c);
+                Glow(a+up*.41f,1.41f,Gold,fade*fade);
+                break;
+            case Cue.Resonate:
+                Ribbon(a+up*(1.2f+.54f*t),.57f,.09f,4*t,4.3f,.18f,Gold,fade);
+                break;
+            case Cue.Attune:
+            case Cue.Ascend:
+                for (int i=0;i<9;i++)
+                {
+                    var dir=Dir(Mathf.Tau*i/9+ease*1.25f);
+                    var p=a+dir*(.44f+r*fade*fade)+up*(.24f+1.34f*ease);
+                    Star(p,.32f,Gold,Mathf.Sin(t*Mathf.Pi));
+                    Needle(p,up,.32f*fade,.045f*fade,c);
+                }
+                break;
             case Cue.Cut:
                 if (fox)
                 {

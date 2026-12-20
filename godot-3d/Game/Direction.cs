@@ -60,6 +60,8 @@ public partial class Arena
                 if (e.Source is Skill.Cut or Skill.Frost or Skill.Guard)
                     hitWeapon.Strike(Duel.Frame,delta,e.Radius>.6f ? .95f : .59f,11);
                 if (e.Radius>.6f) CameraKick(e.Value>=155 ? .053f : .032f);
+                if (e.Radius>.6f && (Duel.Character!=Hero.NineTail || e.Source==Skill.Guard))
+                    Actor.Strike(Duel.Frame,e.Source,e.Source==Skill.Guard || e.Value>=170);
                 break;
             case Cue.Block:
                 blockedAt=Duel.Frame;
@@ -73,7 +75,9 @@ public partial class Arena
                 hitBody.Strike(Duel.Frame,-delta,Mathf.Clamp(.47f+e.Value*.025f,.61f,1.13f),e.Value>=14 ? 21 : 15);
                 CameraKick(e.Value>=14 ? .10f : .055f);
                 break;
-            case Cue.Shatter: case Cue.Perfect: CameraKick(.081f); break;
+            case Cue.Unseal: CameraKick(.048f); break;
+            case Cue.Shatter: CameraKick(Duel.InWaves ? .043f : .104f); break;
+            case Cue.Perfect: CameraKick(.087f); break;
             case Cue.Dive: case Cue.Crush: CameraKick(.066f); break;
             case Cue.Lance: CameraKick(.048f); break;
             case Cue.Cataclysm: CameraKick(.132f); break;
@@ -103,6 +107,7 @@ public partial class Arena
             }
         }
         hitBody.Apply(Actor.Model,Duel.Frame,.086f,.114f,.78f);
+        Actor.ApplyContact(Duel.Frame);
         Actor.Response.Drive(hitBody.Impulse(Duel.Frame),attackDir,hitWeapon.Impulse(Duel.Frame));
         Actor.Glow(hitBody.Flash(Duel.Frame),blockedAt>=HurtTick);
 
@@ -159,7 +164,7 @@ public partial class Arena
             scarlet.ResetPhysicsInterpolation();
         }
         magic.Present(Duel,fx.Accent);
-        if (Duel.AwaitingBoon || Finished)
+        if (Duel.AwaitingChoice || Finished)
         {
             Highlight=0;
             actionUntil=lockEnd=0;
@@ -168,9 +173,13 @@ public partial class Arena
             Actor.Trail?.SetTick(-1,0);
             Actor.HideEchoes();
             Actor.ResetToIdle();
-            Actor.SetPaused(Duel.AwaitingBoon);
-            scarlet.Pause(Duel.AwaitingBoon);
-            if (Duel.AwaitingBoon) magic.Reset(true);
+            Actor.SetPaused(Duel.AwaitingChoice);
+            scarlet.Pause(Duel.AwaitingChoice);
+            if (Duel.AwaitingChoice)
+            {
+                CancelPointer();
+                magic.Reset(true);
+            }
             if (Duel.Health==0) Actor.SetPaused(true);
         }
     }

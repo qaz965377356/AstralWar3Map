@@ -37,6 +37,11 @@ public sealed partial class Duel
 
     private void AdvanceFighter(Command input)
     {
+        if (Frame==detonateAt)
+        {
+            Detonate();
+            if (Won || AwaitingBoon || InWaves && Remaining==0) return;
+        }
         if (sustained)
         {
             if (input.Brace==true && guardEnd>=Frame)
@@ -137,6 +142,7 @@ public sealed partial class Duel
                 Burst(Facing * 3.05f, 9, false);
                 recovery = Frame + 8;
                 Emit(Cue.Dodge, Position, travelTo, .32f, 15);
+                LeaveBurst(Position,Skill.Dodge);
                 if (Blessing == Boon.Zephyr) Fire(LockAim(Skill.Dodge), 78, 0, 10.5f, Skill.Dodge);
                 break;
         }
@@ -159,6 +165,9 @@ public sealed partial class Duel
             {
                 Fire(cutFacing, 31, -.64f, target:lockOn);
                 Fire(cutFacing, 31, .64f, target:lockOn);
+                int sparks=Release(lockOn.Position,Skill.Cut);
+                for(int i=0;i<sparks;i++)
+                    Fire(cutFacing,37,(i%2==0 ? 1 : -1)*(.97f+i*.18f),13.7f,target:lockOn);
                 FinishChain();
             }
             return;
@@ -201,19 +210,20 @@ public sealed partial class Duel
     private void FinishChain()
     {
         Gain(1);
+        FourthHit();
         if (Inscription != Crest.Echo) return;
         ready[(int)Skill.Frost] -= 60;
         Fire(LockAim(Skill.Cut), 66, .5f, 12);
     }
 
-    private void Fire(Vector2 dir, int power, float angle, float speed = 12.5f, Skill source=Skill.Cut, Target? target=null)
+    private void Fire(Vector2 dir, int power, float angle, float speed = 12.5f, Skill source=Skill.Cut, Target? target=null, bool relic=false)
     {
         target??=Closest(Position);
         if(target==null) return;
         var heading = Turn(dir, angle);
         shots.Add(new(Position + heading * .36f, heading * speed, .16f, power, 75, true,
-            Hue: angle < 0 ? 1 : 0, Actor:target.Slot, Source:source));
-        Emit(Cue.Foxfire, Position, Position + heading, .3f, 10);
+            Hue: angle < 0 ? 1 : 0, Actor:target.Slot, Source:source,RelicShot:relic,CastFrame:Frame));
+        if (!relic) Emit(Cue.Foxfire, Position, Position + heading, .3f, 10);
     }
 
     private void Burst(Vector2 offset, int length, bool dash)
@@ -229,6 +239,8 @@ public sealed partial class Duel
     private void BeginDash()
     {
         poweredDash = Snow == 3;
+        refundCast=poweredDash && Equipped==Relic.Crescent ? Frame : 0;
+        if (Equipped==Relic.Starfall) Salvo(Ascended && poweredDash ? 5 : 2,18);
         if (poweredDash) Snow = 0;
         var focus = FanTarget(Facing,FoxReach);
         var rel = (focus?.Position ?? Position) - Position;
@@ -268,7 +280,15 @@ public sealed partial class Duel
             {
                 if (!poweredDash) Gain(1);
                 else (start, end, returnAt, echoPower) = (travelFrom, travelTo, Frame + 17, DashPower(145));
-                if (Character == Hero.Redwing) AddMark(2);
+                if (Character == Hero.Redwing)
+                {
+                    AddMark(2);
+                    int blades=Release(travelTo,Skill.Dash);
+                    if (blades>0)
+                        (start,end,returnAt,echoPower)=(travelFrom,travelTo,Frame+17,
+                            (poweredDash ? DashPower(145) : 0)+blades*63);
+                }
+                DashContact(travelStart);
             }
             struckSlots|=mask;
             DealTo(t,DashPower(poweredDash ? 170 : 88),36,poweredDash,Skill.Dash);
@@ -282,29 +302,34 @@ public sealed partial class Duel
         {
             var where = FanTarget(Facing,FoxReach)?.Position ?? Clamp(Position + Facing * 5f);
             lantern = where;
+            LeaveBurst(where,Skill.Frost);
             lanternPulses = 4;
             Emit(Cue.Frost, Position, where, FrostRange, 18);
             LanternPulse();
             return;
         }
         Emit(Cue.Frost, Position, Position + Facing, FrostRange, 22);
+        var focus=FanTarget(Facing,FrostRange);
+        LeaveBurst(focus?.Position ?? Clamp(Position+Facing*FrostRange),Skill.Frost);
         if (Character == Hero.CenJi)
         {
             shots.RemoveAll(s => !s.Friendly && Vector2.DistanceSquared(s.Position, Position) <= FrostRange * FrostRange &&
                 Vector2.Dot(s.Position - Position, Facing) >= Vector2.Distance(s.Position, Position) * Sweep);
         }
-        if (FanTarget(Facing, FrostRange)==null) return;
+        if (focus==null) return;
         Gain(1);
         if (Character == Hero.CenJi)
         {
+            int ice=Release(focus.Position,Skill.Frost);
             foreach (var t in targets)
-                if (InFan(t,Facing,FrostRange)) DealTo(t,143,118,true,Skill.Frost);
+                if (InFan(t,Facing,FrostRange)) DealTo(t,143+ice*39,118+ice*17,true,Skill.Frost);
         }
         else
         {
             int consume = Marks;
             marks = 0;
             if (consume == 6) Restore(6);
+            if (consume>=4) Store(consume==6 ? 2 : 1);
             foreach (var t in targets)
                 if (InFan(t,Facing,FrostRange)) DealTo(t,66+consume*33,28+consume*6,true,Skill.Frost);
         }
@@ -318,6 +343,7 @@ public sealed partial class Duel
         shots.RemoveAll(s => !s.Friendly && Vector2.Distance(s.Position, lantern) <= FrostRange);
         if (Closest(lantern) is not {} best || Vector2.Distance(best.Position,lantern)>FrostRange) return;
         if (lanternPulses == 3) Gain(1);
+        Store(1);
         foreach (var t in targets)
             if (Vector2.Distance(t.Position,lantern)<=FrostRange)
                 DealTo(t,62,20,lanternPulses==0,Skill.Frost);
@@ -332,7 +358,11 @@ public sealed partial class Duel
         float radius = Character switch { Hero.Redwing => 3.85f, Hero.NineTail => FoxReach, _ => EgretRadius };
         var nearest=Closest(center);
         Emit(Cue.Ring, center, nearest?.Position ?? center, radius, Character == Hero.CenJi ? 26 : 14, index);
-        if (index == 0) PurgeEnemyShots();
+        if (index == 0)
+        {
+            PurgeEnemyShots();
+            if (Blessing==Boon.Moon) Store(2);
+        }
         if (nearest==null || Vector2.Distance(nearest.Position, center) > radius) return;
         if (Character == Hero.NineTail)
         {

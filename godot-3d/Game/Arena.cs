@@ -49,6 +49,18 @@ public partial class Arena : Node3D
         private float speedBlend;
         private float strideWeight;
         private string actionNode = "";
+        private ContactBeat beat;
+        private float authoredSpeed=1, contactRate=1;
+        public void Strike(int tick,Skill skill,bool hard) => beat.Strike(tick,skill,hard);
+
+        public void ApplyContact(int tick)
+        {
+            if (actionNode=="") return;
+            float scale=beat.Rate(tick);
+            if (scale==contactRate) return;
+            contactRate=scale;
+            Tree.Set($"parameters/state_machine/{actionNode}/rate/scale",authoredSpeed*scale);
+        }
 
         public string ActiveClip => state == "Locomotion" ? locoLabel : state;
 
@@ -339,6 +351,7 @@ public partial class Arena : Node3D
                 Tree.Set("parameters/legs/blend_amount", 0f);
             }
             actionNode = "";
+            beat=default;
             Tree.Set("parameters/time_scale/scale", 1f);
             Tree.Set("parameters/state_machine/Locomotion/blend_position", 0f);
             Playback.Start("Locomotion", true);
@@ -371,12 +384,15 @@ public partial class Arena : Node3D
             }
         }
 
-        public void Trigger(string clip, bool restart = false, float speed = 1f)
+        public void Trigger(string clip, bool restart = false, float speed = 1f,Skill source=Skill.None)
         {
             if (!Motion.HasAnimation(clip)) return;
             if (state == clip && !restart) return;
             actionNode = restart && clip != "Guard" && actionNode == clip ? clip + "Repeat" : clip;
             state = clip;
+            beat.Begin(source);
+            contactRate=1;
+            authoredSpeed=speed;
             Tree.Set($"parameters/state_machine/{actionNode}/rate/scale", speed);
             Playback.Travel(actionNode);
         }
@@ -430,7 +446,7 @@ public partial class Arena : Node3D
     private bool normalCut, focusLock = true;
     private Cue special;
     internal bool Planning { get; private set; }
-    internal bool Drafting => Planning || Duel.AwaitingBoon;
+    internal bool Drafting => Planning || Duel.AwaitingChoice;
     internal int Highlight { get; private set; }
     internal bool Muted => sound.Muted;
     internal bool FocusLock => focusLock;
@@ -532,6 +548,15 @@ public partial class Arena : Node3D
             inscription = (Crest)index;
             Begin(true,resumeBoss);
         }
+        else if (Duel.ChooseRelic(index))
+        {
+            CancelPointer();
+            Actor.SetPaused(false);
+            scarlet.Pause(false);
+            request=Skill.None;
+            waitRelease=Input.IsMouseButtonPressed(MouseButton.Left);
+            Sync(false,false);
+        }
         else if (Duel.ChooseBoon((Boon)(index + 1)))
         {
             Actor.SetPaused(false);
@@ -543,6 +568,13 @@ public partial class Arena : Node3D
             sound.Scene(2);
             Sync(false, false, true);
         }
+    }
+
+    private void RedrawRelics()
+    {
+        if (!Duel.Redraw()) return;
+        Highlight=0;
+        sound.Menu();
     }
 
     private void Begin(bool challenge,bool checkpoint=false)
@@ -558,8 +590,12 @@ public partial class Arena : Node3D
     {
         CancelPointer();
         Duel.Emitted -= OnCue;
-        Duel = !challenge ? new Duel(true,hero) : Planning || checkpoint
-            ? Duel.Scarlet(hero,inscription,checkpoint && !Planning) : Duel.Campaign(hero,inscription);
+        // Enter retries the same build. A fresh crest chosen from the
+        // planning screen starts a new reward draw even at the checkpoint.
+        var retained=Duel.Character==hero && Duel.Inscription==inscription ? Duel.Equipped : Relic.None;
+        int seed=debugDriver ? 0 : System.Random.Shared.Next();
+        Duel = !challenge ? new Duel(true,hero) : Planning ? Duel.Scarlet(hero,inscription) :
+            checkpoint ? Duel.Checkpoint(hero,inscription,retained,seed) : Duel.Campaign(hero,inscription,seed);
         Duel.Emitted += OnCue;
         request = Skill.None;
         actionUntil = lockEnd = finale = IntroAge = 0;
@@ -642,12 +678,14 @@ public partial class Arena : Node3D
                     case Key.Tab: Choose(Duel.Character); break;
                     case Key.Escape when Planning: Choose(Duel.Character); break;
                     case Key.P when Planning && BossUnlocked: resumeBoss=!resumeBoss; sound.Menu(); break;
+                    case Key.V when Duel.AwaitingRelic: RedrawRelics(); break;
                     case Key.Key1: Pick(0); break;
                     case Key.Key2: Pick(1); break;
                     case Key.Key3: Pick(2); break;
                     case Key.Left: case Key.A: case Key.Up: Highlight = (Highlight + 2) % 3; break;
                     case Key.Right: case Key.D: case Key.Down: Highlight = (Highlight + 1) % 3; break;
-                    case Key.Enter: case Key.Space: Pick(Highlight); break;
+                    // A late dodge input must not accept a mid-fight reward.
+                    case Key.Enter: case Key.Space when Planning: Pick(Highlight); break;
                 }
             }
             else if (e is InputEventMouseMotion hover)
@@ -656,7 +694,10 @@ public partial class Arena : Node3D
                 if (index >= 0) Highlight = index;
             }
             else if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } selectCard)
-                Pick(hud.DraftHit(selectCard.Position));
+            {
+                if (Duel.AwaitingRelic && Hud.RedrawBox.HasPoint(selectCard.Position)) RedrawRelics();
+                else Pick(hud.DraftHit(selectCard.Position));
+            }
             hud.QueueRedraw();
             return;
         }
@@ -748,7 +789,7 @@ public partial class Arena : Node3D
         if (toastTicks>0) {toastTicks--;hud.QueueRedraw();}
         if (Choosing || Paused) return;
         if (Planning) { scarlet.Preview(); return; }
-        if (Duel.AwaitingBoon) return;
+        if (Duel.AwaitingChoice) return;
         if (Finished)
         {
             if (Duel.Challenge && finale < 110)
@@ -834,7 +875,7 @@ public partial class Arena : Node3D
             float fullRate = clipLen * Duel.Hz / frames;
             actionUntil = Duel.Frame + frames + (redwingCut || Duel.Challenge ? 0 : stage == 4 ? 10 : 6);
             float speed = redwingCut || Duel.Challenge ? fullRate : Mathf.Clamp(fullRate * .72f, 1.15f, 2.35f);
-            Actor.Trigger(clip, restart: true, speed: speed);
+            Actor.Trigger(clip, restart: true, speed: speed,source:Skill.Cut);
         }
         else if (cue.Kind is Cue.Frost or Cue.Ring or Cue.Dash or Cue.Perfect)
         {
@@ -847,7 +888,9 @@ public partial class Arena : Node3D
             actionUntil = Duel.Frame + span;
             lockEnd = Duel.Frame + Mathf.Min(14, span);
             cutYaw = Mathf.Atan2(Duel.Facing.X, Duel.Facing.Y);
-            Actor.Trigger(clip, restart: true, speed: (float)Actor.Motion.GetAnimation(clip).Length * Duel.Hz / span);
+            var source=cue.Kind switch {Cue.Perfect=>Skill.Guard,Cue.Dash=>Skill.Dash,
+                Cue.Frost=>Skill.Frost,_=>Skill.Egret};
+            Actor.Trigger(clip, restart: true, speed: (float)Actor.Motion.GetAnimation(clip).Length * Duel.Hz / span,source:source);
         }
         else if (cue.Kind == Cue.Dodge)
         {

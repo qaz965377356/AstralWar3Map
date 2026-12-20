@@ -82,7 +82,7 @@ public partial class Hud
                 Pattern.Spear=>"神枪「贯穿红夜」  ·  横向脱离",
                 Pattern.Lance=>"绯光贯影   /   右键迎击",
                 Pattern.Dive=>"狱棘夜袭   /   离开红圈",
-                Pattern.Broken=>"架势击破    ·    伤害 +40%",
+                Pattern.Broken=>$"架势击破    ·    伤害 +40%    {(d.MoveLength-d.MoveTick)/60f:F1} 秒",
                 Pattern.Arrival=>d.Phase==1 ? "蕾米莉亚   ·   斯卡蕾特" : "红 月 初 升",
                 _=>d.Flanks.Count>0 ? "蝠影夹击   /   侧移脱离" : Signs[(int)d.Move]
             };

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Core/Astral.Core.csproj" />
+    <Compile Include="../../../Tests/ScarletCheck.cs" Link="ScarletCheck.cs" />
+    <Compile Include="../../../Tests/CampaignCheck.cs" Link="CampaignCheck.cs" />
+  </ItemGroup>
+</Project>

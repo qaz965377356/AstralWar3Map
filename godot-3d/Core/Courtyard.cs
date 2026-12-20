@@ -33,7 +33,8 @@ public sealed partial class Target
 
 public sealed partial class Duel
 {
-    public const int PassageTicks = 99;
+    public const int PassageTicks = 78;
+    public const int RelicReveal = 34;
     private int roomStart, advanceAt, signalReady;
     public bool InWaves => Wave != 0;
     public int Wave { get; private set; }
@@ -52,11 +53,11 @@ public sealed partial class Duel
         }
     }
 
-    public static Duel Campaign(Hero hero, Crest crest)
+    public static Duel Campaign(Hero hero, Crest crest, int seed=0)
     {
         var d=new Duel(character:hero)
         {
-            Challenge=true, Inscription=crest, Position=new(0,2.1f), Snow=crest==Crest.Comet ? 3 : 0
+            Challenge=true, Inscription=crest, RunSeed=seed, Position=new(0,2.1f), Snow=crest==Crest.Comet ? 3 : 0
         };
         d.OpenRoom(1);
         return d;
@@ -125,7 +126,10 @@ public sealed partial class Duel
         if (Frame>0) Restore(index==0 ? 32 : 14);
         void Add(Foe kind,float x,float y,int wait)
         {
-            int hp=kind switch { Foe.Wing=>475, Foe.Bell=>655, _=>1760 };
+            // Give the opening fan time to fire even when a full ultimate
+            // catches all three wings. The second room keeps its mixed pack.
+            int hp=kind switch { Foe.Wing=>index==1 ? 665 : 475,
+                Foe.Bell=>index==1 ? 1010 : 655, _=>1760 };
             var pos=new Vector2(x,y);
             targets.Add(new(pos,false,hp) { Slot=targets.Count, Species=kind, Started=Frame,
                 From=pos, To=pos, NextAttack=Frame+wait, Heading=Direction(Position-pos,Vector2.UnitY) });
@@ -135,7 +139,7 @@ public sealed partial class Duel
             Add(Foe.Wing,0,-.68f,54);
             Add(Foe.Wing,-3.18f,-2.15f,128);
             Add(Foe.Wing,3.18f,-2.15f,172);
-            Add(Foe.Bell,0,-5.05f,89);
+            Add(Foe.Bell,0,-5.65f,74);
         }
         else if (index==2)
         {
@@ -170,6 +174,8 @@ public sealed partial class Duel
         {
             // A single, bounded transition; the next room cannot inherit attacks,
             // queued inputs or a stale slot from the previous group.
+            if (Wave==1 && PassageLeft==PassageTicks-RelicReveal && Equipped==Relic.None)
+                OfferRelics();
             if (Frame>=advanceAt) OpenRoom(Wave==1 ? 2 : 0);
             return;
         }
@@ -212,6 +218,8 @@ public sealed partial class Duel
         ResetHazards();
         advanceAt=Frame+PassageTicks;
         Emit(Cue.Passage,Position,Position,2,54,Wave);
+        if (Wave==2 && Equipped!=Relic.None)
+            Emit(Cue.Ascend,Position,Position,2.2f,60,(int)Equipped);
     }
 
     private void ImpactMinion(Target f,int poise,bool heavy)
@@ -235,6 +243,7 @@ public sealed partial class Duel
             f.StunReady=f.Until+84;
             f.NextAttack=f.Until+30;
             Emit(Cue.Shatter,f.Position,Position,f.BodyRadius*1.44f,20,0,f.Slot);
+            OnBreak(false);
         }
         if (f.Winding || f.DashEnd>Frame) return;
         float kick=(heavy ? .114f : .031f)*(f.Species==Foe.Marshal ? .38f : 1);

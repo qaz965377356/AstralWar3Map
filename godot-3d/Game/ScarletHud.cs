@@ -49,6 +49,15 @@ public partial class Hud
     private Vector2 woundDirection;
     private static readonly Rect2[] Opening = [new(79,392,560,80),new(79,482,560,80),new(79,572,560,80)];
     private static readonly Rect2[] Mid = [new(184,277,340,292), new(550,277,340,292), new(916,277,340,292)];
+    internal static readonly Rect2 RedrawBox=new(585,595,270,48);
+    private static readonly string[] StoredName=["冰棱","蝶刃","狐焰"];
+    private static readonly string[] StoreRule=[
+        "完美格挡收冰棱，专属技命中时释放",
+        "引爆四枚以上蝶印，下一次 Q 命中追加回斩",
+        "花阵命中蓄狐焰，普攻第四段追加追踪弹"
+    ];
+    private static readonly string[] BoonRule=["成功闪身蓄一层","终式起手蓄两层","受到伤害蓄一层"];
+    private int procAt=-100,releaseAt=-100,lastSpent;
 
     public int DraftHit(Vector2 p)
     {
@@ -65,6 +74,7 @@ public partial class Hud
         System.Array.Clear(lagHp);
         System.Array.Clear(touched);
         blockAt=-100;
+        procAt=releaseAt=-100;
         scar = 1;
         hover = -1;
     }
@@ -72,6 +82,8 @@ public partial class Hud
     internal void Notify(Effect e)
     {
         var d = Arena.Duel;
+        if (e.Kind==Cue.Resonate) procAt=d.Frame;
+        if (e.Kind==Cue.Unseal) { releaseAt=d.Frame; lastSpent=e.Value; }
         if (e.Kind==Cue.Block) blockAt=d.Frame;
         if (e.Kind is Cue.Hit or Cue.Hurt or Cue.Heal)
         {
@@ -118,14 +130,16 @@ public partial class Hud
         string note = e.Kind switch
         {
             Cue.Perfect => "完美反击",
-            Cue.Shatter => d.InWaves ? "击破架势  ·  硬直" : "破防  ·  伤害 +40%",
+            Cue.Shatter => d.InWaves ? "击破架势  ·  硬直" : d.Cooldown(Skill.Frost)==0
+                ? $"破防  ·  按 {Arena.SignatureKey} 追击" : $"破防  ·  {Arena.SignatureKey} 冷却减 2.5 秒",
+            Cue.Pressure => "夹击逼近  ·  破防打断",
             Cue.Block => "格挡  ·  减伤",
             Cue.Charge => "星辉已满  ·  Q 强化",
             Cue.Graze => "擦弹  +1",
             Cue.Evade => "闪身  +1",
             _ => ""
         };
-        if (note.Length > 0 && (d.Frame-called > 18 || e.Kind is Cue.Perfect or Cue.Shatter or Cue.Charge))
+        if (note.Length > 0 && (d.Frame-called > 18 || e.Kind is Cue.Perfect or Cue.Shatter or Cue.Charge or Cue.Pressure))
         {
             callout = note;
             called = d.Frame;
@@ -200,9 +214,91 @@ public partial class Hud
         }
     }
 
+    private void DrawRelicDraft(Duel d)
+    {
+        int h=(int)d.Character;
+        var tone=Tones[h];
+        DrawRect(new(0,0,1440,810),new("060c1ce8"));
+        Rule(365,541,133,Brass);
+        Rule(899,1075,133,Brass);
+        Center("S T A R F A L L     /     "+Crests[(int)d.Inscription],720,139,16,Gold);
+        Center(d.InWaves ? "回廊遗珍" : "首领遗珍",720,203,49,White,title);
+        Center(d.InWaves ? "选择一件遗珍，击败第二波敌人后自动进阶" : "首领重试点  ·  所选遗珍直接进阶",
+            720,242,19,Paper,body,840);
+        for (int i=0;i<3;i++)
+        {
+            var r=Relics.Get(d.Offer(i));
+            var b=Mid[i];
+            var p=b.GetCenter();
+            bool on=Arena.Highlight==i;
+            bool linked=r.Family==d.Inscription;
+            Color ink=on ? Gold : linked ? tone : Muted;
+            Facet(b.Position.X,b.Position.Y,b.Size.X,b.Size.Y,23,on ? new("38283a") : new("111c30"),ink);
+            Facet(b.Position.X+7,b.Position.Y+7,b.Size.X-14,b.Size.Y-14,18,new Color(ink,.025f),new Color(ink,.35f));
+            var icon=p+Vector2.Up*73;
+            DrawCircle(icon,34,Navy);
+            Rim(icon,34,ink); Rim(icon,30,new Color(ink,.39f));
+            Icon(icon,r.Id switch
+            {
+                Relic.Riposte=>2,Relic.Bell=>4,Relic.Mist=>5,Relic.Afterglow=>3,
+                Relic.TwinStars=>1,Relic.Starfall=>4,Relic.Wake=>5,Relic.Crescent=>1,_=>0
+            },21,ink);
+            if (on)
+            {
+                FeatherPair(icon+Vector2.Left*33,-1,29,ink);
+                FeatherPair(icon+Vector2.Right*33,1,29,ink);
+            }
+            Center("0"+(i+1),p.X-127,p.Y-103,17,ink,latin,50);
+            Center(linked ? "星印契合" : Crests[(int)r.Family],p.X+101,p.Y-103,15,linked ? Gold : Muted,body,104);
+            Center(r.Name,p.X,p.Y-1,29,White,title,310);
+            Center(RelicTrigger(r,d.Character),p.X,p.Y+35,16,ink,body,310);
+            Center(r.Effect.Replace("专属蓄力",StoredName[h]),p.X,p.Y+64,17,Paper,body,310);
+            Rule(p.X-118,p.X+118,p.Y+82,new Color(ink,.62f));
+            Center("进阶  ·  "+r.Ascension.Replace("专属蓄力",StoredName[h]),p.X,p.Y+113,15,Gold,body,312);
+        }
+        var refresh=RedrawBox;
+        Facet(refresh.Position.X,refresh.Position.Y,refresh.Size.X,refresh.Size.Y,14,Navy,d.CanRedraw ? Gold : Slate);
+        Center(d.CanRedraw ? "V    换一组   ·   1 次" : "已换一组",720,626,18,d.CanRedraw ? Gold : Muted);
+        Center(StoreRule[h],720,692,18,tone,body,850);
+        Center("战斗暂停中     /     1  2  3  选取     ·     方向键切换     ·     Enter  确定",720,737,16,Muted,body,830);
+    }
+
+    private static string RelicTrigger(RelicRule rule,Hero hero) =>
+        hero==Hero.NineTail && rule.Id is (Relic.TwinStars or Relic.Weave)
+            ? "普攻第四段锁定目标" : rule.Trigger;
+
+    private void DrawBuild(Duel d,int h)
+    {
+        if (d.Passing || Arena.Finished || Arena.Paused) return;
+        var accent=Tones[h];
+        float y=Arena.Detailed ? 656 : 673;
+        bool spent=d.Frame-releaseAt<24 && d.Stored==0;
+        string spend=d.Stored==0
+            ? h==0 ? "完美格挡蓄力" : h==1 ? "引爆四印蓄力" : "花阵命中蓄力"
+            : h==0 ? Arena.SignatureKey+" 扇扫释放" : h==1 ? "Q 命中回斩" : "第四击追射";
+        Facet(34,y-26,289,37,11,new("09132add"),new Color(accent,.54f));
+        Text(StoredName[h],51,y,17,accent);
+        for(int i=0;i<Duel.Capacity;i++)
+        {
+            var c=new Vector2(115+24*i,y-7);
+            bool lit=spent && i<lastSpent;
+            Gem(c,9,i<d.Stored || lit ? Gold : Slate);
+            Gem(c,5,i<d.Stored ? accent : lit ? Paper : Navy);
+        }
+        Center(spent ? $"释放 {lastSpent} 层" : spend,247,y,16,d.Stored>0 || spent ? Gold : Muted,body,125);
+        if (d.Equipped==Relic.None) return;
+        var rule=Relics.Get(d.Equipped);
+        bool triggered=d.Frame-procAt<30;
+        string state=triggered ? "触发" : d.Ascended ? "进阶" : "已装备";
+        Facet(34,y-65,289,34,10,triggered ? new("56313bf0") : Deep,triggered ? Gold : Line);
+        Text(rule.Name,51,y-42,16,Gold);
+        Center(state+"  ·  "+d.RelicTriggers+" 次",231,y-42,15,triggered ? Paper : Muted,body,158);
+    }
+
     private void DrawDraft()
     {
         var d=Arena.Duel;
+        if (d.AwaitingRelic) { DrawRelicDraft(d); return; }
         if (Arena.Planning)
         {
             DrawTextureRect(shade,new(0,0,1032,810),false);
@@ -212,6 +308,7 @@ public partial class Hud
             Text(Names[(int)d.Character],76,146,52,White,title);
             Text(Style[(int)d.Character],341,138,19,Tones[(int)d.Character]);
             TechniqueList(80,193,(int)d.Character);
+            Text(StoreRule[(int)d.Character],80,342,15,Tones[(int)d.Character]);
             Text("选择起始星印",80,370,22,Gold);
             Text(Arena.CursorDrive ? "F2  鼠标移动  ·  Q W R" : "F2  WASD 移动  ·  Q F R",427,369,16,Muted);
             for (int i=0;i<3;i++)
@@ -230,7 +327,7 @@ public partial class Hud
                 Text(KeyText(CrestRules[i]),pos.X+84,pos.Y+61,16,on ? White : Muted);
                 Text("0"+(i+1),pos.X+506,pos.Y+31,17,tone,latin);
             }
-            Text(Arena.CheckpointPlan ? "首领重试点     /     直接挑战蕾米莉亚" : "暮色回廊     /     庭院两战     ·     红月双阶段",81,694,18,White);
+            Text(Arena.CheckpointPlan ? "首领重试点     /     直接选择进阶遗珍" : "首战选遗珍     /     次战进阶     /     半血获祝福",81,694,18,White);
             Text("1 / 2 / 3  选印出战      Enter  确定      Tab  返回选人",81,729,16,Muted);
             if (Arena.BossUnlocked) Text(Arena.CheckpointPlan ? "P   切换至完整关卡" : "P   切换至首领重试点",81,763,16,Gold);
             Facet(816,651,452,102,18,new("180f20e2"),new("b88b73"));
@@ -266,8 +363,9 @@ public partial class Hud
             FeatherPair(icon+Vector2.Right*49,1,36,color);
             Icon(icon,i==0 ? 5 : i==1 ? 4 : 2,31,color);
             Center(Gifts[i],p.X,p.Y+8,32,White,title);
-            Center(GiftRules[i][0],p.X,p.Y+48,18,color);
-            Center(GiftRules[i][1],p.X,p.Y+76,17,Muted);
+            Center(GiftRules[i][0],p.X,p.Y+36,17,color);
+            Center(GiftRules[i][1],p.X,p.Y+61,16,Muted);
+            Center(BoonRule[i]+StoredName[(int)d.Character],p.X,p.Y+88,16,Tones[(int)d.Character]);
             Rule(p.X-98,p.X-32,p.Y+113,new Color(color,.56f));
             Rule(p.X+32,p.X+98,p.Y+113,new Color(color,.56f));
             Center($"0{i+1}",p.X,p.Y+119,18,color,latin);
@@ -352,7 +450,7 @@ public partial class Hud
             DrawStringOutline(body,new(67,237),"连 击",HorizontalAlignment.Left,-1,16,4,Deep);
             Text("连 击",67,237,16,White);
         }
-        if (tick-called<52 && !Arena.Finished && (Arena.Detailed || callout.StartsWith("破防") || callout=="完美反击"))
+        if (tick-called<52 && !Arena.Finished && (Arena.Detailed || callout.StartsWith("破防") || callout.StartsWith("夹击") || callout=="完美反击"))
         {
             float f=1-Mathf.SmoothStep(40,61,tick-called);
             Facet(601,609,238,33,13,new Color(Deep,f*.89f),new Color(Brass,f*.54f));
@@ -366,6 +464,7 @@ public partial class Hud
             TechniqueBar(d,hero,tick);
         }
         else NocturneBar(d,hero,tick);
+        DrawBuild(d,hero);
         if (d.Passing || (d.RoomTick<16 && d.Frame>16))
         {
             float fade=d.Passing ? Mathf.SmoothStep(0,18,18-d.PassageLeft) : 1-Mathf.SmoothStep(0,16,d.RoomTick);
@@ -420,8 +519,11 @@ public partial class Hud
                 var at=new Vector2(720,362)+new Vector2(Mathf.Cos(theta)*(280+t*.62f),Mathf.Sin(theta)*(86+t*.31f));
                 Gem(at,(q%3==0 ? 4 : 2)*ink,new Color(Gold,ink*.77f));
             }
-            Center(gate ? "回 廊 肃 清" : "红 月 将 至",720,356,34,new Color(White,ink),title);
-            Center(gate ? "生命回复 14    ·    技能冷却重置" : "生命回复 32    ·    已解锁首领重试点",720,397,18,new Color(Gold,ink));
+            var gift=d.Equipped==Relic.None ? null : Relics.Get(d.Equipped);
+            Center(gift==null ? "回 廊 肃 清" : gift.Name+(gate ? "  ·  已获得" : "  ·  已进阶"),
+                   720,356,32,new Color(White,ink),title);
+            Center(gift==null ? "选择遗珍，带入下一战" : gate ? "生命回复 14    ·    技能冷却重置" :
+                gift.Ascension.Replace("专属蓄力",StoredName[(int)d.Character]),720,397,18,new Color(Gold,ink));
             return;
         }
         if (d.RoomTick<218 && Arena.Detailed)
@@ -496,7 +598,7 @@ public partial class Hud
             Pattern.Spiral => "顺着空隙移动",
             Pattern.Rosette => "穿过红环  ·  格挡或闪避",
             Pattern.Spear => "横向脱离  ·  无法格挡",
-            Pattern.Broken => "伤害提高 40%",
+            Pattern.Broken => $"增伤 40%   {(d.MoveLength-d.MoveTick)/60f:F1} 秒",
             Pattern.Arrival => "第四击、擦弹蓄星，满星按 Q",
             _ => ""
         };
@@ -520,14 +622,23 @@ public partial class Hud
         int hero=(int)d.Character;
         if (Arena.Paused)
         {
-            TechniqueList(470,342,hero);
+            TechniqueList(470,322,hero);
+            Center(StoreRule[hero],720,470,16,Tones[hero],body,632);
             Center(Arena.CursorDrive ? "左键点地移动  ·  点敌追击  ·  右键格挡  ·  空格闪避" :
                 "WASD 移动  ·  左键连击  ·  右键格挡  ·  空格闪避",720,496,17,Paper,null,610);
-            Center("F2  切换键位    F8  抗锯齿    F11  全屏    H  界面    M  静音",720,535,16,Muted,null,620);
+            if (d.Equipped!=Relic.None)
+            {
+                var r=Relics.Get(d.Equipped);
+                Center($"{r.Name}  ·  {RelicTrigger(r,d.Character)}，{r.Effect}".Replace("专属蓄力",StoredName[hero]),720,523,16,Gold,body,638);
+                Center(d.Ascended ? "进阶  ·  "+r.Ascension.Replace("专属蓄力",StoredName[hero]) : "下一战结束后进阶",720,546,15,Muted);
+            }
+            else Center("F2  切换键位    F8  抗锯齿    F11  全屏    H  界面    M  静音",720,535,16,Muted,null,620);
         }
         else
         {
             Center($"{Names[hero]}    /    {Crests[(int)d.Inscription]}    { (d.Blessing==Boon.None ? "" : "·   "+Gifts[(int)d.Blessing-1]) }",720,339,21,Gold);
+            if (d.Equipped!=Relic.None)
+                Center($"{Relics.Get(d.Equipped).Name}  ·  触发 {d.RelicTriggers} 次      {StoredName[hero]}  ·  释放 {d.Releases} 次",720,374,17,Tones[hero],body,610);
             string[] captions=["用时","最高连击","完美反击","擦弹"];
             string[] scores=[$"{d.Frame/3600:00}:{d.Frame/60%60:00}", $"{d.MaxCombo}", $"{d.Parries}", $"{d.Grazes}"];
             for (int i=0;i<4;i++)

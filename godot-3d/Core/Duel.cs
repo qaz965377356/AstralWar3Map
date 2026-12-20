@@ -9,7 +9,8 @@ public enum Cue
     Cut, Dash, Return, Guard, Counter, Frost, Ring, Dodge, Warning, Strike, Death,
     Hit, Hurt, Heal, Graze, Shatter, Volley, Lance, Dive, Bloom, Awake, Victory,
     Windup, Seal, Foxfire, Charge, Evade, Perfect, Cataclysm, BloodRing, Call,
-    Signal, Swoop, Barrage, Crush, Vanish, Passage, Arrive, Block
+    Signal, Swoop, Barrage, Crush, Vanish, Passage, Arrive, Block,
+    Store, Unseal, Attune, Ascend, Resonate, Prime, Burst, Pressure
 }
 public readonly record struct Effect(Cue Kind, Vector2 From, Vector2 To, float Radius, int Frames,
     int Value = 0, int Actor = -1, Skill Source = Skill.None);
@@ -76,9 +77,9 @@ public sealed partial class Duel
 
     public void Step(Command input)
     {
-        if (Health <= 0 || Won || AwaitingBoon) return;
+        if (Health <= 0 || Won || AwaitingChoice) return;
         Frame++;
-        if (Challenge) { StepScarlet(input); return; }
+        if (Challenge) { StepScarlet(input); ResolveBuild(); return; }
         if (input.Aim.LengthSquared() > .0001f && !Guarding) Facing = Vector2.Normalize(input.Aim);
         var move = input.Move;
         if (move.LengthSquared() > 1) move = Vector2.Normalize(move);

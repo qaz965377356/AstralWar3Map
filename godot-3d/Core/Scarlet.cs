@@ -7,7 +7,7 @@ public enum Boon { None, Zephyr, Moon, Ember }
 public enum Pattern { Arrival, Lance, Rosette, Dive, Spiral, Glide, Broken, Eclipse, Fallen, Spear }
 public readonly record struct Shot(Vector2 Position, Vector2 Velocity, float Radius, int Power,
     int Life, bool Friendly = false, bool Grazed = false, int Hue = 0,
-    int Actor = 0, Skill Source = Skill.None);
+    int Actor = 0, Skill Source = Skill.None, bool RelicShot = false, int CastFrame = 0);
 
 // One 60 Hz simulation owns both the tell and its eventual footprint. No timers run
 // in the view, so suspending for a draft or losing focus cannot advance an attack.
@@ -71,6 +71,7 @@ public sealed partial class Duel
     public int Received { get; private set; }
     private Target Queen => targets[0];
     private int lastHit, streak;
+    private bool pressed;
 
     public bool ChooseBoon(Boon pick)
     {
@@ -222,6 +223,18 @@ public sealed partial class Duel
             return;
         }
         bool late = Phase == 2;
+        // A final, fully telegraphed pincer near the break threshold. Never
+        // stack it on an active tell. Breaking stance clears its pending shot.
+        if (!pressed && Move==Pattern.Glide && t==2 && Queen.Stagger>=Poise*2/3 && flanks.Count==0)
+        {
+            int before=flanks.Count;
+            Pin(moveIndex%2==0 ? -1 : 1,late ? 53 : 63,3);
+            if (flanks.Count!=before)
+            {
+                pressed=true;
+                Emit(Cue.Pressure,Queen.Position,Position,1.2f,30);
+            }
+        }
         if (Move==Pattern.Rosette && t==21 || Move==Pattern.Dive && t==14 || Move==Pattern.Spiral && t==29)
             Pin(moveIndex%2==0 ? 1 : -1,late ? 39 : 51,late ? 5 : 3);
         if (late && (Move==Pattern.Spear && t==54 || Move==Pattern.Spiral && t==81 || Move==Pattern.Lance && t==8))
@@ -324,7 +337,8 @@ public sealed partial class Duel
             var dist = SegmentDistance(s.Friendly ? actor.Position : Position, s.Position, p);
             if (s.Friendly && dist <= actor.BodyRadius + s.Radius)
             {
-                DealTo(actor, s.Power, 5, s.Power >= 60, s.Source);
+                if (s.Source==Skill.Dash) DashContact(s.CastFrame);
+                DealTo(actor, s.Power, 5, s.Power >= 60, s.Source,s.RelicShot);
                 if (Won || AwaitingBoon) return;
                 continue;
             }
@@ -345,6 +359,7 @@ public sealed partial class Duel
                         nextGraze = Frame + 38;
                         Grazes++;
                         Gain(1);
+                        NearMiss();
                         Emit(Cue.Graze, Position, p, .65f, 20);
                     }
                 }
@@ -376,6 +391,8 @@ public sealed partial class Duel
             {
                 dodgedAt = evadeEnd;
                 Gain(1);
+                NearMiss();
+                if (Blessing==Boon.Zephyr) Store(1);
                 Emit(Cue.Evade, Position, source.Position, 1f, 22);
             }
             return;
@@ -394,6 +411,7 @@ public sealed partial class Duel
                 if (Inscription == Crest.Mirror) Restore(10);
                 var victim = source.Health > 0 ? source : Closest(Position);
                 Emit(Cue.Perfect, Position, source.Position, 1, 22);
+                OnCounter();
                 if (victim==null) return;
                 Emit(Cue.Counter, Position, victim.Position, .28f, 18);
                 if (Character == Hero.Redwing) AddMark(3);
@@ -409,12 +427,16 @@ public sealed partial class Duel
         Health = Math.Max(0, Health - amount);
         streak = 0;
         Emit(Cue.Hurt, Position, Position+toward, .85f, 15, amount, source.Slot);
-        if (Health != 0) return;
+        if (Health != 0)
+        {
+            if (Blessing==Boon.Ember) Store(1);
+            return;
+        }
         ResetHazards();
         Emit(Cue.Death, Position, Position, 0, 0);
     }
 
-    private void DealTo(Target target, int power, int stagger, bool heavy, Skill source)
+    private void DealTo(Target target, int power, int stagger, bool heavy, Skill source, bool relic=false)
     {
         if (Won || AwaitingBoon || Health == 0 || target.Health <= 0) return;
         if (Move == Pattern.Broken) power = power * 14 / 10;
@@ -422,6 +444,7 @@ public sealed partial class Duel
         int floor = target.Boss && Phase == 1 ? target.MaxHealth / 2 : 0;
         int actual = Math.Min(power, target.Health - floor);
         target.Health -= actual;
+        if (relic) RelicDamage+=actual;
         TotalHits++;
         streak = Combo + 1;
         MaxCombo = Math.Max(streak, MaxCombo);
@@ -444,14 +467,18 @@ public sealed partial class Duel
         Queen.Stagger += stagger;
         if (Queen.Stagger < Poise) return;
         Breaks++;
+        pressed=false;
         Queen.Stagger = 0;
         flanks.Clear();
         SetPattern(Pattern.Broken, Phase==1 ? 96 : 79);
+        OnBreak(true);
         Emit(Cue.Shatter, Queen.Position, Queen.Position, 2.1f, 32);
     }
 
     private void ResetHazards()
     {
+        ClearBuildActions();
+        pressed=false;
         shots.Clear();
         flanks.Clear();
         guardEnd = evadeEnd = immunity = shieldUntil = travelEnd = recovery = 0;

@@ -7,4 +7,5 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../Core/Astral.Core.csproj" /></ItemGroup>
   <ItemGroup><Compile Include="../Game/CelSurface.cs" Link="CelSurface.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../Game/ContactBeat.cs" Link="ContactBeat.cs" /></ItemGroup>
 </Project>

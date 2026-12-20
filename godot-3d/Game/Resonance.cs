@@ -126,6 +126,18 @@ internal partial class Resonance : Node
         bool blade=hero==Hero.Redwing;
         switch(fx.Kind)
         {
+            case Cue.Store:
+                Note("Chime",-19,fx.Value switch {1=>.94f,2=>1.18f,_=>1.41f});
+                break;
+            case Cue.Unseal:
+                Note(fox ? "Lotus" : blade ? "Butterfly" : "BreakFrost",-14f,1.24f-.09f*fx.Value);
+                Note("Release",-16,1.39f);
+                break;
+            case Cue.Resonate: Note("Wisp",-19,1.33f,12);break;
+            case Cue.Attune: Note("Mirror",-14,1.16f);break;
+            case Cue.Ascend: Note("Oath",-14,1.29f);break;
+            case Cue.Prime: Note("Silk",-21,.92f,14);break;
+            case Cue.Burst: Note("Impact",-17,1.17f,12);break;
             case Cue.Cut:
                 float pitch=fx.Value switch {2=>1.064f,3=>1.129f,4=>.874f,_=>.978f};
                 Note(fox ? "DrawFox" : blade ? "DrawBlade" : "DrawSilk",fx.Value==4 ? -15.3f : -17.1f,pitch);
@@ -134,6 +146,11 @@ internal partial class Resonance : Node
                 if (!fox) Note("Wisp",-23,1.15f,8);
                 break;
             case Cue.Hit:
+                if (fx.Source==Skill.None)
+                {
+                    Note("OrbBite",-19,1.31f,6);
+                    break;
+                }
                 if (frame-contactAt<3) break;
                 contactAt=frame;
                 bool heavy=fx.Radius>.6f;
@@ -164,7 +181,10 @@ internal partial class Resonance : Node
             case Cue.Graze: case Cue.Evade: Note("Chime",-22,1.47f,9);break;
             case Cue.Charge: Note("Chime",-16,1.22f);break;
             case Cue.Perfect: Note("FocusParry",-7.8f);break;
-            case Cue.Shatter: Note("CrackGuard",fx.Actor<0 ? -10.4f : -15,.92f,13);break;
+            case Cue.Shatter:
+                Note("CrackGuard",fx.Actor<0 ? -10.4f : -15,.92f,13);
+                if(fx.Actor<0) Note("Crack",-13.4f,.82f);
+                break;
             case Cue.Signal: Note("RushWind",-19,fx.Value==(int)Intent.Slam ? .72f : 1.19f,17);break;
             case Cue.Swoop: Note("Gale",-17,fx.Value==(int)Intent.Cleave ? .76f : 1.12f);break;
             case Cue.Barrage: Note("Wisp",-16,.89f);break;
