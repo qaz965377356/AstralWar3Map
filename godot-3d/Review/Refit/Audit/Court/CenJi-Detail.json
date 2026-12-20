@@ -1,0 +1,85 @@
+{
+  "hero": "CenJi",
+  "mesh": "CenJiBattle",
+  "triangles": 148294,
+  "joints": 34,
+  "clips": {
+    "Idle": {
+      "intervals": 96,
+      "min_z": -1e-05,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0009,
+      "contact_frames_checked": 97
+    },
+    "Walk": {
+      "intervals": 28,
+      "min_z": -8e-05,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 29,
+      "half_frame_samples": 28,
+      "support_mm": 0.0022
+    },
+    "Run": {
+      "intervals": 20,
+      "min_z": -0.00055,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 21,
+      "support_mm": 3.6322
+    },
+    "Dodge": {
+      "intervals": 22,
+      "min_z": -1e-05,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0009,
+      "contact_frames_checked": 23
+    },
+    "Guard": {
+      "intervals": 32,
+      "min_z": -1e-05,
+      "seam_max": 0.0,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 33
+    },
+    "Slash1": {
+      "intervals": 18,
+      "min_z": -1e-05,
+      "seam_max": 1.7702683,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 19,
+      "step_lift_mm": 87.147,
+      "planted_slip_mm": 0.13
+    },
+    "Slash2": {
+      "intervals": 18,
+      "min_z": -1e-05,
+      "seam_max": 2.0288615,
+      "max_local_offset_mm": 0.0007,
+      "contact_frames_checked": 19,
+      "step_lift_mm": 86.228,
+      "planted_slip_mm": 0.48,
+      "combo_splice_mm": 0.0
+    },
+    "Slash3": {
+      "intervals": 20,
+      "min_z": -1e-05,
+      "seam_max": 0.6526867,
+      "max_local_offset_mm": 0.0009,
+      "contact_frames_checked": 21,
+      "step_lift_mm": 86.782,
+      "planted_slip_mm": 0.19,
+      "combo_splice_mm": 0.0
+    },
+    "Slash4": {
+      "intervals": 24,
+      "min_z": -1e-05,
+      "seam_max": 0.7766951,
+      "max_local_offset_mm": 0.0008,
+      "contact_frames_checked": 25,
+      "step_lift_mm": 86.994,
+      "planted_slip_mm": 0.675,
+      "combo_splice_mm": 0.0
+    }
+  }
+}

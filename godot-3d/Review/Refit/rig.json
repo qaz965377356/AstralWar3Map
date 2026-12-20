@@ -1,0 +1,52 @@
+{
+  "baseline": "83bf4d6167bf6cb487ac5fab99a77dc04aae66c5",
+  "CenJiBattle.glb": {
+    "bones": 34,
+    "channels": {
+      "Dodge": 102,
+      "Guard": 102,
+      "Idle": 102,
+      "Run": 102,
+      "Slash1": 102,
+      "Slash2": 102,
+      "Slash3": 102,
+      "Slash4": 102,
+      "Walk": 102
+    },
+    "identical_streams": 926,
+    "CenJiBattle": {
+      "checked": 2360,
+      "chart_rms_mm": 0.1054,
+      "corner_delta_mm": [
+        37.8821,
+        0.0043,
+        0.0264
+      ]
+    },
+    "CenJiField": {
+      "checked": 479,
+      "chart_rms_mm": 0.0765,
+      "corner_delta_mm": [
+        37.8821,
+        0.0043,
+        0.0264
+      ]
+    },
+    "sha256": "c916d4e15c813df0c16a46c933e890440f22aa0652ac79f76c8aaf2660e18e7b"
+  },
+  "ScarletVesper.glb": {
+    "bones": 28,
+    "channels": {
+      "Hover": 31,
+      "Glide": 31,
+      "Lance": 31,
+      "Rose": 31,
+      "Cast": 31,
+      "Dive": 31,
+      "Fall": 31
+    },
+    "identical_streams": 435,
+    "triangles": 243400,
+    "sha256": "82833789d77cf0c429b7900abb53461d2460e173b94048e772ce26990d8b8a52"
+  }
+}

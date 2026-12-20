@@ -37,8 +37,10 @@ def record(name, output, start=0, stop=FRAMES):
         if frame<60:
             # Offset the head by the same amount in each direction, under
             # one camera-space key. No animation from other clips is layered.
+            # The bounds pass ends on Dive / Slash4. Don't inherit its pose.
+            rig.data.pose_position = 'REST'
             target,span = CENTERS[name]
-            span *= 1.30 if name==BOSS else 1.20
+            span *= 1.83 if name==BOSS else 1.20
             yaw = -38*math.cos(math.pi*frame/59.)
             pitch = 2
         elif name==BOSS:

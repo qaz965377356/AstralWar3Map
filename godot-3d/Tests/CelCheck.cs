@@ -16,6 +16,7 @@ internal static class CelCheck
         check(CelSurface.Zone(Hero.NineTail, "hair_fine")==CelZone.Wisps, "thin flyaway");
         check(CelSurface.Zone(Hero.CenJi, "moon")==CelZone.Hair, "silver braid");
         check(CelSurface.Zone(null, "IrisScarlet")==CelZone.Detail, "eye independent of face ramp");
+        check(CelSurface.Zone(null, "SkinScarlet")==CelZone.Skin, "scarlet limbs use the skin ramp");
         check(CelSurface.Zone(null, "Brocade")==CelZone.Brocade, "wing inlay");
         check(CelSurface.Zone(null, "orbital")==CelZone.Cloth, "unrecognised material is ordinary cloth");
         foreach (Hero h in Enum.GetValues<Hero>())
@@ -76,12 +77,29 @@ internal static class CelCheck
                 int normal=Start("NORMAL",5126,"VEC3");
                 int tangent=hero.HasValue?Start("TANGENT",5126,"VEC4"):-1;
                 bool guided=CelSurface.HasGuide(role);
+                // CenJi's authored face chart is planar across the eyes, nose and
+                // chin (165 mm across U). Check the model, regardless of camera yaw.
+                bool portrait = hero==Hero.CenJi && role==CelZone.Face;
+                int positions=portrait ? Start("POSITION",5126,"VEC3") : 0;
+                int tex=portrait ? Start("TEXCOORD_0",5126,"VEC2") : 0;
+                int landmarks=0;
                 Require(a.TryGetProperty("TEXCOORD_1",out _)==guided,name+" guide/class mismatch");
                 int guide=guided?Start("TEXCOORD_1",5126,"VEC2"):-1;
                 int ids=Start("JOINTS_0",5121,"VEC4"), weights=Start("WEIGHTS_0",5126,"VEC4");
                 float min=1,max=0;
                 for (int i=0;i<count;i++)
                 {
+                    if (portrait)
+                    {
+                        Vector3 point=Vec(positions+12*i);
+                        float u=At(tex+8*i);
+                        if (point.Z>.057f && point.Y is >1.68f and <1.83f && u is >.04f and <.96f)
+                        {
+                            Require(MathF.Abs(point.X+.009f-(u-.5f)*.165f)<.0015f,
+                                "selection pose baked into CenJi's face");
+                            landmarks++;
+                        }
+                    }
                     var n=Vec(normal+12*i);
                     Require(MathF.Abs(n.LengthSquared()-1)<.001f,"non-unit normal");
                     if (tangent>=0)
@@ -107,12 +125,14 @@ internal static class CelCheck
                         sum+=w;
                         Require(joint<joints.GetArrayLength() && w is >=0 and <=1 && (w>0 || joint==0),
                                 "invalid skin slot");
+                        if (portrait && w>0) Require(joint==head,"CenJi face pulled by another joint");
                         if (!hero.HasValue && w>0 && role is CelZone.Face or CelZone.Detail or CelZone.Hair)
                             Require(joint==head,"detached head layer");
                     }
                     Require(MathF.Abs(sum-1)<.0002f,"unnormalized weights");
                 }
                 if (role==CelZone.Face) Require(min<.1f && max>.73f, "lost forehead mask");
+                if (portrait) Require(landmarks>300,"insufficient CenJi face chart coverage");
             }
             Require(faces==1 && hair>0,"missing face or hair");
             if (!hero.HasValue) Require(eyes==2 && wing==1,"missing iris, lash or wing layer");

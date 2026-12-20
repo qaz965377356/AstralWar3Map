@@ -180,7 +180,11 @@ public partial class CourtCheck : Node
             await Tap(Key.Key2);
             await Tap(Key.T);
             KeyEvent(Key.D, true);
-            await Frames(125);
+            // The court grew from 9 to 12.6 m. Keep pushing against the
+            // actual boundary while locomotion blends to idle.
+            for (int tick=0; tick<4*Duel.Hz && arena.Duel.Position.Length()<Duel.Limit-.001f; tick++)
+                await Frames(1);
+            await Frames(12);
             KeyEvent(Key.D, false);
             Check(Mathf.IsEqualApprox(arena.Duel.Position.Length(), Duel.Limit), "boundary clamp");
             Check(arena.CurrentClip == "Idle", "stop at edge");

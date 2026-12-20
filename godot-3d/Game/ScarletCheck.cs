@@ -58,6 +58,43 @@ internal partial class ScarletCheck : Node
         string path=ProjectSettings.GlobalizePath($"res://../Dist/Scarlet-{prefix}{name}.png");
         if (view.SavePng(path)!=Error.Ok) throw new InvalidOperationException(path);
     }
+    // Drag the selection model through the same input path as a player.
+    // Keep a native-pixel strip, since a front render hides the resting head tilt.
+    private async Task CheckTurn()
+    {
+        var dimensions=GetViewport().GetTexture().GetSize();
+        int size=Mathf.RoundToInt(dimensions.Y*134f/810f);
+        var region = new Rect2I(Mathf.RoundToInt(dimensions.X*921f/1440f),
+            Mathf.RoundToInt(dimensions.Y*78f/810f),size,size);
+        using var strip = Image.CreateEmpty(size*7, size, false, Image.Format.Rgba8);
+        float start=arena.PreviewYaw;
+        var pointer = new Vector2(965, 313);
+        void Button(bool down) => Input.ParseInputEvent(new InputEventMouseButton {
+            Position=pointer, ButtonIndex=MouseButton.Left, Pressed=down });
+        Button(true);
+        await Frames(2);
+        int previous=0, i=0;
+        foreach (int angle in new[] { -90, -60, -30, 0, 30, 60, 90, 0 })
+        {
+            var move=new Vector2(Mathf.DegToRad(angle-previous)/.012f,0);
+            pointer+=move;
+            Input.ParseInputEvent(new InputEventMouseMotion {
+                Position=pointer, Relative=move, ButtonMask=MouseButtonMask.Left });
+            previous=angle;
+            await Frames(6);
+            if (Mathf.Abs(Mathf.AngleDifference(start+Mathf.DegToRad(angle),arena.PreviewYaw))>.005f)
+                throw new InvalidOperationException($"Selection did not rotate to {angle} degrees");
+            if (i==7) break;
+            using var view=GetViewport().GetTexture().GetImage();
+            view.Convert(strip.GetFormat());
+            strip.BlitRect(view,region,new Vector2I(size*i++,0));
+        }
+        Button(false);
+        await Frames(2);
+        Check(arena.Choosing && arena.CorrectMesh,"selection drag keeps detail mesh");
+        var path=ProjectSettings.GlobalizePath("res://../Dist/Scarlet-CenJi-Turn.png");
+        if (strip.SavePng(path)!=Error.Ok) throw new InvalidOperationException(path);
+    }
     public override void _Process(double delta)
     {
         var now=Time.GetTicksUsec();
@@ -216,10 +253,17 @@ internal partial class ScarletCheck : Node
             await Tap(cen ? Key.Key1 : fox ? Key.Key3 : Key.Key2);
             await Frames(30);
             Shot("Menu");
+            if (cen && !recording && Array.IndexOf(args,"--timing")<0) await CheckTurn();
             await Tap(Key.Enter);
             await Frames(recording ? 108 : 50);
             Check(arena.Planning && arena.Duel.Frame==0 && arena.ScarletClip=="Hover","boss preview before draft");
             Shot("Plan");
+            if (cen && !recording && Array.IndexOf(args,"--timing")<0)
+            {
+                // Hover moves from upstroke to widest span in a quarter cycle.
+                await Frames(24);
+                Shot("Spread");
+            }
             await Tap(Key.Key1);
             Check(arena.Duel.Challenge && arena.Duel.InWaves && arena.Duel.Inscription==Crest.Echo && arena.CorrectMesh,"start "+arena.Duel.Character);
             await CompleteRun();

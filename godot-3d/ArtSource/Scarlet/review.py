@@ -9,7 +9,7 @@ from mathutils import Vector
 root = Path(__file__).resolve().parents[2]
 import sys
 vesper="--vespers" in sys.argv
-dest = root / ("Review/CelCut/Vesper" if vesper else "Review/Scarlet")
+dest = root / ("Review/Refit/Vesper" if vesper else "Review/Scarlet")
 dest.mkdir(exist_ok=True, parents=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -86,7 +86,7 @@ bpy.ops.object.camera_add()
 cam = scene.camera = bpy.context.object
 cam.data.type = "ORTHO"
 for tag, clip, u, az, el, span, h in [
-    ("Front","Hover",0,0,0,3.1,1.34),("Back","Hover",0,180,0,3.1,1.34),
+    ("Front","Hover",0,0,0,3.32,1.47),("Back","Hover",0,180,0,3.32,1.47),
     ("Side","Hover",.25,90,0,3.1,1.34),("Face","Hover",.5,16,0,1.19,2.1),
     ("Court","Glide",.5,14,53,4.4,1.2),("Lance","Lance",.46,32,10,3.6,1.42),
     ("Cast","Cast",.56,0,10,3.6,1.36),("Dive","Dive",.48,25,14,3.6,1.35)]:

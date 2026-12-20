@@ -118,6 +118,52 @@ def groom(name, p, weight):
     return p+w[:,None]*np.stack(offset,axis=1)
 
 
+def level_portrait(model):
+    """Take the Atelier portrait pose out of CenJi's *mesh*, before painting.
+
+    portrait.head baked an XYZ Euler into the face and accessories. Apply its
+    inverse in glTF (X, Z, -Y), at the original pivot after stance.LIFT. Keep
+    the artist's slight downward gaze. The idle take supplies the living pose.
+    """
+    pivot = np.array([-.009, 1.717, .008])
+    turn = Rotation.from_euler('zy', [.135, -.201]).inv().as_matrix()
+    lengths = {'moon','frost','pearlgrey','slate'}
+    rigid = {'face','rose','lid','black','white','roots','gold','onyx','rim','jade'}
+    seen = set()
+    for mesh in model.doc['meshes']:
+        for part in mesh['primitives']:
+            name = model.name(part).split('.')[0]
+            # FieldTint groups merge e.g. eyelids with plain wardrobe surfaces.
+            # Use the clear gap between the collar top and the earring tips.
+            merged = name.startswith('FieldTint_')
+            if not merged and name not in rigid | lengths | {'skin'}:
+                continue
+            pos, n, tan = (model.attr(part,k) for k in ('POSITION','NORMAL','TANGENT'))
+            # The field mesh can be a prefix of the same attribute stream.
+            start = pos.ctypes.data
+            if start not in seen:
+                seen.add(start)
+                # Fade to the unchanged braid and back hair above the shoulders.
+                # The neck joins the skull under the jaw, inside the collar.
+                lo, hi = ((1.656,1.668) if merged else
+                          (1.490,1.686) if name in lengths else
+                          (1.620,1.687) if name=='skin' else (1.617,1.655))
+                mask = pos[:,1]>lo
+                point = pos[mask].astype(float)-pivot
+                u = np.clip((pos[mask,1].astype(float)-lo)/(hi-lo),0.,1.)
+                w = u*u*(3.-2.*u)
+                delta = point @ (turn-np.eye(3)).T
+                jac = np.eye(3)+w[:,None,None]*(turn-np.eye(3))
+                jac[:,:,1] += delta*(6.*u*(1.-u)/(hi-lo))[:,None]
+                if np.any(np.linalg.det(jac)<.45):
+                    raise ValueError('Folded neck or lock: '+name)
+                pos[mask] = pivot+point+w[:,None]*delta
+                n[mask] = unit(np.linalg.solve(jac.transpose(0,2,1),n[mask,:,None])[...,0])
+                tan[mask,:3] = tangent_basis((jac@tan[mask,:3,None])[...,0],n[mask])
+            spec = model.access[part['attributes']['POSITION']]
+            spec.update(min=pos.min(0).tolist(),max=pos.max(0).tolist())
+
+
 def silhouette(model, hero):
     names = {'Redwing': ('Hair','Ends'), 'CenJi': ('Hair','Ends'),
              'NineTail': ('Tail01','Tail02','Tail03','Tail04')}[hero]
@@ -232,6 +278,8 @@ def finish(model,hero):
     assert [m['name'] for m in model.doc['meshes']]==[hero+'Battle',hero+'Field']
     report = dict(face=face_pass(model,hero), reshaped_vertices=silhouette(model,hero),
                   secondary_tracks=pose_chains(model,hero))
+    if hero=='CenJi':
+        level_portrait(model)
     repaired = 0
     for mesh in model.doc['meshes']:
         for part in mesh['primitives']:

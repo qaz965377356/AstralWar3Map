@@ -445,6 +445,7 @@ public partial class Arena : Node3D
     internal string CurrentClip => Actor.ActiveClip;
 #if DEBUG
     internal bool CorrectMesh => Actor.CorrectMesh(Choosing || Duel.Challenge);
+    internal float PreviewYaw => Actor.Model.Rotation.Y;
     internal AnimationNodeStateMachinePlayback MotionPlayback => Actor.Playback;
     internal float MovingCutWeight => Actor.StrideWeight;
     internal bool BladeLightVisible => Actor.Trail?.Visible == true;

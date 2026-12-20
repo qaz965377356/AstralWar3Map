@@ -1,0 +1,16 @@
+Godot Engine v4.8.stable.mono.official.6b1d9928d - https://godotengine.org
+Vulkan 1.4.357 - Forward+ - Using Device #0: NVIDIA - NVIDIA GeForce RTX 5080
+
+PASS four musical acts and combat sounds loaded
+PASS selection drag keeps detail mesh
+PASS boss preview before draft
+PASS start CenJi
+PASS half-health draft pauses the encounter
+PASS choose second phase Moon
+PASS win with live commands and clean arena
+PASS both rooms and checkpoint
+PASS articulated spell cards and bullet field
+WALL render intervals excluding readbacks N=5439 p50 9.15ms p95 9.97ms p99 10.35ms >25ms 0 max 14.22ms
+SCARLET RUN CenJi 49.6s HP 30 damage 85 hits 255 parry 6 graze 10 break 4 peak 78
+RENDER delta 5439 frames p50 8.33ms p95 8.35ms
+SCARLET VERIFIED

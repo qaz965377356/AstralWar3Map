@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>红月钟庭 · 角色实机对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#292239);font:14px/1.5 var(--font-sans,system-ui,sans-serif)}
+main{max-width:960px;margin:auto}
+header,nav,figcaption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header{justify-content:space-between;margin:4px 0 10px}
+h2{font-size:16px;margin:0;letter-spacing:.025em}
+nav{gap:4px}
+button{font:inherit;cursor:pointer;font-size:12px;padding:5px 11px;color:inherit;background:transparent;border:1px solid var(--border,#ded9e1);border-radius:18px}
+button[aria-pressed=true]{background:var(--foreground,#292239);color:var(--background,#fff);border-color:transparent}
+section{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+section[hidden]{display:none}
+figure{position:relative;overflow:hidden;border-radius:var(--radius,9px);margin:0}
+img{display:block;width:100%}
+figcaption{position:absolute;top:8px;left:8px;font-size:12px;line-height:1.5;font-weight:550;letter-spacing:.05em;padding:3px 8px;background:rgba(19,13,34,.8);color:#fff;border-radius:5px}
+.plan figure{aspect-ratio:600/676}
+.plan img{width:240%;margin-left:-124.5%}
+.wide{grid-template-columns:1fr;max-width:480px;margin:auto}
+.wide figure{aspect-ratio:1.20}
+.wide img{width:172%;margin-left:-72%}
+p{font-size:12px;margin:6px 0 17px;color:var(--muted-foreground,#756b81)}
+.strip{display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr);gap:6px 10px}
+.strip span{font-size:12px}
+.strip img{border-radius:var(--radius,6px)}
+@media(max-width:520px){header{gap:6px}nav{width:100%}button{padding:4px 10px}figcaption{top:5px;left:5px;padding:2px 5px;font-size:11px}.strip{gap:4px}h2{font-size:15px}}
+@media(prefers-color-scheme:dark){body{color:var(--foreground,#f1edf3);color-scheme:dark}p{color:var(--muted-foreground,#b3a9bc)}}
+</style>
+<main>
+<header><h2>蕾米莉亚</h2>
+<nav aria-label="切换首领视角">
+<button aria-pressed="true" aria-controls="plan">实机对照</button>
+<button aria-pressed="false" aria-controls="face">面部近景</button>
+<button aria-pressed="false" aria-controls="wide">完整展翼</button>
+</nav></header>
+<section class="plan" id="plan" data-caption="Godot 实机 · 同一星印选择镜头，取自 1440 × 810 原画面。">
+<figure><img src="Godot/Before-Plan.png" alt="旧版蕾米莉亚，花窗翼膜"><figcaption>改前</figcaption></figure>
+<figure><img src="Godot/After-Plan.png" alt="新版蕾米莉亚，深色弧形蝠翼"><figcaption>重构后</figcaption></figure>
+</section>
+<section id="face" hidden data-caption="Blender 离线回读 · 相同焦距、角度和光照。">
+<figure><img src="../CelCut/Current/ScarletVesper-Turn.png" alt="旧版模型面部"><figcaption>改前</figcaption></figure>
+<figure><img src="Scarlet/ScarletVesper-Turn.png" alt="新版模型面部"><figcaption>重构后</figcaption></figure>
+</section>
+<section class="wide" id="wide" hidden data-caption="Godot 实机 · 取自悬停动作的展翼阶段。">
+<figure><img src="Godot/After-Spread.png" alt="新版完整展翼实机画面"></figure>
+</section>
+<p id="note">Godot 实机 · 同一星印选择镜头，取自 1440 × 810 原画面。</p>
+<header><h2>岑霁 · 选角转身</h2></header>
+<div class="strip">
+<span>改前</span><img src="Godot/Before-Turn.png" alt="原模型左右旋转七个角度">
+<span>修正后</span><img src="Godot/After-Turn.png" alt="校正头部后左右旋转七个角度">
+</div>
+<p>Godot 实机 · 从左转 90° 到右转 90°，每隔 30° 取一帧。中间一帧是默认朝向。</p>
+</main>
+<script>
+const buttons=document.querySelectorAll('button');
+for(const button of buttons) button.onclick=()=>{
+    for(const b of buttons)b.setAttribute('aria-pressed',b===button?'true':'false');
+    const next=document.getElementById(button.getAttribute('aria-controls'));
+    for(const s of document.querySelectorAll('section'))s.hidden=s!==next;
+    document.getElementById('note').textContent=next.dataset.caption;
+};
+</script>
+</html>
