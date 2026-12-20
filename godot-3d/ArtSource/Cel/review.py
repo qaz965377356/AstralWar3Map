@@ -6,6 +6,7 @@ import sys
 
 import bpy
 import numpy as np
+from mathutils import Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent/'Studies/CelModel')]

@@ -1,0 +1,50 @@
+{
+  "NineTailBattle": {
+    "addedTriangles": 5400,
+    "moved": {
+      "Blink": {
+        "shell": 1110,
+        "violet_iris": 1084,
+        "glaze": 1100,
+        "kohl": 370,
+        "lash": 2415,
+        "cinnamon": 433
+      },
+      "Smile": {
+        "shell": 1110,
+        "violet_iris": 1084,
+        "glaze": 1100,
+        "kohl": 370,
+        "lash": 2415,
+        "cinnamon": 919,
+        "carmine": 333
+      }
+    }
+  },
+  "NineTailField": {
+    "addedTriangles": 1920,
+    "moved": {
+      "Blink": {
+        "shell": 451,
+        "violet_iris": 447,
+        "glaze": 470,
+        "kohl": 164,
+        "lash": 1202,
+        "cinnamon": 192
+      },
+      "Smile": {
+        "shell": 451,
+        "violet_iris": 447,
+        "glaze": 470,
+        "kohl": 164,
+        "lash": 1202,
+        "cinnamon": 424,
+        "carmine": 183
+      }
+    }
+  },
+  "idleSeconds": 3.2,
+  "locks": 10,
+  "sourceSHA256": "6f2dbee2c197c25605c6728091c39704d06e2e8f47ea45ffd3cb391cf27150f3",
+  "studySHA256": "6117d976268b621b9c7a5adcd9eb9637098dfc57dc9e1fbacbfb90753a3013e8"
+}

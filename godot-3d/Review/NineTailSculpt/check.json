@@ -1,0 +1,53 @@
+{
+  "frames": {
+    "Dodge": 23,
+    "Guard": 33,
+    "Idle": 97,
+    "Run": 21,
+    "Slash1": 19,
+    "Slash2": 19,
+    "Slash3": 21,
+    "Slash4": 25,
+    "Walk": 29
+  },
+  "NineTailBattle": {
+    "addedTriangles": 27044,
+    "addedVertices": 15678,
+    "maxAbsoluteCoordinateM": 1.8165,
+    "maxEditMM": {
+      "face_porcelain": 5.775,
+      "carmine": 0.825,
+      "hair_fall": 46.552,
+      "hair_shadow": 0.0,
+      "hair_sweep": 47.16,
+      "hair_edge": 46.912,
+      "hair_bang": 11.318,
+      "hair_fine": 26.185,
+      "dusty": 45.821
+    }
+  },
+  "NineTailField": {
+    "addedTriangles": 11696,
+    "addedVertices": 6980,
+    "maxAbsoluteCoordinateM": 1.8163,
+    "maxEditMM": {
+      "face_porcelain": 5.775,
+      "carmine": 0.825,
+      "hair_fall": 46.43,
+      "hair_shadow": 0.0,
+      "hair_sweep": 47.16,
+      "hair_edge": 46.454,
+      "hair_bang": 11.292,
+      "hair_fine": 26.185,
+      "dusty": 45.821
+    }
+  },
+  "NineTailStudy.glb": {
+    "bytes": 27719948,
+    "sha256": "6117d976268b621b9c7a5adcd9eb9637098dfc57dc9e1fbacbfb90753a3013e8"
+  },
+  "NineTailSculpt.glb": {
+    "bytes": 32670648,
+    "sha256": "1bd7719a7e4d9116923cafab00811609f2d90475688c4d6e9c717b92632ad52f"
+  }
+}
