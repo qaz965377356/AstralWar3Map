@@ -1,5 +1,7 @@
 # 九尾狐仙 · NineTail V1 静态展示母版与验收记录
 
+[头部返修复盘与版本关系](../../Docs/九尾头部建模复盘.md) · [最新正脸候选，待复评](Portrait/README.md)
+
 [查看 V2 精修版](V2/README.md) · [同机位对照](../../Review/NineTail/V2/Compare.html) · [V2 转台](../../Review/NineTail/V2/Turntable.mp4)
 
 [原始正面参考](Ref-Front.jpg) · [原始背面参考](Ref-Back.jpg) · [正面棚光补图](Concept-01.png) · [三视图补图](Turnaround.png) · [源工程](NineTail.V1.blend) · [静态 GLB](NineTail.V1.glb) · [回读报告](../../Review/NineTail/V1/inspection.json)
