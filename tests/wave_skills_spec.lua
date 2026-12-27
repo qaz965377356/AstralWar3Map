@@ -968,4 +968,173 @@ for _,cancel in ipairs({"none","clear","death"}) do
     eq(fx._active,0)
 end
 
-print("PASS  H011-H018 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")
+-- 瑟蕾娅：回旋星枪去程立即命中、回程按当前位置与星痕重算；E 引爆星痕并消耗，R 保留星痕。
+do
+    local w, skills = world()
+    local u, st = w.hero("H019", 0)
+    local a, far, side = w.enemy(300, 0), w.enemy(600, 0), w.enemy(600, 150)
+    local pool = {a, far, side, far}
+    local rawQ, rawW, rawE, rawR = w.damage(u, "q"), w.damage(u, "w"), w.damage(u, "e"), w.damage(u, "r")
+    local q = w.cast(u, "q", 400, 0, pool)
+    eq(q.targetsHit, 2, "star lance corridor hits both targets once")
+    eq(a.maxHp - a.hp, rawQ, "outbound uses existing marks")
+    eq(far.maxHp - far.hp, rawQ)
+    eq(side.hp, side.maxHp, "side target outside corridor")
+    eq(st.starMarks[a].stacks, 1)
+    assert(st.combo and st.combo.marks[a] and st.combo.marks[far] and not st.combo.marks[side])
+    w.advance(7)
+    eq(a.maxHp - a.hp, rawQ, "no return before 0.4s")
+    w.advance(1)
+    eq(a.maxHp - a.hp, rawQ + math.floor(rawQ * 1.07), "return gets one stack amp")
+    eq(far.maxHp - far.hp, rawQ + math.floor(rawQ * 1.07))
+    eq(st.starMarks[a].stacks, 2, "two passes add two marks")
+    eq(st.starMarks[a].left, 6)
+    eq(st.starMarks[side], nil)
+    eq(w.steps[1].phase, "lance")
+    eq(w.steps[1].reach, 680)
+    eq(w.steps[#w.steps].phase, "return")
+    eq(w.steps[#w.steps].tx, 0)
+    eq(w.steps[#w.steps].hits, 2)
+    local spec = w.load("core.entity").getHeroSpec(0, "wave")
+    eq(spec.starMarks, 2, "HUD sees returned star marks")
+
+    local before = a.hp
+    local dash = w.cast(u, "w", 300, 0, pool, true)
+    eq(u.x, 300, "W lands at target inside range")
+    eq(u.y, 0)
+    eq(dash.targetsHit, 1)
+    eq(before - a.hp, math.floor(rawW * 1.14), "W benefits from existing marks then adds one")
+    eq(st.starMarks[a].stacks, 3, "star marks cap at three")
+    eq(st.starMarks[far].stacks, 2, "path does not reach distant target")
+    eq(st.starMarks[side], nil)
+    eq(spec.starMarks, 3, "HUD tracks three stacks")
+
+    before = a.hp
+    local e = w.cast(u, "e", 300, 0, pool)
+    eq(e.dealt, 0, "E is delayed")
+    w.advance(8)
+    eq(before - a.hp, math.floor(rawE * 1.75 * 1.21), "E detonates stacks with mark and passive amps")
+    eq(st.starMarks[a], nil, "E consumes stacks on hit targets")
+    eq(st.starMarks[far].stacks, 2, "E only consumes enemies it hits")
+    eq(st.starMarks[side], nil)
+    eq(st.starBest, 2)
+    eq(spec.starMarks, 2, "HUD drops consumed stacks")
+    eq(e.dealt, 0, "E result snapshot stays at cast time")
+    eq(w.casts[#w.casts].targetsHit, 0, "broadcast snapshot stays at cast time")
+    local sawCombo = false
+    for i = 1, #w.steps do
+        if w.steps[i].phase == "impact" and w.steps[i].combo then
+            sawCombo = w.steps[i].combo.name == "星落"
+        end
+    end
+    assert(sawCombo and st.combo == nil, "Q->E combo consumes opener")
+end
+
+-- 回程读取施法后的新位置；不在折返走廊上的原目标不会被重复结算。
+do
+    local w, skills = world()
+    local u, st = w.hero("H019", 0)
+    local a, b = w.enemy(300, 0), w.enemy(100, 150)
+    local raw = w.damage(u, "q")
+    w.cast(u, "q", 400, 0, {a, b})
+    eq(a.maxHp - a.hp, raw)
+    eq(b.hp, b.maxHp, "outbound misses side target")
+    u.x, u.y = 0, 300
+    w.advance(8)
+    eq(a.maxHp - a.hp, raw, "moved return misses old target")
+    eq(b.maxHp - b.hp, raw, "new return corridor hits new target")
+    eq(st.starMarks[a].stacks, 1)
+    eq(st.starMarks[b].stacks, 1)
+    eq(w.steps[#w.steps].fromX, 680)
+    eq(w.steps[#w.steps].fromY, 0)
+    eq(w.steps[#w.steps].tx, 0)
+    eq(w.steps[#w.steps].ty, 300)
+end
+
+-- 天穹圣裁只吃星痕增幅不消耗；觉醒天裁提高每层倍率，施放后离场不改变锁点。
+do
+    local w, skills = world()
+    local u, st = w.hero("H019", 0)
+    local a = w.enemy(320, 0)
+    local rawR = w.damage(u, "r")
+    w.cast(u, "q", 320, 0, {a})
+    w.advance(8)
+    eq(st.starMarks[a].stacks, 2)
+    w.cast(u, "r", 320, 0, {a}, true)
+    w.advance(13)
+    local before = a.hp
+    eq(a.hp, before, "judgement waits for 0.70s")
+    u.x = -600
+    w.advance(1)
+    eq(before - a.hp, math.floor(rawR * 1.2 * 1.14), "R scales with two stacks and keeps them")
+    eq(st.starMarks[a].stacks, 2, "R does not detonate marks")
+    st.flags.sky_verdict = true
+    st.cooldowns.r = 0
+    a.hp, a.maxHp = 100000, 100000
+    before = a.hp
+    w.cast(u, "r", 320, 0, {a})
+    w.advance(14)
+    eq(before - a.hp, math.floor(rawR * 1.4 * 1.14), "Sky Verdict doubles per-stack R bonus")
+    eq(st.starMarks[a].stacks, 2)
+end
+
+-- 星痕持续 6 秒后过期，换场与死亡都会回收标记、预兆与延迟落点。
+for _, cancel in ipairs({"expire", "clear", "death"}) do
+    local w, skills = world()
+    local u, st = w.hero("H019", 0)
+    local fx = w.B.Effect
+    w.load("core.event_bus").on("ON_WAVE_STEP", w.load("modules.spire_vfx_director").playWaveStep, 15)
+    local a, b = w.enemy(380, 0), w.enemy(380, 20)
+    w.cast(u, "q", 380, 0, {a, b})
+    w.advance(24)
+    eq(st.starMarks[a].stacks, 2)
+    eq(fx._active, 0, "lance and return visuals finished")
+    if cancel == "expire" then
+        skills.tick(3.1)
+        assert(st.starMarks and st.starMarks[a].stacks == 2, "marks last past three seconds")
+        skills.tick(3.1)
+        assert(not st.starMarks, "marks expire after six seconds")
+        eq(st.starBest, 0)
+        eq(w.load("core.entity").getHeroSpec(0, "wave").starMarks, 0)
+    else
+        st.cooldowns.e, st.cooldowns.r = 0, 0
+        w.cast(u, "e", 380, 0, {})
+        w.cast(u, "r", 380, 0, {})
+        eq(fx._active, 2, "both omens held independently")
+        local hp = a.hp
+        if cancel == "clear" then skills.clearActiveChannels()
+        else u.hp = 0 end
+        w.advance(16)
+        eq(a.hp, hp, "cancelled delayed hits deal no damage")
+        eq(st.starMarks, nil)
+        eq(st.starBest, 0)
+        w.advance(30)
+        eq(fx._active, 0, "held omens and delayed bursts released")
+    end
+    eq(#w.errors, 0)
+end
+
+-- W 路径命中同排多个目标各叠一层；E 只引爆命中者，未被覆盖的星痕保留。
+do
+    local w, skills = world()
+    local u, st = w.hero("H019", 0)
+    local a, c = w.enemy(120, 0), w.enemy(500, 0)
+    local pool = {c, a}
+    w.cast(u, "q", 500, 0, pool)
+    w.advance(8)
+    eq(st.starMarks[a].stacks, 2)
+    eq(st.starMarks[c].stacks, 2)
+    w.cast(u, "e", 120, 0, pool)
+    w.advance(8)
+    eq(st.starMarks[a], nil, "E hit consumes")
+    eq(st.starMarks[c].stacks, 2, "outside E keeps marks")
+    eq(st.starBest, 2)
+    local e = w.enemy(200, 80)
+    pool[#pool + 1] = e
+    eq(w.cast(u, "w", 300, 0, pool, true).targetsHit, 2)
+    eq(st.starMarks[a].stacks, 1, "W marks fresh target")
+    eq(st.starMarks[e].stacks, 1, "W marks side target")
+    eq(st.starMarks[c].stacks, 2, "distant target untouched by W")
+end
+
+print("PASS  H011-H019 geometry, timings, forms, awakenings, rescue, passives, HUD and cleanup")

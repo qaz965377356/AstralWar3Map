@@ -28,6 +28,8 @@ local HERO_MODEL_BY_ID = {
     H013 = "wave/models/Nocturne.mdx",
     H014 = "wave/models/Lamplighter.mdx",
     H018 = "wave/models/" .. require("config.spire_balance_cfg").heroes.H018.model .. ".mdx",
+    H020 = "rain/models/Tinglan.mdx",
+    H019 = "wave/models/" .. require("config.spire_balance_cfg").heroes.H019.model .. ".mdx",
     H017 = "wave/models/Tenko.mdx",
     H016 = "wave/models/Kotori.mdx",
     H015 = "wave/models/Sesshomaru.mdx",
@@ -90,7 +92,15 @@ local function terrainHeightAt(mode, x, y)
     return 0.0
 end
 
+local rainDur={q=1.35,w=1.60,e=4.65,r=3.75}
 local chains = {
+    H020 = {
+        { slot="eq", name="踏镜 → 剪雨 · 交叉合刃", interval=.45, defaultDuration=2.1 },
+        { slot="wa", name="回澜伞 · 模拟受击", interval=.20, defaultDuration=1.60 },
+        { slot="rw", name="开阙 → 接雨 · 金鲤跃门", interval=1.30, defaultDuration=3.8 },
+        { slot="eqrwq", name="踏镜 → 剪雨 → 开阙 → 接雨 → 再剪雨",
+          times={0,.45,1.05,2.35,3.05}, defaultDuration=5.4 },
+    },
     H004 = {{ slot = "eq", name = "震慑 · 威慑破甲 → 裂阵盾击", defaultDuration = 2.5, interval = .65 }},
     H001 = {{ slot = "ewqr", name = "燃血 → 跃击 → 浴血斩 → 天崩", defaultDuration = 3.6, interval = .65 }},
     H007 = {{ slot = "wq", name = "碎霜 · W → Q", defaultDuration = 3.2 },
@@ -110,9 +120,10 @@ local chains = {
         { slot = "qre", name = "长明局 · 首轮后移灯", defaultDuration = 3.5 },
     },
     H018 = {{ slot = "qwer", name = "夜蝠 → 瞬身 → 绯棘 → 红月加冕", interval = .72, defaultDuration = 4.8 }},
-    H017 = {{ slot = "qwer", name = "寄灵 → 跨步 → 回契 → 百灯夜行", interval = .85, defaultDuration = 4.8 }},
+    H019 = {{ slot = "qwer", name = "回枪 → 裁断 → 星陨 → 天裁", interval = .80, defaultDuration = 5.4 }},
+    H017 = {{ slot = "qwer", name = "寄灵 → 跨步 → 回契 → 百灯夜行", interval = .85, defaultDuration = 5.5 }},
     H016 = {{ slot = "wqer", name = "落日 → 爆芯 → 三连 → 炮之冠", interval = 1.1, defaultDuration = 7.2 }},
-    H015 = {{ slot = "wqr", name = "光鞭 → 毒华爪 → 爆碎牙", defaultDuration = 4.0 }},
+    H015 = {{ slot = "wqr", name = "光鞭 → 毒华爪 → 爆碎牙", defaultDuration = 4.45 }},
 }
 
 local function listSkills()
@@ -132,11 +143,12 @@ local function listSkills()
                         cd = sc.cd or 6,
                         radius = sc.radius or 320,
                         element = sc.element or "",
-                        defaultDuration = (hid == "H009" and sl == "r") and 5.6
+                        defaultDuration = (hid == "H009" and sl == "r") and 6.25
                             or ((hid == "H010" and sl == "r") and 4.2)
                             or (hid == "H008" and 3.35)
-                            or (hid == "H011" and ({q=.86,w=1.15,e=1,r=1.55})[sl])
-                            or (hid == "H012" and ({q=1,w=1,e=1.3,r=2.1})[sl])
+                            or (hid == "H011" and ({q=.98,w=1.55,e=1.35,r=2.05})[sl])
+                            or (hid == "H012" and ({q=1.18,w=1.24,e=1.3,r=2.1})[sl])
+                            or (hid=="H020" and rainDur[sl])
                             or DEFAULT_SLOT_DURATION[sl] or 3.0,
                     }
                 end
@@ -166,11 +178,12 @@ local function recordSkill(req)
     local dummyMode = tostring(req.dummyMode or "single")
     local dt = tonumber(req.dt) or 0.025
     if dt < 0.015 then dt = 0.015 end
-    local defaultDur = (heroId == "H009" and slot == "r") and 5.6
+    local defaultDur = (heroId == "H009" and slot == "r") and 6.25
         or ((heroId == "H010" and slot == "r") and 4.2)
         or (heroId == "H008" and 3.35)
         or (heroId == "H011" and ({q=.86,w=1.15,e=1,r=1.55})[slot])
         or (heroId == "H012" and ({q=1,w=1,e=1.3,r=2.1})[slot])
+        or (heroId=="H020" and rainDur[slot])
         or DEFAULT_SLOT_DURATION[slot] or 3.0
     local chain
     for _, entry in ipairs(chains[heroId] or {}) do
@@ -459,7 +472,7 @@ local function recordSkill(req)
         if x ~= nil and y ~= nil then
             local cellKey = tostring(modelPath) .. "|" .. tostring(math.floor(x / 128)) .. "," .. tostring(math.floor(y / 128))
             local last = fxCellLast[cellKey]
-            if last ~= nil and (simTime - last) < 0.10 then
+            if last ~= nil and (simTime - last) < 0.06 then
                 telemetry.dedupCollisions[#telemetry.dedupCollisions + 1] = {
                     t = roundN(simTime, 3),
                     modelPath = normModelPath(modelPath),
@@ -475,7 +488,7 @@ local function recordSkill(req)
     end
 
     function BridgeEffect.create(modelPath, x, y, opts)
-        local isCore = type(opts) == "table" and opts.core ~= false or true
+        local isCore = type(opts) ~= "table" or opts.core ~= false
         if not checkDedup(modelPath, isCore, x, y) then return nil end
         local e = RealXgEffect.create(modelPath, x, y, opts)
         if type(e) == "table" then
@@ -570,7 +583,26 @@ local function recordSkill(req)
         return u
     end
 
+    local soundLast = {}
     local BridgeMock = {
+        -- engine_bridge.PlaySoundAt uses a per-file cooldown in game seconds.
+        startCastSound = function(path,x,y,volume,pitch)
+            local event = {t=roundN(simTime,3), path=path, x=roundN(x or 0,1), y=roundN(y or 0,1),
+                           z=70,volume=volume or 100,pitch=pitch or 1,managed=true}
+            telemetry.sfxEvents[#telemetry.sfxEvents+1]=event
+            return function() event.stop=roundN(simTime,3) end
+        end,
+        PlaySoundAt = function(path, x, y, z, cooldown, opts)
+            if not path or path == "" then return false end
+            if soundLast[path] and simTime - soundLast[path] < (cooldown or .08) then return false end
+            soundLast[path] = simTime
+            opts = opts or {}
+            telemetry.sfxEvents[#telemetry.sfxEvents + 1] = {
+                t = roundN(simTime, 3), path = path, x = roundN(x or 0, 1), y = roundN(y or 0, 1),
+                z = z, volume = opts.volume or 120, pitch = opts.pitch or 1,
+            }
+            return true
+        end,
         DEBUG_MODE = true,
         Timer = VirtualTimer,
         Effect = BridgeEffect,
@@ -826,12 +858,17 @@ local function recordSkill(req)
     EventBus.on("ON_WAVE_STEP", function(evt)
         if evt.heroId == "H018" then
             if not evt.slot or not evt.radius and not evt.halfWidth then return end
+        elseif evt.heroId == "H020" then
+            if not evt.slot or evt.phase=="clear" or evt.phase=="dew" then return end
+        elseif evt.heroId == "H019" then
+            if not evt.slot or evt.phase == "clear" or (not evt.radius and not evt.halfWidth and not evt.reach) then return end
         elseif evt.heroId == "H017" then
             if not evt.slot or evt.phase == "fox_clear" then return end
         elseif evt.phase ~= "lock" and evt.phase ~= "impact" and evt.phase ~= "recall" then return end
         telemetry.castAreas[#telemetry.castAreas + 1] = {
             time = roundN(simTime), slot = evt.slot, phase = evt.phase, x = evt.tx, y = evt.ty,
             fromX = evt.fromX, fromY = evt.fromY, points = evt.points, radius = evt.radius,
+            echo=evt.echo, twin=evt.twin, gold=evt.gold, caught=evt.caught, blocked=evt.blocked, perfect=evt.perfect,
             reach = evt.reach, halfAngle = evt.halfAngle, halfWidth = evt.halfWidth, yaw = evt.yaw and math.deg(evt.yaw),
         }
     end, 15)
@@ -1024,6 +1061,14 @@ local function recordSkill(req)
     local function castSlot(key)
         inCastSync = true
         local ok, result, reason = xpcall(function()
+            if heroId=="H020" and key=="a" then
+                -- 训练假人只提供一次来袭，减伤、反击、音画和刷新仍走地图代码。
+                if primary then
+                    local landed=SpireSkills.absorbDamage(casterUnit,160,"combat")
+                    casterUnit.hp=math.max(1,casterUnit.hp-landed)
+                end
+                return true
+            end
             if rangerAttack and key == "a" then
                 if not primary then return true end
                 -- 只模拟原生攻击前摇和飞行时间，直线筛选、副伤与特效走实际普攻回调。
@@ -1051,7 +1096,14 @@ local function recordSkill(req)
                 end
             end
             local x, y = targetX, targetY
-            if heroId == "H017" and slot == "qwer" and key == "w" then
+            if heroId == "H020" and key ~= "w" then
+                if key=="e" and chain then
+                    x, y = targetX*.60-targetY*.53, targetY*.60+targetX*.53
+                end
+                if not directAI then
+                    casterUnit.facing=math.deg(math.atan(y-casterUnit.y,x-casterUnit.x))
+                end
+            elseif heroId == "H017" and slot == "qwer" and key == "w" then
                 x, y = targetX*.35-targetY*.52, targetY*.35+targetX*.52
             elseif heroId == "H016" and slot == "wqer" and key == "w" then
                 x, y = targetX*.65, targetY*.65
@@ -1084,13 +1136,16 @@ local function recordSkill(req)
         runDueTimers()
     end
     local totalSteps = math.floor(duration / dt + 0.5)
+    local function castTime(n)
+        return (chain.times and chain.times[n]) or (n-1)*(chain.interval or .60)
+    end
     local nextCast = 2
     for _ = 1, totalSteps do
         advanceFrame()
         local okTick, errTick = pcall(SpireSkills.tick, dt)
         if not okTick then errors[#errors + 1] = "SpireSkills.tick: " .. tostring(errTick) end
         if BuffManager.tick then pcall(BuffManager.tick, dt) end
-        if chain and nextCast <= #slot and simTime + 1e-6 >= (nextCast-1)*(chain.interval or .60) then
+        if chain and nextCast <= #slot and simTime + 1e-6 >= castTime(nextCast) then
             castSlot(slot:sub(nextCast, nextCast))
             nextCast = nextCast + 1
         end
@@ -1099,7 +1154,7 @@ local function recordSkill(req)
 
     -- A late finisher refreshes elemental marks. Give the final cast the same
     -- grace window as a standalone cast, then check every persistent handle.
-    local lastCast = chain and (#slot-1)*(chain.interval or .60) or 0
+    local lastCast = chain and castTime(#slot) or 0
     local drainUntil = math.max(duration + 2.0, lastCast + 10.5)
     local graceSteps = math.floor(math.max(1.5, drainUntil - simTime) / dt + 0.5)
     for _ = 1, graceSteps do

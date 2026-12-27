@@ -76,7 +76,7 @@ end
 function Tactics.afterHit(ctx, now)
     local hero = ctx.source
     local st = Skills.getState(hero)
-    if not st or st.isAI or not ctx.isSkill or ctx.isSecondary or Match.isOver() then return end
+    if not st or st.isAI or not ctx.isSkill or ctx.isSecondary or ctx.isContinuation or Match.isOver() then return end
     if st.flags.mech_crit_cdr and (ctx.spellCritMult or 1) > 1 and now >= (st.critReady or 0) then
         st.critReady = now + 0.5
         Skills.reduceCooldowns(hero, 0.45)

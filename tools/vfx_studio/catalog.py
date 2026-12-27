@@ -34,6 +34,8 @@ PROJECT_ALIASES = {
     "nocturne": "H013 鸦翎",
     "lamplighter": "H014 弥萝",
     "tenko": "H017 绯契天狐·铃绡",
+    "tinglan": "H020 渡雨使·听澜",
+    "serea": "H019 苍穹圣剑·瑟蕾娅",
     "kotori": "H016 第五精灵·五河琴里",
     "sesshomaru": "H015 杀生丸",
     "windcrease": "wind_crease 风环",

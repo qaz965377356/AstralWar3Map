@@ -2119,6 +2119,9 @@ local function playSoundInternal(path, x, y, opts, managed)
         Bridge.PreloadSound(path)
     end
     local dur = getSoundDurationMs(path)
+    if managed and opts and opts.durationMs then
+        dur = math.max(dur,math.ceil(opts.durationMs))
+    end
     local ok, snd = pcall(jass.CreateSound, path, false, false, false, 10, 10, "")
     if not ok or snd == nil or snd == 0 then
         return false
@@ -2156,8 +2159,9 @@ local function playSoundInternal(path, x, y, opts, managed)
 end
 
 ---长施法音轨。调用方须在自然结束和提前取消时调用返回的回收函数。
-function Bridge.startCastSound(path, x, y, volume)
-    local _, stop = playSoundInternal(path, x, y, {volume=volume}, true)
+function Bridge.startCastSound(path, x, y, volume, pitch, durationMs)
+    local _, stop = playSoundInternal(path, x, y,
+        {volume=volume,pitch=pitch,durationMs=durationMs},true)
     return stop
 end
 
@@ -2366,7 +2370,7 @@ end
 
 ---创建持久可移动特效（纳入活跃上限追踪）
 function Bridge.Effect.create(modelPath, x, y, opts)
-    local isCore = type(opts) == "table" and opts.core ~= false or true
+    local isCore = type(opts) ~= "table" or opts.core ~= false
     if not fxAdmit(modelPath, isCore, x, y) then
         return nil
     end
@@ -2383,8 +2387,9 @@ function Bridge.Effect.destroy(e)
 end
 
 ---持久绑定特效到单位附加点（调用方通过 destroy 销毁）
-function Bridge.Effect.attach(modelPath, unit, attachPoint)
-    if not fxAdmit(modelPath, true) then
+function Bridge.Effect.attach(modelPath, unit, attachPoint, opts)
+    local core = type(opts) ~= "table" or opts.core ~= false
+    if not fxAdmit(modelPath, core) then
         return nil
     end
     if Bridge.DEBUG_RESOURCE_AUDIT then

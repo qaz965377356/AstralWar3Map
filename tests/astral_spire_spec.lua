@@ -580,8 +580,21 @@ do
     end
 
     local distBeforeW = math.abs(eNorth.x - eEast.x) + math.abs(eNorth.y - eEast.y)
+    w.B.Effect._timed = {}
+    local wx, wy = eEast.x, eEast.y
     local okW, resW = SpireSkills.cast(hero, "w", { tx = eEast.x, ty = eEast.y, enemies = ringPool })
     assert(okW and resW.dealt > 0, "H009 W deals AoE pull damage")
+    local pullCount = 0
+    for _, t in ipairs(w.B.Effect._timed) do
+        assert(t.path ~= [[astral\models\AstralGravityRing.mdx]], "blink ring must not double W")
+        if t.path == [[astral\models\AstralInfall.mdx]] then
+            pullCount = pullCount + 1
+            eq(t.dur, 0.95, "infall handle lifetime")
+            assert(math.abs(t.x - wx) + math.abs(t.y - wy) < .01, "W remains on cast point after pull")
+            assert(t.scaleOrOpts * 196 >= 320 - .01, "W covers its unmodified base radius")
+        end
+    end
+    eq(pullCount, 1, "one infall at W impact")
     assert(math.abs(eNorth.x - eEast.x) + math.abs(eNorth.y - eEast.y) <= distBeforeW, "H009 W pulls enemies inward")
 
     w.B.Effect._timed = {}
@@ -589,9 +602,13 @@ do
     assert(okE and (resE.shield or 0) > 0, "H009 E grants star shield and blinks")
     assert(math.abs(hero.x - hx) <= 650, "H009 E blink distance clamped safely")
     local eHasStreak = false
+    local blinkRings = 0
     for _, t in ipairs(w.B.Effect._timed) do
+        assert(t.path ~= [[astral\models\AstralInfall.mdx]], "E must not imply a second pull")
+        if t.path == [[astral\models\AstralGravityRing.mdx]] then blinkRings = blinkRings + 1 end
         if t.path == [[astral\models\AstralPrismLance.mdx]] then eHasStreak = true end
     end
+    eq(blinkRings, 2, "H009 E preserves both blink endpoints")
     assert(eHasStreak, "H009 E spawns directional blink starlight streak from departure point")
 
     -- 问题 1 & 2 回归：验证 E 技能冷却严格生效（连发被拦）且再次释放时护盾为刷新而非无限叠加，到期归零！
@@ -620,7 +637,8 @@ do
     assert(okR and resR.dealt > 0, "H009 R launches and deals immediate first-tick beam damage")
     assert(hero.flyEnabled == true and hero.flyHeight == 220, "H009 R lifts hero into the sky (height 220)")
     assert(SpireSkills.isBeaming(hero), "H009 R enters active beaming state")
-    eq(w.B.Effect._created, 3, "H009 R allocates exactly 3 persistent handles (beam + impact + aura)")
+    eq(w.B.Effect._created, 4, "beam, landing, ground and ascending wings")
+    eq(w.B.Effect._handles[4].path, [[astral\models\AstralSeraph.mdx]], "R carries the new animated wing rig")
     assert((AttrManager.getSource(0, "spire_astral_ult") or {}).dmgReduce == 40, "H009 R grants 40% airborne DR")
 
     local beamFx, impactFx = w.B.Effect._handles[1], w.B.Effect._handles[2]
@@ -660,7 +678,7 @@ do
         if a == "spell channel" then channelAnims = channelAnims + 1 end
     end
     assert(channelAnims >= 3, "spell channel animation re-asserted after ANcl follow-through to keep wings unfurled")
-    eq(w.B.Effect._created, 3, "zero extra effect handles spawned across entire 4.0s sweep")
+    eq(w.B.Effect._created, 4, "the four layers are reused throughout the sweep")
     eq(w.B.Effect._transforms, 80, "one 3D transform per 50ms visual frame")
     assert(visualTimer.cancelled and beamTimer.cancelled, "both timers stop on landing")
     assert(eEast.hp < hpBeforeSweep[1] and eNorth.hp < hpBeforeSweep[2] and eWest.hp < hpBeforeSweep[3],
@@ -676,7 +694,7 @@ do
     eq(wakeCount, 26, "one wake every 0.15s")
     assert(not SpireSkills.isBeaming(hero), "H009 R completes cleanly after 4.0s")
     eq(hero.flyHeight, 0, "H009 lands back to height 0 after sweep")
-    eq(w.B.Effect._active, 0, "all 3 beam handles destroyed with zero leaks")
+    eq(w.B.Effect._active, 0, "all 4 beam handles destroyed with zero leaks")
     eq(AttrManager.getSource(0, "spire_astral_ult"), nil, "airborne DR removed after landing")
 
     -- 反例：大招进行中切房/强制清理，必须立刻落地并销毁全部句柄
@@ -684,7 +702,7 @@ do
     st.cooldowns.r = 0
     st.mana = st.maxMana
     assert(SpireSkills.cast(hero, "r", { tx = eEast.x, ty = eEast.y, enemies = ringPool }))
-    assert(SpireSkills.isBeaming(hero) and hero.flyHeight == 220 and w.B.Effect._active == 3)
+    assert(SpireSkills.isBeaming(hero) and hero.flyHeight == 220 and w.B.Effect._active == 4)
     local render, logic = w.timers[#w.timers-1], w.timers[#w.timers]
     SpireSkills.clearActiveChannels()
     assert(render.cancelled and logic.cancelled and render.fn() == false and logic.fn() == false)
@@ -698,7 +716,8 @@ do
     w.B.Effect.getTerrainZ = function(x, y) return x > hx + 90 and 157 or 20 end
     eEast.x, eEast.y, eEast.hp = hx + 140, hy, 99999
     assert(SpireSkills.cast(hero, "r", { tx = eEast.x, ty = hy, enemies = {eEast} }))
-    local ray = w.B.Effect._handles[#w.B.Effect._handles - 2]
+    local ray = w.B.Effect._handles[#w.B.Effect._handles - 3]
+    assert(ray.path:match("AstralBeamRay%.mdx$"))
     assert(ray.pitch < 0 and math.abs(ray.scaleX * 760 - math.sqrt(126^2 + 21^2)) < .01)
     render, logic = w.timers[#w.timers-1], w.timers[#w.timers]
     for i = 1, 460 do
@@ -709,7 +728,7 @@ do
     for _, t in ipairs(w.B.Effect._timed) do
         if t.path == [[astral\models\AstralSupernova.mdx]] then
             novas = novas + 1
-            assert(t.x == hx and t.y == hy and t.scaleOrOpts.z == 34 and t.core and t.dur == 0.95)
+            assert(t.x == hx and t.y == hy and t.scaleOrOpts.z == 34 and t.core and t.dur == 1.45)
         end
     end
     eq(novas, 1, "rank 3 nova bursts once at the caster, never the beam tip")
@@ -1415,7 +1434,7 @@ do
     local Content = w.load("config.spire_content_cfg")
 
     -- 1) 上阵名单与 3 枚 H010 专属觉醒祝福齐全
-    eq(#Balance.heroOrder, 15, "Balance.heroOrder contains all 15 heroes")
+    eq(#Balance.heroOrder, 17, "Balance.heroOrder contains all 17 heroes")
     local hasH010 = false
     for i = 1, #Balance.heroOrder do
         if Balance.heroOrder[i] == "H010" then hasH010 = true end
@@ -1493,7 +1512,7 @@ do
     local Skills = w.load("modules.spire_skills")
     local Balance = w.load("config.spire_balance_cfg")
     local cfg = Balance.heroes.H011
-    eq(#Balance.skillHeroOrder, 15)
+    eq(#Balance.skillHeroOrder, 17)
     assert(cfg.combo and cfg.evoPassive and Balance.survival.awakenings.H011)
     eq(Balance.getPartnerHeroId("H011", "H004"), "H011")
     assert(Balance.getPartnerHeroId("H011", "H011") ~= "H011")

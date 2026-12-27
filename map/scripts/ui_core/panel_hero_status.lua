@@ -89,6 +89,8 @@ local ICON_BY_TYPE = {
     H013 = [[common\icons\BTNH013Hero.blp]],
     H014 = [[common\icons\BTNH014Hero.blp]],
     H018 = [[common\icons\BTNH018Hero.blp]],
+    H019 = [[common\icons\BTNH019Hero.blp]],
+    H020 = [[common\icons\BTNH020Hero.blp]],
     H017 = [[common\icons\BTNH017Hero.blp]],
     H016 = [[common\icons\BTNH016Hero.blp]],
     H015 = [[common\icons\BTNH015Hero.blp]],
@@ -635,21 +637,24 @@ local function renderSpec(d)
             and [[astral\icons\BTNAstralR.blp]]
             or (ready and [[astral\icons\BTNAstralQ.blp]] or [[astral\icons\PASBTNAstralPassive.blp]]))
         _specBar.setFillTex(beaming and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
-        _specBar.setRatio(beaming and math.max(0.05, math.min(1, beamRemain / 4.5)) or (stacks / maxStacks))
+        _specBar.setRatio(beaming and math.max(.05, math.min(1,st.beamPower or 0)) or (stacks / maxStacks))
         setShow(_specBar.root, true)
         setPips(true, stacks, maxStacks)
         if beaming then
-            Bridge.UI.setText(_tagText, ct("f0d39b", string.format("扫射 %.1fs", beamRemain)))
+            Bridge.UI.setText(_tagText, ct((st.beamPower or 0)>.73 and "ffbb65" or "9eebff", string.format("扫射 %.1fs", beamRemain)))
         elseif ready then
             Bridge.UI.setText(_tagText, ct("94cbe4", "星辉过载就绪"))
         else
             Bridge.UI.setText(_tagText, ct("93c5fd", string.format("星辉 %d/%d", stacks, maxStacks)))
         end
         local shieldPart = shieldRemain > 0 and ct("8cd5bc", " 盾" .. fmt(shieldRemain)) or ""
-        Bridge.UI.setText(_specText,
-            ct("94cbe4", string.format("法强+%d%% 速+%d%%", stacks * 6, stacks * 4))
-            .. (ready and (" " .. ct("f0d39b", "光爆")) or "")
-            .. shieldPart)
+        if beaming then
+            Bridge.UI.setText(_specText,ct("ffd586",string.format("威力 %d%%",st.beamPercent or 0)) .. shieldPart)
+        else
+            Bridge.UI.setText(_specText,
+                ct("94cbe4", string.format("法强+%d%% 速+%d%%", stacks * 6, stacks * 4))
+                .. (ready and (" " .. ct("f0d39b", "光爆")) or "") .. shieldPart)
+        end
     elseif widgetType == "dafeiyu" then
         local st = Entity.getHeroSpec(d.pid, "dafeiyu") or {}
         local tokens = st.tokens or 0
@@ -694,6 +699,32 @@ local function renderSpec(d)
             ratio = (st.feast or 0) / 3
             tag = "夜宴 " .. (st.feast or 0) .. "/3"
             detail = ratio >= 2/3 and "下次命中回血 6%" or "Q 留血印 · E 穿心"
+        elseif st.heroId == "H020" then
+            local dew = st.rainDew or 0
+            local beat = st.rainBeat or 0
+            ratio, tag = dew/3, "集露 " .. dew .. "/3"
+            if st.rainGold then
+                ratio, tag = 1, "金鲤跃门"
+                detail = st.rainGuard and "已接雨 · 即将伞反" or "接雨成功 · 落瀑强化"
+            elseif st.rainWindow then
+                ratio, tag = 1, "现在按 W"
+                detail = string.format("接雨 · 剩余 %.1f 秒",beat)
+            elseif beat > 0 then
+                ratio, tag = 1-(beat-.55)/1.05, "天河开阙"
+                detail = string.format("%.1f 秒后按 W",beat-.55)
+            elseif st.rainGuard then
+                detail = "伞势 · 首击减伤 85%"
+            elseif (st.rainMirror or 0) > 0 then
+                detail = string.format("倒影 %.1fs · Q +%d%%",st.rainMirror,st.rainTwin or 65)
+            else
+                detail = dew==2 and "下次命中获盾 · E -1s" or "E 接 Q · W 接雨"
+            end
+        elseif st.heroId == "H019" then
+            local stacks = st.starMarks or 0
+            ratio = stacks / 3
+            tag = "星痕 " .. stacks .. "/3"
+            detail = stacks > 0 and string.format("E +%d%% · R +%d%%", stacks * (st.starE or 25), stacks * (st.starR or 10))
+                or "Q 回枪 · W 裁断"
         elseif st.heroId == "H017" then
             ratio = (st.chimes or 0) / 3
             tag = "三响铃 " .. (st.chimes or 0) .. "/3"

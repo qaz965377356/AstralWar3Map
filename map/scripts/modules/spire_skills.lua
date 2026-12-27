@@ -13,7 +13,11 @@ local ElementSystem = require "core.element_system"
 local Match = require "core.match_state"
 local Balance = require "config.spire_balance_cfg"
 local Wave = require "modules.spire_wave_skills"
+local CourtSound = require "modules.spire_sound"
 local Lotus = require "modules.spire_lotus"
+local Inferno = require "modules.spire_inferno"
+local Lumina = require "modules.spire_lumina"
+local Surface = require "modules.spire_surface"
 
 local SpireSkills = {}
 
@@ -27,6 +31,9 @@ local ASTRAL_BEAM_RAY_MDX = [[astral\models\AstralBeamRay.mdx]]
 local ASTRAL_BEAM_IMP_MDX = [[astral\models\AstralBeamImpact.mdx]]
 local ASTRAL_BEAM_WAKE_MDX = [[astral\models\AstralBeamWake.mdx]]
 local ASTRAL_HALO_MDX = [[astral\models\AstralCrownHalo.mdx]]
+local ASTRAL_FRONT_MDX = [[astral\models\AstralFront.mdx]]
+local ASTRAL_EVE_MDX = [[astral\models\AstralEve.mdx]]
+local ASTRAL_WINGS_MDX = [[astral\models\AstralSeraph.mdx]]
 local ASTRAL_NOVA_MDX = [[astral\models\AstralSupernova.mdx]]
 local DAFEIU_VORTEX_MDX = [[dafeiyu\models\WhaleVortexRing.mdx]]
 local DAFEIU_GEYSER_MDX = [[dafeiyu\models\WhaleGeyserPlume.mdx]]
@@ -237,10 +244,14 @@ local function stopAstralBeam(unit, instantLand)
     safeDestroyFx(ch.beamFx)
     safeDestroyFx(ch.impactFx)
     safeDestroyFx(ch.auraFx)
+    safeDestroyFx(ch.wingsFx)
+    safeDestroyFx(ch.eveFx)
+    if ch.stopLight then pcall(ch.stopLight) end
+    if ch.stopEve then pcall(ch.stopEve) end
     local st = _states[unit]
     if st then
         st.beaming = false
-        st.beamRemain = 0
+        st.beamRemain, st.beamPower, st.beamPercent = 0,0,0
         AttrManager.removeSource(st.attrKey, "spire_astral_ult")
         if Bridge.Unit.isAlive(unit) then
             SpireSkills.syncHeroBaseStats(unit)
@@ -336,6 +347,12 @@ local function clearWind(unit, st)
 end
 
 ---切房、重置或局终时安全回收全部升空扫射光波与巨鲸引导句柄并强制落地（按创建序号确定性回收）
+local function clearGraze(st)
+    if not st then return end
+    st.lifeEpoch = (st.lifeEpoch or 0)+1
+    BuffManager.remove(st.unit, Balance.graze.key)
+end
+
 function SpireSkills.clearActiveChannels()
     local list = {}
     for u, ch in pairs(_astralBeams) do
@@ -357,13 +374,15 @@ function SpireSkills.clearActiveChannels()
     for u, st in pairs(_states) do
         st.combo = nil
         st.castSequence = (st.castSequence or 0) + 1
-        if st.lotus or st.waveJobs or st.heroId == "H011" or st.heroId == "H012" or st.heroId == "H007" then
+        if not st.isAI or st.lotus or st.inferno or st.waveJobs or st.starMarks or st.heroId == "H011" or st.heroId == "H012" or st.heroId == "H007" then
             remUnits[#remUnits + 1] = { u = u, id = Bridge.Unit.handleId(u) or 0 }
         end
     end
     table.sort(remUnits, function(a, b) return a.id < b.id end)
     for i = 1, #remUnits do
         local u = remUnits[i].u
+        clearGraze(_states[u])
+        Inferno.clear(_states[u])
         Lotus.clear(_states[u])
         Wave.clear(_states[u])
         clearWind(u, _states[u])
@@ -491,6 +510,10 @@ function SpireSkills.syncHeroSpec(unit)
         spec.embers = p.embers or 0
         spec.chimes = p.chimes or 0
         spec.feast = p.feast or 0
+        spec.starMarks = st.starBest or 0
+        if st.heroId == "H020" then Wave.fillRainSpec(st, spec) end
+        spec.starE = st.flags.sky_singularity and 40 or 25
+        spec.starR = st.flags.sky_verdict and 20 or 10
         spec.foxRemain = st.familiar and st.familiar.left or 0
         spec.ignition = st.heroId == "H016" and st.combo and st.combo.left or 0
         spec.roost, spec.wick = p.roost or 0, p.wick or 0
@@ -547,6 +570,7 @@ function SpireSkills.syncHeroSpec(unit)
         spec.maxStacks = 4
         spec.beaming = st.beaming == true
         spec.beamRemain = math.max(0, st.beamRemain or 0)
+        spec.beamPower, spec.beamPercent = st.beamPower or 0,st.beamPercent or 0
         spec.shieldRemain = math.floor(st.shield or 0)
     elseif st.heroId == "H010" then
         local spec = Entity.ensureHeroSpec(pid, "dafeiyu", {})
@@ -789,6 +813,9 @@ function SpireSkills.registerUnit(unit, opts)
         aspdCache = 0,
         _aspdTouched = false,
     }
+    clearGraze(_states[unit])
+    if _states[unit] then Wave.clear(_states[unit]) end
+    Inferno.clear(_states[unit])
     Lotus.clear(_states[unit])
     _states[unit] = st
     -- 兼容仍带旧物编的地图，预留技能连旧被动一起移除。
@@ -817,6 +844,8 @@ function SpireSkills.registerUnit(unit, opts)
 end
 
 function SpireSkills.unregisterUnit(unit, opts)
+    clearGraze(_states[unit])
+    Inferno.clear(_states[unit])
     Lotus.clear(_states[unit])
     Wave.clear(_states[unit])
     clearWind(unit, _states[unit])
@@ -846,7 +875,7 @@ function SpireSkills.transferState(oldStateSnap, newUnit, newHeroId, opts)
     -- 1. 恢复已继承被动与祝福标记
     if oldStateSnap.waveProgress then
         local p = oldStateSnap.waveProgress
-        newSt.waveProgress = { feast = p.feast, chimes = p.chimes, embers = p.embers, roost = p.roost, wick = p.wick, guardCd = p.guardCd, low = p.low }
+        newSt.waveProgress = { dew = p.dew, feast = p.feast, chimes = p.chimes, embers = p.embers, roost = p.roost, wick = p.wick, guardCd = p.guardCd, low = p.low }
     end
     if type(oldStateSnap.flags) == "table" then
         for k, v in pairs(oldStateSnap.flags) do
@@ -1160,6 +1189,8 @@ function SpireSkills.onUnitDeath(unit)
     local st = _states[unit]
     if not st then return end
     st.combo = nil
+    clearGraze(st)
+    Inferno.clear(st)
     Lotus.clear(st)
     if st.heroId == "H008" then SpireSkills.syncHeroSpec(unit) end
     clearWind(unit, st)
@@ -1247,6 +1278,8 @@ function SpireSkills.onRoomCleared(unit)
     clearSwordFields(unit, st)
     clearWind(unit, st)
     Wave.clear(st)
+    clearGraze(st)
+    Inferno.clear(st)
     Lotus.clear(st)
     Lotus.start(st)
     st.combo = nil
@@ -1571,7 +1604,7 @@ function SpireSkills.cast(unit, slot, opts)
     if Wave.handles(st.heroId) then
         return Wave.cast(st, slot, opts, ux, uy, tx, ty)
     end
-    local passiveToken = (st.flags.evo_roost or st.flags.evo_wick or st.flags.evo_rekindle or st.flags.evo_chimes or st.flags.evo_feast) and {} or nil
+    local passiveToken = (st.flags.evo_roost or st.flags.evo_wick or st.flags.evo_rekindle or st.flags.evo_chimes or st.flags.evo_feast or st.flags.evo_dew) and {} or nil
     if (st.heroId == "H001" or st.heroId == "H012") and slot == "w" and not st.isAI then
         tx, ty = safeLeap(unit, st, ux, uy, tx, ty)
     end
@@ -2083,7 +2116,7 @@ function SpireSkills.cast(unit, slot, opts)
             local sweepDur = (slv >= 2 and 4.5 or (scfg.sweepDur or 4.0)) + (st.flags.astral_r_eternal and 1.0 or 0.0)
             local beamRange = scfg.radius or 680
             local beamHalfW = slv >= 2 and 125 or 100
-            local beamThick = slv >= 2 and 1.18 or 1.0
+            local beamThick = Lumina.width(0,sweepDur,slv)
             local maxHp = math.max(1, Bridge.Unit.getMaxHp(unit) or 520)
             shieldGranted = applyShield(st, math.floor(maxHp * 0.22), sweepDur + 0.5)
             st.beaming = true
@@ -2140,21 +2173,36 @@ function SpireSkills.cast(unit, slot, opts)
             local beamFx = Bridge.Effect and type(Bridge.Effect.create) == "function"
                 and Bridge.Effect.create(ASTRAL_BEAM_RAY_MDX, srcX0, srcY0, {
                     z = srcZ0, yawDeg = curYaw, pitchDeg = initPitch,
-                    scaleX = initScaleX, scaleY = beamThick, scaleZ = beamThick,
+                    scaleX = initScaleX, scaleY = beamThick, scaleZ = beamThick, speed=4.5/sweepDur,
                     core = true,
                 }) or nil
             local impactFx = Bridge.Effect and type(Bridge.Effect.create) == "function"
                 and Bridge.Effect.create(ASTRAL_BEAM_IMP_MDX, hitX0, hitY0, {
-                    z = hitZ0, scale = slv >= 2 and 1.45 or 1.30, core = true,
+                    z = hitZ0, scale = 1, yawDeg=curYaw, core = true,
                 }) or nil
             local auraFx = Bridge.Effect and type(Bridge.Effect.create) == "function"
-                and Bridge.Effect.create(ASTRAL_HALO_MDX, hx0, hy0, { z = getTerZ(hx0, hy0) + 14, scale = 1.0, core = true }) or nil
+                and Bridge.Effect.create(ASTRAL_HALO_MDX, hx0, hy0, Surface.options(hx0,hy0,180,180,{core=true})) or nil
 
-            -- 总伤害按 0.20s 节拍平分并随持续时间放大（4.0s = 20 段，每段高频清爽）
+            -- The lift, breathing and closing beats share a single clip, even with the +1s relic.
+            local function bank(angle)
+                local a = math.rad(angle)
+                local x = math.cos(a)
+                return (42+19*math.max(0,math.sin(a)))*x/math.sqrt(.19+x*x)
+            end
+            local wingsFx = Bridge.Effect and type(Bridge.Effect.create) == "function"
+                and Bridge.Effect.create(ASTRAL_WINGS_MDX,hx0,hy0,{
+                    z=getTerZ(hx0,hy0), speed=4.5/sweepDur, scale=.94, yawDeg=bank(curYaw), core=true
+                }) or nil
             local totalTicks = math.max(1, math.floor(sweepDur / 0.20 + 0.5))
             local tickRawDmg = math.max(8, math.floor(SpireSkills.computeSkillDamage(unit, "r", scfg.baseDmg or 285, extraMult * 1.18) / (totalTicks * 0.55)))
 
+            local schedule = Lumina.schedule(sweepDur,tickRawDmg)
+            local tick = 0
             local function doBeamDamageTick(cx, cy, hitX, hitY)
+                tick = tick+1
+                local pulse = schedule[math.min(tick,#schedule)]
+                st.beamPower = pulse / schedule[#schedule]
+                st.beamPercent = math.floor(100*pulse/tickRawDmg+.5)
                 local near = sortedEnemies(casterOwner, cx, cy, beamRange + math.max(165, beamHalfW), enemyPool)
                 local tickSum = 0
                 local hwSq = beamHalfW * beamHalfW
@@ -2166,7 +2214,7 @@ function SpireSkills.cast(unit, slot, opts)
                     local dSeg = distPointToSegmentSq(ex, ey, cx, cy, hitX, hitY)
                     local dImp = (ex - hitX) * (ex - hitX) + (ey - hitY) * (ey - hitY)
                     if dSeg <= hwSq or dImp <= impSq then
-                        local amt = tickRawDmg
+                        local amt = pulse
                         local markB = BuffManager.get(e, "astral_star_mark")
                         if markB and markB.data and markB.data.beamBonus then
                             amt = math.floor(amt * (1.0 + markB.data.beamBonus))
@@ -2218,9 +2266,13 @@ function SpireSkills.cast(unit, slot, opts)
                 beamFx = beamFx,
                 impactFx = impactFx,
                 auraFx = auraFx,
+                wingsFx = wingsFx,
                 timer = nil,
             }
             _astralBeams[unit] = ch
+            if Bridge.startCastSound then
+                ch.stopLight = Bridge.startCastSound([[resource\CourtAudio\Firmament.wav]],hx0,hy0,81,4.5/sweepDur,1000*sweepDur+90)
+            end
 
             if Bridge.Timer and type(Bridge.Timer.every) == "function" then
                 -- 表现只读取当前朝向和射程。独立刷新，避免改变原 30ms 索敌步长和命中顺序。
@@ -2245,20 +2297,43 @@ function SpireSkills.cast(unit, slot, opts)
                             Bridge.Effect.move(beamFx, srcX, srcY, srcWorldZ)
                         end
                         if type(Bridge.Effect.setTransform) == "function" then
-                            Bridge.Effect.setTransform(beamFx, curYaw, pitchDeg, scaleX, beamThick, beamThick)
+                            local width = Lumina.width(frame*.05,sweepDur,slv)
+                            Bridge.Effect.setTransform(beamFx, curYaw, pitchDeg, scaleX, width, width)
                         end
                     end
                     if impactFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
                         Bridge.Effect.move(impactFx, hitX, hitY, hitWorldZ)
+                        if Bridge.Effect.setYaw then
+                            Bridge.Effect.setYaw(impactFx,curYaw,1+.76*Lumina.power(frame*.05,sweepDur))
+                        end
                     end
-                    if auraFx and Bridge.Effect and type(Bridge.Effect.move) == "function" then
-                        Bridge.Effect.move(auraFx, cx, cy, getTerZ(cx, cy) + 14)
+                    if auraFx and (cx~=hx0 or cy~=hy0) then
+                        Surface.fit(auraFx,cx,cy,180,180)
+                        hx0,hy0=cx,cy
+                    end
+                    if wingsFx and Bridge.Effect and Bridge.Effect.move then
+                        Bridge.Effect.move(wingsFx,cx,cy,getTerZ(cx,cy) + flyZ)
+                        if Bridge.Effect.setYaw then Bridge.Effect.setYaw(wingsFx, bank(curYaw)) end
+                    end
+                    if slv >= 3 and frame*.05 >= sweepDur-.76 then
+                        if not ch.closing then
+                            ch.closing = true
+                            if Bridge.Effect and Bridge.Effect.create then
+                                ch.eveFx = Bridge.Effect.create(ASTRAL_EVE_MDX,cx,cy,
+                                    {z=getTerZ(cx,cy)+5,core=true})
+                            end
+                            if Bridge.startCastSound then
+                                ch.stopEve = Bridge.startCastSound([[resource\CourtAudio\Eclipse.wav]],cx,cy,75)
+                            end
+                        elseif ch.eveFx and Bridge.Effect.move then
+                            Bridge.Effect.move(ch.eveFx,cx,cy,getTerZ(cx,cy)+5)
+                        end
                     end
                     -- 每 0.15s 留下一枚短扫痕，0.42s 内最多三枚共存。
                     if frame % 3 == 0 then
                         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
                             Bridge.Effect.timed(ASTRAL_BEAM_WAKE_MDX, hitX, hitY, 0.42, {
-                                scale = slv >= 2 and 0.88 or 0.76,
+                                scale = .61+.74*Lumina.power(frame*.05,sweepDur),
                                 yawDeg = curYaw,
                                 z = hitWorldZ,
                             }, { core = true })
@@ -2343,9 +2418,15 @@ function SpireSkills.cast(unit, slot, opts)
                                 })
                             end
                             if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-                                Bridge.Effect.timed(ASTRAL_NOVA_MDX, cx, cy, 0.95, {
+                                Bridge.Effect.timed(ASTRAL_FRONT_MDX,cx,cy,1.45,
+                                    Surface.options(cx,cy,460,460),{core=true})
+                                Bridge.Effect.timed(ASTRAL_NOVA_MDX, cx, cy, 1.45, {
                                     z = getTerZ(cx, cy) + 14, scale = 1.0,
                                 }, { core = true })
+                            end
+                            if Bridge.PlaySoundAt then
+                                pcall(Bridge.PlaySoundAt, [[resource\SkillAudio\H009_Nova.wav]], cx, cy, 70, .08, {volume=66})
+                                pcall(Bridge.PlaySoundAt, [[resource\CourtAudio\Daybreak.wav]], cx, cy, 125, .08, {volume=103})
                             end
                         end
                         stopAstralBeam(unit, false)
@@ -2567,6 +2648,9 @@ function SpireSkills.cast(unit, slot, opts)
                     local fxScale = isFinal and (ultRad / 195.0) or (ultRad / 185.0)
                     pcall(Bridge.Effect.timed, isFinal and DAFEIU_GEYSER_MDX or DAFEIU_SPLASH_MDX, tx, ty, 0.90, { scale = fxScale, core = true })
                 end
+                -- 破浪与伤害共用实际命中回调，中断后不会出现迟到的末轮音。
+                if isFinal then CourtSound.cue("Breach", tx, ty, 96, .94)
+                elseif waveIdx > 1 then CourtSound.cue("Undertow", tx, ty, 69, .86 + waveIdx*.067) end
                 local wTargets = sortedEnemies(casterOwner, tx, ty, ultRad, enemyPool)
                 local wDealt = 0
                 for wi = 1, #wTargets do
@@ -2726,7 +2810,11 @@ function SpireSkills.cast(unit, slot, opts)
         end
     end
 
-    if (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") and not (st.heroId == "H010" and slot == "r") then
+    if st.heroId == "H005" and slot == "r" then
+        local raw = SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
+        totalDealt = Inferno.cast(st, tx, ty, actualRadius, raw, opts.enemies, targets, sortedEnemies, amplifyTarget,
+            function() Wave.onSkillHit(st, passiveToken) end, syncUnitMana)
+    elseif (scfg.baseDmg or 0) > 0 and #targets > 0 and not (st.heroId == "H009" and slot == "r") and not (st.heroId == "H010" and slot == "r") then
         local rawDmg = fieldDamage or SpireSkills.computeSkillDamage(unit, slot, scfg.baseDmg, extraMult)
         local forcedCritMult = nil
         if forceCrit then
@@ -2795,7 +2883,7 @@ function SpireSkills.cast(unit, slot, opts)
         swordIndex = Lotus.launch(st, swordShot.x, swordShot.y, swordShot.candidates, swordShot.raw,
             syncUnitMana, SpireSkills.syncHeroSpec)
     end
-    if totalDealt > 0 then Wave.onSkillHit(st, passiveToken) end
+    if totalDealt > 0 and not (st.heroId == "H005" and slot == "r") then Wave.onSkillHit(st, passiveToken) end
     local highlights
     if (slot == hcfg.combo.opener and st.combo and (st.skills[hcfg.combo.finisher] or 0) > 0)
         or (st.heroId == "H004" and slot == "e") then
@@ -2861,7 +2949,7 @@ function SpireSkills.cast(unit, slot, opts)
 end
 
 ---护盾与减伤吸收辅助（受击时先吃 dmgReduce 减伤，再扣护盾，最后扣血）
-function SpireSkills.absorbDamage(unit, incoming)
+function SpireSkills.absorbDamage(unit, incoming, cause)
     local st = _states[unit]
     if not st or not incoming or incoming <= 0 then
         return incoming or 0
@@ -2869,6 +2957,9 @@ function SpireSkills.absorbDamage(unit, incoming)
     local totals = AttrManager.getTotal(st.attrKey) or {}
     local dr = math.min(Balance.attrCaps.dmgReduce or 65, math.max(0, totals.dmgReduce or 0))
     local afterDr = incoming * (1.0 - dr / 100.0)
+    if st.heroId == "H020" and st.rainGuard and cause ~= "cost" then
+        afterDr = Wave.intercept(st, afterDr)
+    end
     if (st.shield or 0) <= 0 then
         return afterDr
     end

@@ -14,7 +14,9 @@ uniform mat4 uVP;
 uniform vec2 uUvOffset;
 out vec2 vUv;
 out vec3 vNorm;
+out vec3 vModelPosition;
 void main() {
+  vModelPosition = aPos;
   vUv = aUv + uUvOffset;
   vNorm = normalize(aNorm);
   gl_Position = uVP * vec4(aPos, 1.0);
@@ -24,6 +26,7 @@ const MESH_FS = `#version 300 es
 precision highp float;
 in vec2 vUv;
 in vec3 vNorm;
+in vec3 vModelPosition;
 uniform sampler2D uTex;
 uniform vec3 uTint;
 uniform float uAlpha;
@@ -33,6 +36,13 @@ uniform int uBackfaceDebug;
 uniform int uWireOverlay;
 out vec4 fragColor;
 void main() {
+  if (uWireOverlay == 2) {
+    vec3 normal = normalize(cross(dFdx(vModelPosition), dFdy(vModelPosition)));
+    float light = clamp(dot(normal, normalize(vec3(0.64,-0.38,0.88))) * .51 + .46,.09,.94);
+    vec3 diffuse = mix(vec3(.10,.16,.24), vec3(.88,.94,.96), light);
+    fragColor = vec4(diffuse, 1.0);
+    return;
+  }
   if (uWireOverlay == 1) {
     fragColor = vec4(0.35, 0.85, 1.0, 0.45);
     return;
@@ -100,7 +110,10 @@ void main() {
 const GROUND_FS = `#version 300 es
 precision highp float;
 in vec3 vWorld;
-uniform int uGroundMode; // 0=slate, 1=grass, 2=stone, 3=black
+uniform int uGroundMode; // 0=slate, 1=grass, 2=stone, 3=black, 4=court
+uniform sampler2D uCourtAtlas;
+uniform highp sampler2D uCourtTiles;
+uniform vec2 uCourtOrigin;
 uniform int uShowGrid;
 out vec4 fragColor;
 void main() {
@@ -113,7 +126,17 @@ void main() {
   vec2 tile = abs(fract(vWorld.xy / 128.0 + 0.5) - 0.5) / max(fwidth(vWorld.xy / 128.0), vec2(0.001));
   float gridLine = 1.0 - clamp(min(tile.x, tile.y), 0.0, 1.0);
   vec3 col;
-  if (uGroundMode == 1) {
+  if (uGroundMode == 4) {
+    vec2 grid = (vWorld.xy - uCourtOrigin) / 128.0;
+    vec2 sz = vec2(textureSize(uCourtTiles, 0));
+    ivec2 cell = ivec2(mod(floor(grid), sz));
+    float idx = floor(texelFetch(uCourtTiles, cell, 0).r * 255.0 + .5);
+    vec2 part = vec2(mod(idx, 4.0), floor(idx / 4.0));
+    vec2 delta = vec2(grid.x, -grid.y) / vec2(8.0, 4.0);
+    vec2 uv = (part + clamp(fract(vec2(grid.x, -grid.y)), .008, .992)) / vec2(8.0, 4.0);
+    col = textureGrad(uCourtAtlas, uv, dFdx(delta), dFdy(delta)).rgb;
+    fade = 1.0 - smoothstep(2100.0, 3500.0, dist);
+  } else if (uGroundMode == 1) {
     float n = sin(vWorld.x * 0.015 + cos(vWorld.y * 0.013)) * 0.5 + cos(vWorld.y * 0.019 - vWorld.x * 0.009) * 0.5;
     col = vec3(0.39, 0.52, 0.25) + vec3(0.04, 0.05, 0.025) * n;
   } else if (uGroundMode == 2) {
@@ -185,6 +208,9 @@ export class WebGLVfxRenderer {
 
     this.uGround = {
       vp: gl.getUniformLocation(this.groundProg, "uVP"),
+      cells: gl.getUniformLocation(this.groundProg, "uCourtTiles"),
+      atlas: gl.getUniformLocation(this.groundProg, "uCourtAtlas"),
+      origin: gl.getUniformLocation(this.groundProg, "uCourtOrigin"),
       mode: gl.getUniformLocation(this.groundProg, "uGroundMode"),
       grid: gl.getUniformLocation(this.groundProg, "uShowGrid"),
       slope: gl.getUniformLocation(this.groundProg, "uSlope"),
@@ -343,6 +369,29 @@ export class WebGLVfxRenderer {
     else { gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); }
   }
 
+  async _loadCourt() {
+    try {
+      const response = await fetch("/api/court");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "星庭地砖不可用");
+      const values = Uint8Array.from(atob(data.cells), c => c.charCodeAt(0));
+      if (values.length !== data.width * data.height) throw new Error("invalid terrain tile count");
+      const gl = this.gl;
+      const tiles = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tiles);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, data.width, data.height, 0, gl.RED, gl.UNSIGNED_BYTE, values);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      this.court = { tiles, origin: data.origin, path: data.atlas };
+    } catch (err) {
+      const b = document.querySelector('[data-ground="court"]');
+      if (b) { b.title = String(err); b.textContent = "无地砖"; b.disabled = true; }
+      console.warn("court", err);
+    }
+  }
+
   renderScene(instances, camera, opts) {
     const gl = this.gl;
     const dpr = window.devicePixelRatio || 1;
@@ -354,9 +403,10 @@ export class WebGLVfxRenderer {
     }
     gl.viewport(0, 0, w, h);
 
-    const gMode = opts.ground === "grass" ? 1 : (opts.ground === "stone" ? 2 : (opts.ground === "black" ? 3 : 0));
+    if (opts.ground === "court" && !this.loadingCourt) this.loadingCourt = this._loadCourt();
+    const gMode = opts.ground === "court" && this.court ? 4 : opts.ground === "grass" ? 1 : (opts.ground === "stone" ? 2 : (opts.ground === "black" ? 3 : 0));
     const bgColors = [[0.047, 0.059, 0.086], [0.18, 0.24, 0.14], [0.32, 0.34, 0.38], [0, 0, 0]];
-    const bg = bgColors[gMode];
+    const bg = bgColors[gMode] || bgColors[0];
     gl.depthMask(true);
     gl.clearColor(bg[0], bg[1], bg[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -370,6 +420,16 @@ export class WebGLVfxRenderer {
       gl.disable(gl.CULL_FACE);
       gl.uniformMatrix4fv(this.uGround.vp, false, camera.vp);
       gl.uniform1i(this.uGround.mode, gMode);
+      if (gMode === 4) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.ensureTexture({ path: this.court.path }));
+        gl.uniform1i(this.uGround.atlas, 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.court.tiles);
+        gl.uniform1i(this.uGround.cells, 1);
+        gl.uniform2fv(this.uGround.origin, this.court.origin);
+        gl.activeTexture(gl.TEXTURE0);
+      }
       gl.uniform1i(this.uGround.grid, opts.showGrid ? 1 : 0);
       gl.uniform1i(this.uGround.slope, opts.terrainMode === "slope" ? 1 : 0);
       gl.bindVertexArray(this.groundVao);
@@ -420,6 +480,10 @@ export class WebGLVfxRenderer {
             uvOff = [tv[0], tv[1]];
           }
           const fm = lyr.filterMode;
+          // Inspection only. Keep all non-additive surfaces, even flat planes,
+          // so an actual mesh can be distinguished from a glowing decal.
+          if ((opts.meshView === "surface" || opts.meshView === "clay") && (fm === 3 || fm === 4)) continue;
+          if (opts.meshView === "light" && fm !== 3 && fm !== 4) continue;
           const pass = (fm === 0 || fm === 1) ? 0 : ((fm === 2 || fm === 5 || fm === 6) ? 1 : 2);
           meshDraws.push({
             pass,
@@ -448,6 +512,12 @@ export class WebGLVfxRenderer {
       const fmEff = (opts.simulateAddAlpha && dc.lyr.filterMode === 3) ? 4 : dc.lyr.filterMode;
       this._applyMtlsBlend(dc.lyr.filterMode, dc.lyr.shadingFlags, opts.simulateAddAlpha);
       if (opts.backfaceDebug) gl.disable(gl.CULL_FACE);
+      if (opts.meshView === "clay") {
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+      }
 
       const glTex = this.ensureTexture(dc.texSpec, dc.bustToken);
       gl.activeTexture(gl.TEXTURE0);
@@ -477,13 +547,13 @@ export class WebGLVfxRenderer {
       gl.uniform1i(uUnshaded, (dc.lyr.shadingFlags & 0x01) ? 1 : 0);
       gl.uniform1i(uFilterMode, fmEff);
       gl.uniform1i(uBackfaceDebug, opts.backfaceDebug ? 1 : 0);
-      gl.uniform1i(uWireOverlay, 0);
+      gl.uniform1i(uWireOverlay, opts.meshView === "clay" ? 2 : 0);
 
       gl.drawElements(gl.TRIANGLES, dc.gs.indices.length, gl.UNSIGNED_SHORT, 0);
     }
 
     // 3. Ribbons & PRE2 Particles
-    this._renderRibbonsAndParticles(instances, camera, opts);
+    if (!["surface","clay"].includes(opts.meshView)) this._renderRibbonsAndParticles(instances, camera, opts);
 
     // 4. Optional wireframe overlay
     if (opts.showWireframe) {

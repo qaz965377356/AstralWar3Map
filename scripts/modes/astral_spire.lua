@@ -25,10 +25,12 @@ local MetaCfg = require "config.meta_cfg"
 
 local SpireSkills = require "modules.spire_skills"
 local SpireEquip = require "modules.spire_equip"
+local SpireArmory = require "modules.spire_armory"
 local Resonance = require "modules.spire_resonance"
 local Synergy = require "modules.spire_synergy"
 local Rewards = require "modules.spire_rewards"
 local Tactics = require "modules.spire_tactics"
+local Graze = require "modules.spire_graze"
 local FieldEvents = require "modules.spire_events"
 local Journal = require "modules.spire_journal"
 local AIPartner = require "modules.spire_ai_partner"
@@ -538,6 +540,7 @@ function Mode.skipEvolution(pid)
 
     syncEvolutionAttrSources(pid, hero)
     SpireSkills.syncHeroBaseStats(hero)
+    SpireSkills.syncHeroSpec(hero)
     local mh = Bridge.Unit.getMaxHp(hero) or 600
     local ch = Bridge.Unit.getHp(hero) or mh
     Bridge.Unit.setHp(hero, math.min(mh, math.floor(ch + mh * 0.25)))
@@ -625,6 +628,30 @@ function Mode.buyOrUpgradeEquip(pid, slotKey)
     return true, res
 end
 
+---属性商店购买/升级：底部 6 格行囊，支持三维装备与杀敌成长装备
+function Mode.buyArmoryItem(pid, itemId)
+    if not _state or Match.isOver() or _state.floor <= 0 then
+        return false, "not_in_match"
+    end
+    local gold = _state.stardust[pid] or 0
+    local ok, res, needCost = SpireArmory.buyOrUpgrade(pid, itemId, gold)
+    if not ok then
+        return false, res, needCost
+    end
+    _state.stardust[pid] = math.max(0, gold - (res.cost or 0))
+    SpireWorld.syncGoldDisplay(pid, _state.stardust[pid])
+    local hero = Entity.getHero(pid)
+    if hero and Bridge.Unit.isAlive(hero) then
+        SpireSkills.syncHeroBaseStats(hero)
+        local hx, hy = Bridge.Unit.getXY(hero)
+        if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+            Bridge.Effect.timed([[common\models\VfxSpellHolyAura.mdx]], hx or 0, hy or 0, 0.5, 0.78, { core = false })
+        end
+    end
+    SpireUI.refresh()
+    return true, res
+end
+
 ---兼容旧接口别名（避免遗留调用报 nil）
 function Mode.shopPurchase(pid, kind, index)
     if kind == "equip" then
@@ -671,6 +698,7 @@ function Mode.beginClimb()
         })
         SpireSkills.registerUnit(hero, { heroId = hid, pid = pid, isAI = false, attrKey = pid })
         SpireEquip.initPlayer(pid, hcfg.primary)
+        SpireArmory.initPlayer(pid)
         grantInheritedPassive(pid, hid)
         syncEvolutionAttrSources(pid, hero)
         SpireSkills.syncHeroBaseStats(hero)
@@ -1435,16 +1463,14 @@ local function checkFountainsAndCores(dt)
             for ci = 1, 2 do
                 local cx = math.max(-2400, math.min(2400, bx + offsets[ci][1]))
                 local cy = math.max(-2400, math.min(2400, by + offsets[ci][2]))
-                local core = Bridge.Unit.create(Bridge.Player.get(12), Bridge.Util.s2id("uske"), cx, cy, 270)
+                local core = Bridge.Unit.create(Bridge.Player.get(12), Bridge.Util.s2id("nRes"), cx, cy, 270)
                 if core and core ~= 0 then
                     if Bridge.Unit.setMaxHp then Bridge.Unit.setMaxHp(core, coreHp, true) end
                     if Bridge.Unit.setBaseDamage then Bridge.Unit.setBaseDamage(core, 1) end
                     if Bridge.Unit.setMoveSpeed then pcall(Bridge.Unit.setMoveSpeed, core, 0) end
-                    if Bridge.Unit.setScale then pcall(Bridge.Unit.setScale, core, 1.5, 1.5, 1.5) end
+                    if Bridge.Unit.setScale then pcall(Bridge.Unit.setScale, core, 1, 1, 1) end
                     Entity.register(core, { kind = "boss_core", scope = ARENA_SCOPE, tags = { enemy = true, boss_core = true } })
-                    local fx = type(SpireWorld.spawnPersistentZone) == "function"
-                        and SpireWorld.spawnPersistentZone([[common\models\CommonLootBeam.mdx]], cx, cy, 1.25) or nil
-                    _state.bossCores[#_state.bossCores + 1] = { unit = core, fx = fx }
+                    _state.bossCores[#_state.bossCores + 1] = { unit = core }
                 end
             end
             if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
@@ -1799,6 +1825,7 @@ function Mode.start()
         Bridge.DEBUG_MODE = false
     end
     Entity.init()
+    BuffManager.setVfxProvider(function() return Balance.statusEffects end)
     BuffManager.init()
     ElementPlugin.enable()
     if Bridge.Unit.unlockAttackSpeedLimit then
@@ -1856,6 +1883,7 @@ function Mode.start()
             Resonance.cast(_state.resonance[event.pid], event)
             Tactics.cast(event)
             BossAI.onHeroCast(event)
+            Graze.onCast(event)
         end
     end, 15)
 
@@ -1963,10 +1991,11 @@ function Mode.start()
                 local c = _state.bossCores[i]
                 if c.unit == victim then
                     wasCore = true
-                    if c.fx and SpireWorld.destroyZoneFx then
-                        SpireWorld.destroyZoneFx(c.fx)
-                        c.fx = nil
+                    local x,y=Bridge.Unit.getXY(victim)
+                    if Bridge.Effect and Bridge.Effect.timed then
+                        Bridge.Effect.timed([[starcourt\vfx\VoidTear.mdx]],x,y,.95,.81,{core=true})
                     end
+                    require("modules.spire_sound").cue("Throne",x,y,85,1.16)
                 elseif c.unit and Bridge.Unit.isAlive(c.unit) then
                     aliveCores = aliveCores + 1
                 end
@@ -2039,6 +2068,12 @@ function Mode.start()
                     _state.evoKills[pid] = (_state.evoKills[pid] or 0) + 1
                 elseif h then
                     _state.evoKills[pid] = (_state.evoKills[pid] or 0) + 1
+                end
+                if SpireArmory.onKill(pid) then
+                    local hk = Entity.getHero(pid)
+                    if hk and Bridge.Unit.isAlive(hk) then
+                        SpireSkills.syncHeroBaseStats(hk)
+                    end
                 end
             end
 
@@ -2255,6 +2290,23 @@ function Mode.start()
                 Bridge.Player.msg(player, "|cffffd24a[装备]|r 该装备已达 Lv.10 MAX！", 2.0)
             elseif res == "unavailable" then
                 Bridge.Player.msg(player, "|cffffd24a请先完成选牌，或已集齐全部单系遗物。|r", 2.5)
+            end
+        end
+    end)
+    UiSync.register("spire_armory_buy", function(player, raw)
+        local pid = Bridge.Player.idOf(player)
+        if type(raw) ~= "string" or raw == "" then return end
+        local ok, res, needCost = Mode.buyArmoryItem(pid, raw)
+        if Bridge.Player and Bridge.Player.msg then
+            if ok then
+                local act = res.action == "bought" and "购入" or "升级"
+                local tail = res.kind == "kill" and "（击杀累计成长）" or (res.isMax and "（已满级）" or "")
+                Bridge.Player.msg(player, string.format("|cff4ade80[属性商店%s]|r %s -> Lv.%d%s（-%d 金币）",
+                    act, res.name, res.level, tail, res.cost or 0), 2.2)
+            elseif res == "insufficient_gold" then
+                Bridge.Player.msg(player, string.format("|cffff6666[属性商店]|r 金币不足（需要 %d 金币）！", needCost or 0), 2.0)
+            elseif res == "max_level" then
+                Bridge.Player.msg(player, "|cffffd24a[属性商店]|r 该装备已满级/已拥有！", 2.0)
             end
         end
     end)

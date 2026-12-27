@@ -52,6 +52,9 @@ def _build_req_from_args(args: argparse.Namespace) -> Dict[str, Any]:
             "swordForce": int(args.sword_force),
             "mindRealm": bool(args.mind_realm),
             "comboReady": bool(args.combo_ready),
+            "starStacks": int(args.star_stacks),
+            "rainParry": bool(args.rain_parry),
+            "rainCatch": bool(args.rain_catch),
             "teamDmgAmp": bool(args.team_amp),
             "heroHpPct": float(args.hero_hp_pct),
         },
@@ -251,7 +254,10 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--w-level", type=int, choices=range(1, 6))
     p.add_argument("--sword-force", type=int, choices=range(7), default=0)
     p.add_argument("--mind-realm", action="store_true")
-    p.add_argument("--combo-ready", action="store_true", help="H007、H013–H018 起手已中主目标，仅计算收招伤害")
+    p.add_argument("--combo-ready", action="store_true", help="H007、H013–H020 起手已中，H020 倒影侧向偏移 300 码，仅算收招")
+    p.add_argument("--rain-parry", action="store_true", help="听澜 W 开伞后 0.21 秒受击")
+    p.add_argument("--rain-catch", action="store_true", help="听澜 R 后 1.30 秒按 W 接雨，仅算 R")
+    p.add_argument("--star-stacks", type=int, choices=range(4), default=0, help="H019 主目标已有的星痕层数 (0~3)")
     p.add_argument("--team-amp", action="store_true")
     p.add_argument("--hero-hp-pct", type=float, default=1.0)
     p.add_argument("--floor", type=int, default=10)

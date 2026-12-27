@@ -1,4 +1,4 @@
-"""Idempotent native objects for H013–H018, the two gatekeepers and the web scout."""
+"""Idempotent native objects for H013–H020, the two gatekeepers and the web scout."""
 import subprocess
 
 from add_jinhsi_obj import alib, ulib, W3A_PATH, W3U_PATH, ROOT
@@ -8,7 +8,9 @@ from build_spire_regalia import kits
 HEROES = {
     "H013": ("H008", "Nocturne", .88, "Warden", "A079"),
     "H014": ("H009", "Lamplighter", 1.38, "Sorceress", "A084"),
-    "H018": ("H008", None, .88, "Warden", "A104"),
+    "H018": ("H008", None, .74, "Warden", "A104"),
+    "H019": ("H008", "Serea", .72, "Sorceress", "A109"),
+    "H020": ("H008", "Tinglan", .89, "Warden", "A114"),
     "H017": ("H008", "Tenko", .73, "Warden", "A099"),
     "H016": ("H008", "Kotori", .82, "Sorceress", "A094"),
     "H015": ("H008", "Sesshomaru", 1.12, "HeroBladeMaster", "A089"),
@@ -23,7 +25,7 @@ ENEMIES = {
 def properties():
     script = """
 local c = dofile("scripts/config/spire_balance_cfg.lua")
-for _, id in ipairs({"H013","H014","H015","H016","H017","H018"}) do
+for _, id in ipairs({"H013","H014","H015","H016","H017","H018","H019","H020"}) do
     local h = c.heroes[id]
     local b, p = h.base, h.perLevel
     print(id,h.name,h.primary:upper(),b.hp,b.mp,b.str,b.agi,b.int,b.spd,b.armor,b.atkInterval,
@@ -64,13 +66,19 @@ def build(only=None):
         ids = [r[3] for r in rows] + [innate]
         assert ids == [f"A{n:03d}" for n in range(int(innate[1:])-4, int(innate[1:])+1)]
         mods = clone(units[1], base, hid)
+        family = "rain" if hid == "H020" else "wave"
         unit_values(mods, 3, unam=title, upro=title.split("·")[-1], upra=primary,
-                    uico=rows[0][1], ussi=rows[0][1], umdl=rf"wave\models\{model}.mdx",
+                    uico=rows[0][1], ussi=rows[0][1], umdl=rf"{family}\models\{model}.mdx",
                     uabi="AInv," + ",".join(ids), uhab="", usnd=voice)
         unit_values(mods, 0, uhpm=int(hp), umpi=int(mp), umpm=int(mp), ustr=int(strength),
                     uagi=int(agi), uint=int(intel), umvs=int(speed), udef=int(armor))
         unit_values(mods, 1, usca=scale, ucpt=.22, ucbs=.26)
         unit_values(mods, 2, ua1c=float(cd), ustp=float(ps), uagp=float(pa), uinp=float(pi))
+        if hid == "H020":
+            # The shutter is nearly instant. Only the basic strike has the
+            # longer contact point and the cast timers own the detached wave.
+            unit_values(mods, 1, ucpt=.035, ucbs=.10, udp1=.235, ubs1=.23)
+            unit_values(mods, 0, ua1r=155)
         if hid == "H018":
             # The challenge unit shares the skin but has no hero command card.
             enemy = clone(units[1], hid, "U0RM")
@@ -83,6 +91,9 @@ def build(only=None):
             # Keep the axe swing / landing / last round visible through contact.
             # R is a detached emplacement. Its animation is reasserted by the Lua timeline.
             follow = {"q": .36, "w": .90, "e": .76}.get(slot, .20) if hid == "H016" else .20
+            if hid == "H020":
+                order = ("shockwave","thunderclap","blink","rainoffire")[i]
+                follow = (.12,.07,.06,.17)[i]
             fields = dict(aani=anim.replace(" ", ","), aart=art, anam=name, ahky=slot.upper(), abpx=i,
                           atp1=f"{name} [|cffffd880{slot.upper()}|r]",
                           aub1=text + f"|n|n|cff8fcaff法力 {cost}    冷却 {float(cooldown):g} 秒|r",
@@ -118,7 +129,7 @@ def build(only=None):
     alib.parse_w3a(raw_a)
     W3U_PATH.write_bytes(raw_u)
     W3A_PATH.write_bytes(raw_a)
-    print(only or "H013-H018 A075-A104 U0SW U0FR nWeb", "OK")
+    print(only or "H013-H020 A075-A114 U0SW U0FR nWeb", "OK")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 // Main controller for War3 VFX & Hero Model WebGL2 Studio (Phase 1 Asset/Hero + Phase 2 Live-Lua Skill Replay).
 import { MdxModelRuntime, SceneInstance, mat4LookAt, mat4Mul, mat4Perspective } from "/mdx_scene.js";
+import { playEffect, releaseFrames } from "/replay_clock.js";
 import { WebGLVfxRenderer } from "/webgl_renderer.js";
 
 import { escapeText, renderList, setCounts, sourceLabel, textureLabel } from "/catalog.js";
@@ -226,6 +227,12 @@ function fitCameraToArena(tx, ty, preset = "combat") {
   state.orbit.dist = distSpan * 1.75;
   applyOrbitPresetAngles();
   const rec = state.replayData;
+  if (rec?.heroId === "ARENA") {
+    state.orbit.target = [0, 0, rec.slot === "meteor" ? 116 : 72];
+    state.orbit.dist = rec.cameraDistance * (preset === "arena" ? 1 : .91);
+    syncCamButtons();
+    return;
+  }
   if (preset === "arena" && rec?.cameraDistance) {
     state.orbit.dist = rec.cameraDistance;
     syncCamButtons();
@@ -493,6 +500,11 @@ function renderSkillInspector(rec) {
   el("hudHint").textContent = "左键旋转 · Alt+左键点地面重选360°目标 · 滚轮缩放 · Space 播放/暂停 · B 切换 DX9/AddAlpha";
   el("pairedJumpBar").classList.add("hidden");
 
+  const arena = rec.heroId === "ARENA";
+  if (arena) {
+    el("hudModelTitle").textContent = "场地演练　" + rec.skillName;
+    el("hudHint").textContent = "预设走位与击杀 · 地图 Lua 驱动 · 左键旋转 · 滚轮缩放 · 空格暂停";
+  }
   const cells = [
     ["总特效", `${tel.totalEffectsCreated || 0}/${tel.totalEffectsDestroyed || 0}`],
     ["句柄泄露", (tel.leakedEffects || []).length],
@@ -508,7 +520,7 @@ function renderSkillInspector(rec) {
     .map(([k, v]) => `<div class="stat-cell"><div class="stat-k">${k}</div><div class="stat-v">${v}</div></div>`)
     .join("");
 
-  renderAuditBox(au, "0 句柄泄露、3D 变换矩阵与落点精确、ANcl 动画保活与冷却安全全部达标。");
+  renderAuditBox(au, arena ? "隔离演练结束后无残留特效。玩家路线和击杀由脚本预设。" : "0 句柄泄露、3D 变换矩阵与落点精确、ANcl 动画保活与冷却安全全部达标。");
 
   // List unique custom MDX models referenced by this skill (clickable to inspect in Asset Mode!)
   const ml = el("materialList");
@@ -541,6 +553,20 @@ function renderSkillInspector(rec) {
 function rememberRuntime(relPath, runtime) {
   state.runtimeCache.delete(relPath);
   state.runtimeCache.set(relPath, runtime);
+  // Warm switchable layers before their first visible frame (eyes, expression
+  // atlases and animated armaments). Reuse the renderer's request token.
+  if (renderer) {
+    const textures = runtime.data.textures || [];
+    const ids = new Set();
+    for (const mat of runtime.data.materials || []) {
+      for (const layer of mat.layers || []) {
+        for (const key of layer.kmtf?.keys || []) ids.add(key.v);
+      }
+    }
+    for (const id of ids) {
+      if (textures[id]) renderer.ensureTexture(textures[id], state.bustToken);
+    }
+  }
   const originals = [...state.runtimeCache.keys()].filter(p => /^(vault|d7rsc)\//.test(p));
   if (originals.length > 8) state.runtimeCache.delete(originals[0]);
 }
@@ -633,7 +659,8 @@ function syncReplayInstances(dtSec, playing) {
     const uFace = lerpAngleDeg(u0.facingDeg || 0, u1.facingDeg || 0, alpha);
     interpUnits.push({ ...u0, x: ux, y: uy, z: uz, flyHeight: uFly, terrainZ: uTerZ, facingDeg: uFace });
 
-    const rt = state.runtimeCache.get(u0.modelPath);
+    const spider = u0.role === "dummy" && !u0.modelPath && el("spiderTargets").checked;
+    const rt = state.runtimeCache.get(spider ? "wave/units/Webling.mdx" : u0.modelPath);
     if (!rt) continue;
     const key = `u:${u0.id}`;
     activeKeys.add(key);
@@ -643,7 +670,8 @@ function syncReplayInstances(dtSec, playing) {
       inst.loop = true;
       state.replayPool.set(key, inst);
     }
-    inst.worldMatrix = makeUnitMat4(ux, uy, uz, uFace, u0.modelScale);
+    const facing = spider ? Math.atan2(-uy, -ux) * 180 / Math.PI : uFace;
+    inst.worldMatrix = makeUnitMat4(ux, uy, uz, facing, spider ? .42 : u0.modelScale);
     selectAnimOnInstance(inst, u0.anim);
     // Repeated ANcl keep-alives and a mid-cast change both reset the unit clock.
     const seq = inst.currentSeq();
@@ -665,12 +693,16 @@ function syncReplayInstances(dtSec, playing) {
   }
 
   // 2. Active custom VFX models (sub-frame 60fps interpolated)
-  for (const e0 of f0.effects || []) {
-    const e1 = f1Effects.get(e0.id) || e0;
+  const released = state.releaseFrames?.get(i0);
+  const visible = released ? (f0.effects || []).concat(released) : (f0.effects || []);
+  for (const e0 of visible) {
+    const fading = e0.releaseStart != null;
+    if (fading && state.replayTimeSec >= e0.releaseEnd) continue;
+    const e1 = fading ? e0 : (f1Effects.get(e0.id) || e0);
     const ex = lerp(e0.x, e1.x, alpha);
     const ey = lerp(e0.y, e1.y, alpha);
     const ez = lerp(e0.z, e1.z, alpha);
-    const eAge = lerp(e0.ageSec || 0, e1.ageSec || 0, alpha);
+    const eAge = lerp(e0.ageSec || 0, e1 === e0 ? (e0.ageSec || 0) + dtFrame : (e1.ageSec || 0), alpha);
 
     let worldMat;
     if (e0.yawDeg != null && e1.yawDeg != null && (e0.pitchDeg != null || e0.scaleX != null)) {
@@ -685,7 +717,7 @@ function syncReplayInstances(dtSec, playing) {
       worldMat = interpMat4(e0.mat4, e1.mat4, alpha);
     }
     if (e0.preview) worldMat = fitMatrix(worldMat, e0.preview, caster, rec.target);
-    interpEffects.push({ ...e0, x: worldMat?.[12] ?? ex, y: worldMat?.[13] ?? ey,
+    if (!fading) interpEffects.push({ ...e0, x: worldMat?.[12] ?? ex, y: worldMat?.[13] ?? ey,
       z: worldMat?.[14] ?? ez, mat4: worldMat || e0.mat4, ageSec: eAge });
 
     const rt = state.runtimeCache.get(e0.modelPath);
@@ -703,23 +735,8 @@ function syncReplayInstances(dtSec, playing) {
       state.replayPool.set(key, inst);
     }
     if (worldMat) inst.worldMatrix = worldMat;
-    // Transition Birth -> Stand naturally by ageSec
-    const seqs = rt.data.seqs || [];
-    const bIdx = seqs.findIndex((s) => s.name.toLowerCase().startsWith("birth"));
-    const sIdx = seqs.findIndex((s) => s.name.toLowerCase().startsWith("stand"));
-    if (bIdx >= 0 && sIdx >= 0 && eAge * 1000 > (seqs[bIdx].duration || 180) && inst.seqIndex === bIdx) {
-      inst.selectSequence(sIdx, false);
-    }
-    // Single-shot impacts can remain alive briefly after their last invisible key.
-    const oneShot = sIdx < 0 && inst.currentSeq().nonLooping;
-    inst.loop = !oneShot;
-    if (scrubJump || !playing) {
-      const seq = inst.currentSeq();
-      const tMs = seq.start + (oneShot ? eAge * 1000 : (eAge * 1000) % Math.max(1, seq.duration || 1000));
-      inst.seekTo(tMs);
-    } else {
-      inst.step(dtSec, true);
-    }
+    const releaseSec = fading ? (state.replayTimeSec - e0.releaseStart) * e0.speed : null;
+    playEffect(inst, eAge * (e0.speed ?? 1), playing, scrubJump, releaseSec);
     out.push(inst);
   }
 
@@ -757,7 +774,12 @@ function syncReplayInstances(dtSec, playing) {
 
 async function runSkillReplay(heroId, slot, preserveCam = false, example = false) {
   const request = ++state.recordRequest;
+  const arena = heroId === "ARENA";
+  if (!arena) state.lastHeroSkill = [heroId, slot];
+  el("arenaCase").value = arena ? slot : "";
+  for (const id of ["inpTargetX","inpTargetY","selDummy","spiderTargets"]) el(id).disabled = arena;
   state.skillHero = heroId;
+  el("dragonStart").disabled = heroId !== "H005";
   state.skillSlot = slot;
   renderSkillCatalog();
   el("hudModelTitle").textContent = `正在运行真 Lua 录制 ${heroId}:${slot.toUpperCase()} ...`;
@@ -767,7 +789,8 @@ async function runSkillReplay(heroId, slot, preserveCam = false, example = false
   const terrain = el("selTerrain").value || "slope";
   const dummy = el("selDummy").value || "pack";
 
-  const url = `/api/replay/run?hero=${encodeURIComponent(heroId)}&slot=${encodeURIComponent(slot)}&tx=${tx}&ty=${ty}&terrain=${encodeURIComponent(terrain)}&dummy=${encodeURIComponent(dummy)}`;
+  const dragon = heroId === "H005" && el("dragonStart").checked;
+  const url = `/api/replay/run?dragon=${dragon ? 1 : 0}&hero=${encodeURIComponent(heroId)}&slot=${encodeURIComponent(slot)}&tx=${tx}&ty=${ty}&terrain=${encodeURIComponent(terrain)}&dummy=${encodeURIComponent(dummy)}`;
   const resp = await fetch(url);
   if (request !== state.recordRequest || state.mode !== "skill") return;
   if (!resp.ok) {
@@ -777,8 +800,10 @@ async function runSkillReplay(heroId, slot, preserveCam = false, example = false
   const rec = await resp.json();
   // Preload all custom MDX models referenced in recording
   await Promise.all((rec.modelsUsed || []).map((mp) => ensureRuntime(mp)));
+  if (el("spiderTargets").checked) await ensureRuntime("wave/units/Webling.mdx");
   if (request !== state.recordRequest || state.mode !== "skill") return;
 
+  state.releaseFrames = releaseFrames(rec, state.runtimeCache);
   state.replayData = rec;
   state.replayTimeSec = 0;
   state.lastReplayIdx = -1;
@@ -896,7 +921,7 @@ async function loadModel(relPath, forceCams = false, preserveCamera = false) {
   el("btnCamPortrait").disabled = !hasCams;
 
   if (!preserveCamera) {
-    const isHero = payload.model.assetType === "hero";
+    const isHero = ["hero","boss_unit"].includes(payload.model.assetType);
     const isPort = payload.model.assetType === "portrait";
     state.opts.showAtch = isHero;
     state.opts.showClid = isHero;
@@ -1034,10 +1059,20 @@ function wireControls() {
     if (btn) switchMode(btn.dataset.mode);
   });
 
+  el("arenaCase").addEventListener("change", () => {
+    const scenario = el("arenaCase").value;
+    if (scenario) runSkillReplay("ARENA", scenario);
+    else runSkillReplay(...(state.lastHeroSkill || ["H009", "r"]));
+  });
   el("btnRecordSkill").addEventListener("click", () => {
     runSkillReplay(state.skillHero, state.skillSlot, true);
   });
   el("selTerrain").addEventListener("change", () => runSkillReplay(state.skillHero, state.skillSlot, true));
+  el("spiderTargets").addEventListener("change", async () => {
+    if (el("spiderTargets").checked) await ensureRuntime("wave/units/Webling.mdx");
+    state.replayPool.clear();
+  });
+  el("dragonStart").addEventListener("change", () => runSkillReplay(state.skillHero, state.skillSlot, true));
   el("selDummy").addEventListener("change", () => runSkillReplay(state.skillHero, state.skillSlot, true));
 
   el("fullCatalog").onchange = (ev) => {
@@ -1179,6 +1214,7 @@ function wireControls() {
   glCanvas.addEventListener("mousedown", (e) => {
     if (state.mode === "skill" && e.altKey && e.button === 0) {
       const cam = buildCamera(glCanvas);
+      if (state.skillHero === "ARENA") return;
       const hit = raycastGround(glCanvas, e.clientX, e.clientY, cam);
       if (hit) {
         el("inpTargetX").value = String(Math.round(Math.max(-900, Math.min(900, hit[0]))));
@@ -1309,6 +1345,7 @@ async function boot() {
       ...state.opts,
       ...(clean ? {showAtch:false, showClid:false, showBones:false, showRuler:false, showGrid:false} : {}),
       ground: state.ground,
+      meshView: el("meshView").value,
       terrainMode: state.mode === "skill" ? state.replayData?.terrainMode : "flat",
       simulateAddAlpha: state.simulateAddAlpha,
       hideGround: state.mode === "asset" && state.camPreset === "cams",

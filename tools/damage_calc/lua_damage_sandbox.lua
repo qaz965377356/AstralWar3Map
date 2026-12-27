@@ -897,12 +897,21 @@ local function simulateSingle(req, critMode)
 
     -- Aim the stationary sandbox at its primary dummy. Stage only the opener's
     -- state, so its mana use, damage, procs and cooldown do not pollute this cast.
-    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" or heroId == "H016" or heroId == "H017" or heroId == "H018" then
+    if heroId == "H007" or heroId == "H013" or heroId == "H014" or heroId == "H015" or heroId == "H016" or heroId == "H017" or heroId == "H018" or heroId == "H019" or heroId == "H020" then
         local bearing = math.atan(ty, tx)
         w.B.Unit.setFacing(hero, math.deg(bearing))
+        if heroId == "H019" then
+            local n = math.max(0, math.min(3, math.floor(tonumber(hs.starStacks) or 0)))
+            if n > 0 then
+                stHero.starMarks = { [primaryTarget] = { stacks = n, left = 6 } }
+                stHero.starBest = n
+            end
+        end
         if hs.comboReady and slot == hcfg.combo.finisher then
             stHero.combo = { left = Balance.comboWindow, marks = { [primaryTarget] = true } }
-            if heroId == "H013" then
+            if heroId == "H020" then
+                stHero.rainMirror = { x = -300*math.sin(bearing), y = 300*math.cos(bearing), left = 4 }
+            elseif heroId == "H013" then
                 local reach = hcfg.skills.w.castRange
                 stHero.wing = { x = reach * math.cos(bearing), y = reach * math.sin(bearing) }
             elseif heroId == "H014" then
@@ -1015,6 +1024,18 @@ local function simulateSingle(req, critMode)
             allies = { hero },
         })
         if castOk then castCd = stHero.cooldowns[slot] end
+        if castOk and heroId == "H020" then
+            -- Isolate damage from the selected slot. Supply only the timed
+            -- input, so the normal H020 clock and guard decide the outcome.
+            if slot == "w" and hs.rainParry then
+                w.B.Timer.after(.21, function() SpireSkills.absorbDamage(hero,100,"combat") end)
+            elseif slot == "r" and hs.rainCatch then
+                w.B.Timer.after(1.30, function()
+                    stHero.skills.w = math.max(1, stHero.skills.w or 0)
+                    assert(SpireSkills.cast(hero, "w", { enemies={}, allies={hero} }))
+                end)
+            end
+        end
         local simDur = tonumber(req.simDuration) or 6.0
         if simDur > 0 then
             w.advanceTime(simDur, 0.01)

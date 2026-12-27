@@ -134,6 +134,25 @@ export function areaOutlines(hero, area) {
   const yaw = (area.yaw || 0) * Math.PI / 180;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const rotate = (x0, y0, xy) => xy.map(([a, b]) => [x0 + a*c - b*s, y0 + a*s + b*c]);
+  if (hero === "H020") {
+    if (phase === "step" && w) return [capsule(fromX, fromY, x, y, w)];
+    if (phase === "cut" && w && d) return [rotate(fromX, fromY, [[0,w],[d,w],[d,-w],[0,-w]])];
+    return r && ["open","tide","deluge","parry","guard"].includes(phase) ? [arc(x,y,r)] : [];
+  }
+  if (hero === "H019") {
+    if (phase === "flight" && w) return [capsule(fromX, fromY, x, y, w)];
+    if (slot === "q" && w && (phase === "lance" || phase === "return")) {
+      const len = d || Math.hypot(x - fromX, y - fromY);
+      const yw = (phase === "lance" && Number.isFinite(area.yaw)) ? area.yaw * Math.PI / 180
+        : Math.atan2(y - fromY, x - fromX);
+      const c0 = Math.cos(yw), s0 = Math.sin(yw);
+      return [[[fromX, fromY],
+        [fromX + c0 * len - s0 * w, fromY + s0 * len + c0 * w],
+        [fromX + c0 * len + s0 * w, fromY + s0 * len - c0 * w],
+        [fromX - s0 * w, fromY + c0 * w]]];
+    }
+    return r && ["omen", "impact", "judgement"].includes(phase) ? [arc(x, y, r)] : [];
+  }
   if (hero === "H018") {
     if (phase === "flight" && w) return [capsule(fromX, fromY, x, y, w)];
     return r && phase !== "cast" ? [arc(x, y, r)] : [];

@@ -1,8 +1,8 @@
 ---[L3] 《碎渊高塔》实机世界交互与视觉表现接线层
 ---职责：
 ---  1. 原生 War3 技能命令卡（A005..A041）施法监听 -> 桥接 SpireSkills.cast 并播放 3D 特效与浮空文字
----  2. 房间北侧实体传送门光柱（CommonLootBeam.mdx）生成、主角走近 <= 165 码自动触发选门与销毁清理
----  3. Boss 房 9s 周期红圈预警（VfxTelegraphCircle.mdx -> 1.8s -> VfxShockwaveRing.mdx），通知 AI 伙伴闪避并校验存活/局终/距离扣血
+---  2. 房间北侧实体翼形传送门（Threshold.mdx）生成、主角走近 <= 165 码自动触发选门与销毁清理
+---  3. Boss 房 9s 周期红圈预警（Danger.mdx -> 1.8s -> VfxShockwaveRing.mdx），通知 AI 伙伴闪避并校验存活/局终/距离扣血
 ---  4. 黑市营地三座实体模型（CommonWeaponShop / CommonPotionShop / CommonRelicAltar）装饰摆放与切房清理
 ---  5. 切房安全移镜、全图视野开启、星尘同步到玩家原生金币栏
 local Bridge = require "bridge.engine_bridge"
@@ -17,11 +17,13 @@ local AIPartner = require "modules.spire_ai_partner"
 local VfxDirector = require "modules.spire_vfx_director"
 local SkillAim = require "modules.spire_fang_aim"
 
+local Surface = require "modules.spire_surface"
+local Sound = require "modules.spire_sound"
 local SpireWorld = {}
 
 local VFX = {
-    portalBeam   = [[common\models\CommonLootBeam.mdx]],
-    telegraph    = [[common\models\VfxTelegraphCircle.mdx]],
+    portalBeam   = [[starcourt\vfx\Threshold.mdx]],
+    telegraph    = [[starcourt\vfx\Danger.mdx]],
     shockRing    = [[common\models\VfxShockwaveRing.mdx]],
     slashHeavy   = [[common\models\VfxSlashHeavyCleave.mdx]],
     slashCross   = [[common\models\VfxSlashCross.mdx]],
@@ -134,7 +136,8 @@ local function createFxAt(modelPath, x, y, scale)
         return nil
     end
     if type(Bridge.Effect.create) == "function" then
-        return Bridge.Effect.create(modelPath, x, y, scale and { scale = scale } or nil)
+        local opts = type(scale) == "table" and scale or (scale and {scale=scale} or nil)
+        return Bridge.Effect.create(modelPath, x, y, opts)
     end
     return nil
 end
@@ -241,7 +244,7 @@ function SpireWorld.clearRoomVisuals()
     _bossShockElapsed = 0
 end
 
----在房间北侧生成 1~3 座实体传送门光柱（CommonLootBeam.mdx）+ 常驻 3 行彩色关卡与奖励铭牌
+---在房间北侧生成 1~3 座实体翼形传送门（Threshold.mdx）+ 常驻 3 行彩色关卡与奖励铭牌
 function SpireWorld.spawnPortals(roomId, portals)
     for i = 1, #_activePortals do
         safeDestroyFx(_activePortals[i].fx)
@@ -526,7 +529,7 @@ function SpireWorld.triggerHazardRing(x, y, radius, warnSec, labelText, onDetona
     if Match.isOver() then return nil end
     local rad = radius or 200
     local dur = warnSec or 1.6
-    local warnFx = createFxAt(VFX.telegraph, x, y, rad / 200.0)
+    local warnFx = createFxAt(VFX.telegraph, x, y, Surface.options(x,y,rad,200,{speed=1/dur}))
     if warnFx ~= nil then
         _tempEffects[warnFx] = nextWorldSeq()
     end
@@ -541,6 +544,7 @@ function SpireWorld.triggerHazardRing(x, y, radius, warnSec, labelText, onDetona
             safeDestroyFx(warnFx)
             if Match.isOver() then return end
             playBurstAt(VFX.shockRing, x, y, rad / 240.0)
+            Sound.cue("StoneA", x, y, 65, .93, .21)
             if type(onDetonate) == "function" then
                 onDetonate(x, y, rad)
             end
@@ -555,7 +559,8 @@ function SpireWorld.triggerBossShock(bossUnit, targetX, targetY, shockDamage, hu
     if Match.isOver() or not bossUnit or not Bridge.Unit.isAlive(bossUnit) then
         return nil
     end
-    local warnFx = createFxAt(VFX.telegraph, targetX, targetY, BOSS_SHOCK_RADIUS / 200.0)
+    local warnFx = createFxAt(VFX.telegraph, targetX, targetY,
+        Surface.options(targetX,targetY,BOSS_SHOCK_RADIUS,200,{speed=1/BOSS_SHOCK_WARN_SEC}))
     if warnFx ~= nil then
         _tempEffects[warnFx] = nextWorldSeq()
     end
@@ -570,6 +575,7 @@ function SpireWorld.triggerBossShock(bossUnit, targetX, targetY, shockDamage, hu
             return
         end
         playBurstAt(VFX.shockRing, targetX, targetY, BOSS_SHOCK_RADIUS / 250.0)
+        Sound.cue("StoneB",targetX,targetY,71,.93,.21)
         local victims = {}
         for i = 1, #humanPids do
             local h = Entity.getHero(humanPids[i])
@@ -792,7 +798,7 @@ function SpireWorld.init(opts)
 
     EventBus.on("ON_COOP_RESCUE", function(evt)
         if not evt then return end
-        playBurstAt([[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]], evt.x, evt.y, 1.35)
+        -- 救援地点的解封与音效由 Coop.tickRescue 在同一帧触发。
         if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
             Bridge.Player.shakeAll(6, 10, 0.22)
         end

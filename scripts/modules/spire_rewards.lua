@@ -50,7 +50,8 @@ local function grant(pid, _, item)
     local hero = Entity.getHero(pid)
     Skills.syncHeroBaseStats(hero)
     local posX, posY = Bridge.Unit.getXY(hero)
-    Bridge.Effect.timed([[common\models\CommonLootBeam.mdx]], posX, posY, 1.1, 0.92, { core = true })
+    local tier = math.max(1, math.min(6, math.floor(tonumber(item.rarity) or 1)))
+    Bridge.Effect.timed([[loot\models\LootBeamR]] .. tier .. ".mdx",posX,posY,1.1,.92,{core=true})
     Bridge.Player.msg(Bridge.Player.get(pid), "|cffffd166" .. item.title .. "|r  " .. Synergy.formatSummary(pid), 4)
 end
 

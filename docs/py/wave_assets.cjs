@@ -70,6 +70,7 @@ function compact(track, intervals, eps) {
 
 function trim(m) {
     const intervals=m.Sequences.map(s=>s.Interval);
+    const serea=m.Info.Name==='SpireHero_SkyValkyrie' || m.Info.Name==='Serea';
     for (const node of m.Nodes) if (node) {
         // Nearly identical scale/translation samples on every frame are
         // redundant. Identity is MDX's default when a track is absent.
@@ -77,9 +78,9 @@ function trim(m) {
             const tr=node[field];
             if(tr && tr.Keys.every(k=>k.Vector.every(v=>Math.abs(v-value)<.0005))) delete node[field];
         }
-        compact(node.Translation,intervals,.20);
-        compact(node.Rotation,intervals,m.Info.Name.includes('AstralSentinel') ? .020 : .012);
-        compact(node.Scaling,intervals,.006);
+        compact(node.Translation,intervals,serea ? .95 : .20);
+        compact(node.Rotation,intervals,m.Info.Name.includes('AstralSentinel') ? .020 : (serea ? .125 : .012));
+        compact(node.Scaling,intervals,serea ? .045 : .006);
     }
 }
 
@@ -94,8 +95,96 @@ function attach(m,name,parent,pivot) {
     node(m,'Attachments',parent,pivot,{Name:name+' Ref',Flags:2048,Path:'',AttachmentID:m.Attachments.length});
 }
 
+// Saga170 has the red bow and black wings. Its original team glow and hand
+// particles would obscure the challenge telegraphs and the player's blood marks.
+function prepareRemilia(m) {
+    const [left,right]=m.ParticleEmitters2;
+    if (right.ObjectId!==left.ObjectId+1 || m.CollisionShapes[0].ObjectId!==right.ObjectId+1)
+        throw Error('Unexpected Saga170 emitter layout');
+    m.Geosets.length=m.Materials.length=m.Textures.length=2;
+    m.Bones[0].GeosetId=null;
+    m.ParticleEmitters2=[];
+    m.Nodes.splice(left.ObjectId,2);
+    m.PivotPoints.splice(left.ObjectId,2);
+    for (const shape of m.CollisionShapes) shape.ObjectId-=2;
+    const [stand,,attack,backhand,spell,slam]=m.Sequences;
+    backhand.Name='Attack 2';
+    slam.Name='Spell Slam';
+    // Use the quiet hover for the separate portrait, not the master's static pose.
+    m.Sequences.pop();
+    for (const g of m.Geosets) g.Anims.pop();
+    m.Cameras=[{Name:'Portrait',Position:vec(87,-9,153),TargetPosition:vec(0,0,146),
+        FieldOfView:.68,NearClip:1,FarClip:1000}];
+    const body=m.Nodes[1];
+    for (const n of m.Nodes) {
+        for (const tr of [n.Translation,n.Rotation,n.Scaling]) {
+            if (!tr) continue;
+            tr.LineType=1;
+            tr.Keys=tr.Keys.filter(k=>k.Frame<=slam.Interval[1]);
+        }
+    }
+    for (const k of body.Translation.Keys) k.Vector[2]=15+(k.Vector[2]-25.5)*.13;
+    const add=(Name,base,Interval=base.Interval)=>{
+        m.Sequences.push({...base,Name,Interval});
+        for (const g of m.Geosets) g.Anims.push(g.Anims[m.Sequences.indexOf(base)]);
+    };
+    add('Spell Two',spell);
+    add('Spell Three',backhand);
+    // Hold the idle pose, fold both wings and fall backwards. Decay holds
+    // the last pose below the ground even if the engine restarts the clip.
+    add('Death',attack,new Uint32Array([10000,11300]));
+    for (const n of m.Bones) {
+        const tr=n.Rotation;
+        if (!tr) continue;
+        const first=tr.Keys.find(k=>k.Frame===stand.Interval[0]);
+        if (first) tr.Keys.push({Frame:10000,Vector:first.Vector});
+    }
+    const tilt=(Frame,angle)=>({Frame,Vector:vec(0,Math.sin(angle/2),0,Math.cos(angle/2))});
+    body.Rotation.Keys.push(tilt(10000,0),tilt(10240,.2),tilt(10680,-1.42),tilt(11150,-1.55));
+    for (const [Frame,z] of [[10000,15],[10240,21],[10680,-48],[10900,-55],[11200,-185],[11300,-185]])
+        body.Translation.Keys.push({Frame,Vector:vec(0,0,z)});
+    for (const wing of [m.Nodes[5],m.Nodes[8]]) {
+        wing.Scaling.Keys.push({Frame:10000,Vector:vec(1,1,1)},{Frame:10500,Vector:vec(.55,.55,.55)});
+    }
+}
+
+// SkyValkyrie carries a full alternate outfit and ten Morph/Alternate clips that
+// no H019 skill uses. Keep only the eleven live clips and the base mesh set so the
+// runtime model meets the 280 KiB hero budget without touching its silhouette.
+function prepareSerea(m) {
+    const seqKeep = [];
+    m.Sequences.forEach((s,i)=>{ if (!/Alternate|^Morph/.test(s.Name.trim())) seqKeep.push(i); });
+    if (seqKeep.length !== 11) throw Error('Unexpected SkyValkyrie sequence layout');
+    const geoKeep = [0,1,4,5,6,7], matKeep = [0,1,4,5], texKeep = [0,1,4,5];
+    const gmap = new Map(geoKeep.map((old,i)=>[old,i]));
+    const mmap = new Map(matKeep.map((old,i)=>[old,i]));
+    const tmap = new Map(texKeep.map((old,i)=>[old,i]));
+    for (const g of m.Geosets) g.Anims = seqKeep.map(i=>g.Anims[i]);
+    m.Geosets = geoKeep.map(i=>m.Geosets[i]);
+    m.Materials = matKeep.map(i=>m.Materials[i]);
+    m.Textures = texKeep.map(i=>m.Textures[i]);
+    for (const g of m.Geosets) g.MaterialID = mmap.get(g.MaterialID);
+    for (const mat of m.Materials) for (const layer of mat.Layers) layer.TextureID = tmap.get(layer.TextureID);
+    m.Sequences = seqKeep.map(i=>m.Sequences[i]);
+    const animOrder = m.GeosetAnims.map((a,i)=>i).filter(i=>gmap.has(m.GeosetAnims[i].GeosetId));
+    const amap = new Map(animOrder.map((old,i)=>[old,i]));
+    m.GeosetAnims = animOrder.map(i=>({...m.GeosetAnims[i], GeosetId: gmap.get(m.GeosetAnims[i].GeosetId)}));
+    for (const b of m.Bones) {
+        if (b.GeosetId != null) b.GeosetId = gmap.get(b.GeosetId) ?? b.GeosetId;
+        if (b.GeosetAnimId != null) b.GeosetAnimId = amap.get(b.GeosetAnimId) ?? null;
+    }
+    m.GeosetAnims.sort((a,b)=>a.GeosetId-b.GeosetId);
+    const animRemap = new Map();
+    m.GeosetAnims.forEach((a,i)=>{ if (a.GeosetId===i) animRemap.set(a.GeosetId,i); });
+    for (const b of m.Bones) if (b.GeosetAnimId != null) b.GeosetAnimId = animRemap.get(b.GeosetAnimId) ?? null;
+    // Authored keys were sampled densely as Hermite curves; use linear segments so the
+    // error-bounded compactor can drop redundant in-betweens without changing poses.
+    for (const n of m.Nodes) if (n) for (const tr of [n.Translation,n.Rotation,n.Scaling]) if (tr) tr.LineType=1;
+}
+
 function adaptHero(id, name, budget, height) {
     const m=read(id);
+    if (name==='Serea') { prepareSerea(m); budget=[950,2150,580,540,160,120]; }
     if (budget) {
         const request=m.Geosets.map((g,i)=>({
             pos:Array.from(g.Vertices),uv:Array.from(g.TVertices[0]),skin:Array.from(g.VertexGroup),
@@ -115,7 +204,14 @@ function adaptHero(id, name, budget, height) {
     }
     for (const a of m.Attachments) a.Path='';
     for (const s of m.Sequences) s.Name=s.Name.trim();
-    if (name==='Kotori') {
+    if (name==='Serea') {
+        // SkyValkyrie already has a portrait camera; keep the authored CAMS
+        // framing and give the knight a clear overhead socket for selection bars.
+        const over=m.Attachments.find(a=>a.Name==='overhead Ref');
+        if (over) over.Name='Overhead Ref';
+    } else if (name==='Remilia') {
+        prepareRemilia(m);
+    } else if (name==='Kotori') {
         m.Attachments.find(a=>a.Name==='Hend Ref').Name='Head Ref';
         // Saga020 has a zero-length, empty alternate after the portrait.
         if (m.Sequences.at(-1).Name.startsWith('Stand Alternate')) {
@@ -188,6 +284,14 @@ function adaptHero(id, name, budget, height) {
     save(m,'models',name+'_Portrait');
 }
 
+if (process.argv.includes('--serea')) {
+    adaptHero('SpireHero_SkyValkyrie','Serea',null,160);
+    process.exit(0);
+}
+if (process.argv.includes('--remi')) {
+    adaptHero('SpireHero_Saga170','Remilia',null,175);
+    process.exit(0);
+}
 adaptHero('SpireHero_Saga020','Kotori',[740,620,1310,1160,850,112,190,196,216,945,2,4],168);
 if (process.argv.includes('--kotori')) process.exit(0);
 adaptHero('SpireHero_StarAcolyte','Nocturne',null,145);

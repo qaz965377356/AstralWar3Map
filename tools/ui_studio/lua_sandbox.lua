@@ -63,6 +63,7 @@ local SCENE_LIST = {
     { id = "tactics", label = "战术刻印", desc = "第一轮互斥刻印" },
     { id = "field_event", label = "战场事件", desc = "中央封印进度" },
     { id = "final_boss", label = "终焉决战", desc = "施法回响阶段" },
+    { id = "remi_boss", label = "红月之主·蕾咪", desc = "可选首领专属血条" },
     { id = "draft",        label = "三选一构筑",      desc = "PanelDraft 三选一卡牌 + 重随按钮" },
     { id = "portals",      label = "路线选门",        desc = "3 扇下层能量门卡片抉择" },
     { id = "equip",        label = "神兵装备",    desc = "六槽购买与升级" },
@@ -1744,6 +1745,11 @@ local function buildScene(sceneId, opts)
             boss.hp = boss.maxHp*0.36
         end
         mode.stepSimulation(0.5)
+        SpireUI.refresh()
+    elseif sceneId == "remi_boss" then
+        local mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 10, elapsedSec = 320 })
+        local boss = mode.spawnScheduledBoss("remi")
+        if boss then boss.hp = math.floor(boss.maxHp * 0.66) end
         SpireUI.refresh()
     elseif sceneId == "draft" then
         local Mode = startCombatBase(w, { heroId = opts.heroId or "H001", level = 6, buffCount = 2, seedPassives = false })

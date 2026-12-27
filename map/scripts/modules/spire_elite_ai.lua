@@ -17,10 +17,13 @@ local SpireSkills = require "modules.spire_skills"
 local AIPartner = require "modules.spire_ai_partner"
 local BossAI = require "modules.spire_boss_ai"
 
+local Graze = require "modules.spire_graze"
+local Surface = require "modules.spire_surface"
 local EliteAI = {}
 
 local VFX = {
-    telegraph  = [[common\models\VfxTelegraphCircle.mdx]],
+    telegraph  = [[starcourt\vfx\Danger.mdx]],
+    edge       = [[starcourt\vfx\Edge.mdx]],
     shockRing  = [[common\models\VfxShockwaveRing.mdx]],
     slashHoriz = [[common\models\VfxSlashHorizontal.mdx]],
     slashHeavy = [[common\models\VfxSlashHeavyCleave.mdx]],
@@ -73,9 +76,11 @@ local function angleBetweenDeg(x1, y1, x2, y2)
     return math.deg(math.atan((y2 or 0) - (y1 or 0), (x2 or 0) - (x1 or 0)))
 end
 
-local function trackFx(path, x, y, scale)
+local function trackFx(path, x, y, scale, delay)
     if Bridge.Effect and type(Bridge.Effect.create) == "function" then
-        local fx = Bridge.Effect.create(path, x, y, { scale = scale or 1.0, core = true })
+        local options = delay and Surface.options(x,y,scale*200,200,{speed=1/delay,core=true})
+            or { scale = scale or 1.0, core = true }
+        local fx = Bridge.Effect.create(path, x, y, options)
         if fx ~= nil then
             _effects[#_effects + 1] = fx
         end
@@ -383,8 +388,9 @@ function EliteAI.triggerGhoulLeap(rec, targetUnit)
     if Bridge.Unit.setAnimation then pcall(Bridge.Unit.setAnimation, u, "attack") end
     if Bridge.Unit.setTimeScale then pcall(Bridge.Unit.setTimeScale, u, 1.35) end
 
-    rec.windupFx = trackFx(VFX.telegraph, tx, ty, radius / 200.0)
-    showFloat("|cffff6644【狂噬跃袭！】|r", sx, sy, 255, 102, 68, 0.025, 1.4)
+    local shot = Graze.watch(u, rec.humanPids, {{x=tx,y=ty}}, radius)
+    rec.windupFx = trackFx(VFX.edge, tx, ty, radius / 200.0, windup + flightDur)
+    showFloat("|cffff6644跃袭|r · |cffffd668出红圈留金边|r", sx, sy, 255, 102, 68, 0.025, 1.4)
     AIPartner.registerDangerZone(tx, ty, radius, windup + flightDur)
 
     rec.windupTimer = scheduleAfter(windup, function()
@@ -433,6 +439,7 @@ function EliteAI.triggerGhoulLeap(rec, targetUnit)
                     Bridge.Effect.timed(VFX.shockRing, tx, ty, 0.50, radius / 220.0, { core = false })
                 end
 
+                Graze.resolve(shot)
                 local victims = collectAliveAllies(rec.humanPids, true)
                 for i = 1, #victims do
                     local v = victims[i]
@@ -590,8 +597,9 @@ function EliteAI.triggerAbomCleave(rec, targetUnit)
     BuffManager.apply(u, { key = "elite_abom_windup", duration = windup, pausesUnit = true })
     if Bridge.Unit.setAnimation then pcall(Bridge.Unit.setAnimation, u, "attack") end
 
-    rec.windupFx = trackFx(VFX.telegraph, cx, cy, radius / 200.0)
-    showFloat("|cffff3333【举刀蓄力 · 1.5s 躲避！】|r", cx, cy, 255, 60, 50, 0.027, 1.5)
+    local shot = Graze.watch(u, rec.humanPids, {{x=cx,y=cy}}, radius)
+    rec.windupFx = trackFx(VFX.edge, cx, cy, radius / 200.0, windup)
+    showFloat("|cffff6644重斩|r · |cffffd668贴边取星|r", cx, cy, 255, 60, 50, 0.027, 1.5)
     AIPartner.registerDangerZone(cx, cy, radius, windup)
 
     rec.windupTimer = scheduleAfter(0.25, function()
@@ -620,6 +628,7 @@ function EliteAI.triggerAbomCleave(rec, targetUnit)
         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
             Bridge.Effect.timed(VFX.slashHeavy, cx, cy, 0.70, { scale = radius / 210, yawDeg = yaw }, { core = true })
         end
+        Graze.resolve(shot)
         playSfx(SFX.slam, cx, cy)
         if Bridge.Player and Bridge.Player.shakeAll then
             Bridge.Player.shakeAll(7, 10, 0.22)
@@ -723,7 +732,7 @@ function EliteAI.triggerNecroRitual(rec, targetUnit)
     if Bridge.Unit.setFacing then pcall(Bridge.Unit.setFacing, u, yaw) end
     if Bridge.Unit.setAnimation then pcall(Bridge.Unit.setAnimation, u, "spell") end
 
-    rec.windupFx = trackFx(VFX.telegraph, zx, zy, zoneRadius / 200.0)
+    rec.windupFx = trackFx(VFX.telegraph, zx, zy, zoneRadius / 200.0, windup)
     showFloat("|cffaa66ff【亡魂召阵！】|r", sx, sy, 180, 110, 255, 0.026, 1.5)
     AIPartner.registerDangerZone(zx, zy, zoneRadius, windup + zoneTicks * zoneInterval)
 
@@ -853,7 +862,7 @@ function EliteAI.triggerDemonSlam(rec, targetUnit)
         if Bridge.Unit.setFacing then pcall(Bridge.Unit.setFacing, u, angleBetweenDeg(sx, sy, gx, gy)) end
         if Bridge.Unit.setAnimation then pcall(Bridge.Unit.setAnimation, u, "attack") end
 
-        local fx = trackRecFx(rec, trackFx(VFX.telegraph, gx, gy, radius / 200.0))
+        local fx = trackRecFx(rec, trackFx(VFX.telegraph, gx, gy, radius / 200.0, windup))
         AIPartner.registerDangerZone(gx, gy, radius, windup)
         local t = scheduleAfter(windup, function()
             destroyRecFx(rec, fx)

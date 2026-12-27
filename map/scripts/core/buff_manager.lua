@@ -72,7 +72,7 @@ local function attachVisual(handle)
         return
     end
     local v = visualOf(handle.key)
-    if v == nil or v.managed or v.model == nil then
+    if v == nil or v.managed or v.model == nil or not (Bridge.Effect and Bridge.Effect.attach) then
         return
     end
     local cfg = vfxConfig()

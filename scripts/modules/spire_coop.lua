@@ -13,9 +13,10 @@ local SpireSkills = require "modules.spire_skills"
 
 local Coop = {}
 
-local TOMBSTONE_FX = [[common\models\CommonLootBeam.mdx]]
-local RESCUE_FX = [[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]]
-local RESCUE_SFX = [[Abilities\Spells\Human\HolyBolt\HolyBolt.wav]]
+local Sound = require "modules.spire_sound"
+local TOMBSTONE_FX = [[starcourt\vfx\SoulRest.mdx]]
+local SOUL_FX = [[starcourt\vfx\Wisp.mdx]]
+local RESCUE_FX = [[starcourt\vfx\Unseal.mdx]]
 
 local _stats = {}         -- pid -> { damage, crits, taken, healed, kills, rescues }
 local _downed = {}        -- pid -> { pid, unit, x, y, progress, fx, labelTag }
@@ -45,6 +46,10 @@ local function destroyDownedVisuals(rec)
         pcall(Bridge.Effect.destroy, rec.fx)
         rec.fx = nil
     end
+    if rec.soul and Bridge.Effect and Bridge.Effect.destroy then
+        Bridge.Effect.destroy(rec.soul)
+        rec.soul=nil
+    end
     if rec.labelTag ~= nil and Bridge.Effect and type(Bridge.Effect.destroyLabel) == "function" then
         pcall(Bridge.Effect.destroyLabel, rec.labelTag)
         rec.labelTag = nil
@@ -56,10 +61,11 @@ local function dist(x1, y1, x2, y2)
     return math.sqrt(dx * dx + dy * dy)
 end
 
-local function playSfx(path, x, y)
-    if Bridge.PlaySoundAt then
-        pcall(Bridge.PlaySoundAt, path, x or 0, y or 0, 70, 0.15)
-    end
+local function showProgress(rec,duration)
+    if not (rec.soul and Bridge.Effect and Bridge.Effect.move) then return end
+    local f=math.max(0,math.min(1,rec.progress/duration))
+    local z=Bridge.Effect.getTerrainZ and Bridge.Effect.getTerrainZ(rec.x,rec.y) or 0
+    Bridge.Effect.move(rec.soul,rec.x,rec.y,z+49+194*f)
 end
 
 ---开局重置全部联机状态
@@ -160,7 +166,7 @@ function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids, retry)
         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
             Bridge.Effect.timed(RESCUE_FX, hx, hy, 1.2, 1.3, { core = true })
         end
-        playSfx(RESCUE_SFX, hx, hy)
+        Sound.cue("Catch",hx,hy,81,.84)
         if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
             Bridge.Player.broadcast(string.format("|cff4ade80【复活徽记生效！】|r玩家 %d 原地恢复 65%% 生命并获得 30%% 护盾（剩余徽记：%d）", pid + 1, reviveTokens[pid]), 4.5)
         end
@@ -188,9 +194,12 @@ function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids, retry)
         destroyDownedVisuals(_downed[pid])
     end
 
-    local fx = nil
+    local fx,soul
     if Bridge.Effect and type(Bridge.Effect.create) == "function" then
-        fx = Bridge.Effect.create(TOMBSTONE_FX, hx, hy, { scale = 1.2, core = true })
+        local span=(Balance.coop and Balance.coop.rescueRadius) or 240
+        fx = Bridge.Effect.create(TOMBSTONE_FX, hx, hy, { scale = span/200, core = true })
+        local z=Bridge.Effect.getTerrainZ and Bridge.Effect.getTerrainZ(hx,hy) or 0
+        soul = Bridge.Effect.create(SOUL_FX,hx,hy,{z=z+49,core=true})
     end
     local labelTag = nil
     if Bridge.Effect and type(Bridge.Effect.staticLabel) == "function" then
@@ -203,10 +212,11 @@ function Coop.onHeroDowned(pid, hero, reviveTokens, humanPids, retry)
         y = hy,
         progress = 0,
         fx = fx,
+        soul = soul,
         labelTag = labelTag,
     }
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-        Bridge.Player.broadcast(string.format("|cffff7777【队友倒地！】|r玩家 %d 化作灵魂墓碑，快靠近光柱停留 2.5 秒拉起队友！", pid + 1), 5.0)
+        Bridge.Player.broadcast(string.format("|cffff7777【队友倒地！】|r玩家 %d 化作灵魂墓碑，进入青色羽翼圈，停留 2.5 秒拉起队友！", pid + 1), 5.0)
     end
     return "downed"
 end
@@ -245,6 +255,7 @@ function Coop.tickRescue(dt, humanPids)
             if helpers > 0 then
                 local speedMult = helpers >= 2 and 1.5 or 1.0
                 rec.progress = rec.progress + dt * speedMult
+                showProgress(rec,duration)
                 if rec.progress >= duration then
                     _downed[pid] = nil
                     _rescuesInRoom = _rescuesInRoom + 1
@@ -263,7 +274,7 @@ function Coop.tickRescue(dt, humanPids)
                     if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
                         Bridge.Effect.timed(RESCUE_FX, rec.x, rec.y, 1.1, 1.25, { core = true })
                     end
-                    playSfx(RESCUE_SFX, rec.x, rec.y)
+                    Sound.cue("Offer",rec.x,rec.y,89,1.22)
 
                     if nearestPid ~= nil then
                         Coop.recordRescue(nearestPid)
@@ -293,6 +304,7 @@ function Coop.tickRescue(dt, humanPids)
                 end
             else
                 rec.progress = math.max(0, rec.progress - dt * 0.25)
+                showProgress(rec,duration)
             end
         end
     end

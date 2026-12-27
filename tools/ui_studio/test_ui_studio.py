@@ -39,6 +39,7 @@ from server import StudioRuntime, make_handler  # noqa: E402
 ALL_SCENES = [
     "lobby", "combat", "combat_coop4", "unit_target", "draft", "portals",
     "equip", "bonds", "skills", "shop", "event", "talents", "meta", "victory", "tactics", "field_event", "final_boss",
+    "remi_boss",
 ]
 
 
@@ -418,6 +419,48 @@ class TestLuaSandboxAndInteractions(unittest.TestCase):
         snap3 = self.client.clear_override("hero_status_root")
         restored = next(f for f in snap3["frames"] if f["name"] == "hero_status_root")
         self.assertAlmostEqual(restored["rect"]["x"], orig["rect"]["x"], places=4)
+
+    def test_remi_boss_bar_visible(self) -> None:
+        snap = self.client.set_scene("remi_boss")
+        self.assertEqual(snap["meta"]["luaErrors"], [])
+        self.assertEqual(audit_snapshot(snap), [])
+        frames = {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+        self.assertIn("spire_boss_bar", frames, "boss bar must be visible for Remilia")
+        self.assertIn("红月之主·蕾咪", frames["spire_boss_bar_name"]["text"])
+        self.assertIn("66%", frames["spire_boss_bar_pct"]["text"])
+        self.assertIn("/", frames["spire_boss_bar_hp"]["text"])
+        self.assertGreater(frames["spire_boss_bar_fill"]["rect"]["w"], 0.15)
+        self.assertLess(frames["spire_boss_bar_fill"]["rect"]["w"], 0.30)
+        self.assertNotIn("spire_top_toggle_hit", frames, "collapse toggle yields to boss bar")
+
+    def test_armory_shop_grid_interaction(self) -> None:
+        snap = self.client.set_scene("combat")
+        frames = {f["name"]: f for f in snap["frames"] if f["effectiveVisible"]}
+        self.assertIn("spire_console_inventory", frames)
+        self.assertIn("属性商店", frames["spire_ci_head"]["text"])
+        for i in range(1, 7):
+            self.assertIn(f"spire_armory_slot_{i}", frames)
+            self.assertIn(f"spire_armory_hit_{i}", frames)
+        hit1 = frames["spire_armory_hit_1"]["id"]
+        hovered = self.client.hover(hit1)
+        self.assertEqual(audit_snapshot(hovered), [])
+        tip = next(f for f in hovered["frames"] if f["name"] == "kit_tooltip" and f["effectiveVisible"])
+        body = next(f for f in hovered["frames"] if f["name"] == "kit_tooltip_body")
+        self.assertIn("力量", body["text"])
+        after = self.client.click(hit1)
+        self.assertEqual(audit_snapshot(after), [])
+        view = {f["name"]: f for f in after["frames"] if f["effectiveVisible"]}
+        self.assertIn("L1", view["spire_armory_badge_1"]["text"])
+        self.assertIn("90金", view["spire_armory_cost_1"]["text"])
+        # Kill-growth item purchase shows owned / stacking state after one click.
+        hit4 = view["spire_armory_hit_4"]["id"]
+        self.client.hover(None)
+        after_kill = self.client.click(hit4)
+        self.assertEqual(audit_snapshot(after_kill), [])
+        view2 = {f["name"]: f for f in after_kill["frames"] if f["effectiveVisible"]}
+        self.assertIn("杀", view2["spire_armory_badge_4"]["text"])
+        self.assertIn("0/60", view2["spire_armory_cost_4"]["text"])
+        self.client.hover(None)
 
     def test_full_custom_console_and_overhead_bars(self) -> None:
         snap = self.client.set_scene("combat")

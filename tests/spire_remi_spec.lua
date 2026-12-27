@@ -1,6 +1,8 @@
 -- 可选挑战不推进正篇，首通权限随存档而非房主或隐藏首领击杀。
 package.path = "scripts/?.lua;scripts/?/init.lua;" .. package.path
 local world = dofile("tests/spire_world_fixture.lua")
+local heroes = require("config.spire_balance_cfg").heroes
+assert(heroes.H018.model == "Remilia" and heroes.H018.icon ~= heroes.H013.icon)
 local function lobby(users, store)
     local w = world(users, {serverStore=store})
     w.load("modules.main").start()
@@ -47,9 +49,15 @@ do
     assert(m.beginClimb())
     w.chat(1,"-remi")
     assert(not s.activeBoss)
+    local scales = {}
+    w.B.Unit.setScale = function(u,x,y,z)
+        assert(x == y and y == z)
+        scales[u] = x
+    end
     w.chat(0,"-REMI")
     local boss = s.activeBoss
     assert(boss.id=="U0RM" and s.activeBossCfg.optional and s.bossesSpawned==0)
+    assert(scales[boss] == 1.72 and not scales[e.getHero(0)])
     w.chat(0,"-boss")
     w.chat(1,"-remi off")
     assert(boss==s.activeBoss)
@@ -338,3 +346,19 @@ for _,exit in ipairs({"timeout","off","kill","before_clip","after_hit"}) do
     for _, item in ipairs(fx) do assert(not item.alive,item.path) end
 end
 print("PASS  Remi unlock, 10 Crimson clips, 3 hit patterns, skip, defeat, retreat, timeout and cleanup")
+
+-- 蕾咪作为可选首领也必须进入 UI 快照（专属首领血条数据源）
+do
+    local w,m,s,_,e = lobby({0})
+    assert(m.configureLobby({aiEnabled=false}))
+    assert(m.beginClimb())
+    w.chat(0,"-remi")
+    local boss = s.activeBoss
+    assert(boss ~= nil and s.activeBossCfg.optional == true)
+    boss.hp = math.floor(boss.maxHp * 0.66)
+    local snap = w.load("ui.spire_ui").getSnapshot(0)
+    assert(snap.activeBossName == "红月之主·蕾咪", "Remilia boss name exposed to HUD")
+    assert(snap.bossOptional == true and snap.bossHpPct == 66, "Remilia optional boss HP exposed to HUD")
+    assert(snap.bossHpCur == boss.hp and snap.bossHpMax == boss.maxHp, "Remilia exact HP numbers exposed")
+    assert(#w.errors == 0, w.errors[1])
+end

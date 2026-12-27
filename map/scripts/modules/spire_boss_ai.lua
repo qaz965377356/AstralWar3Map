@@ -1,5 +1,5 @@
 ---[L3] 《碎渊高塔》三幕首领与终焉决战
----  * 噬骨领主：直线地刺、冲锋失衡。霜骸：分摊、囚笼，孤狼可跑出冰圈。
+---  * 冰丝蛛后以丝线锁地、突进后失衡。寒霜巫妖点名分摊、囚笼，孤狼可跑出冰圈。
 ---  * 行刑者：十字狱火、炽链、陨石。主宰：封泉、核心、镜像回响、狂暴。
 local Bridge = require "bridge.engine_bridge"
 local Entity = require "core.entity"
@@ -10,23 +10,26 @@ local Match = require "core.match_state"
 local SpireSkills = require "modules.spire_skills"
 local AIPartner = require "modules.spire_ai_partner"
 
+local Graze = require "modules.spire_graze"
+local Surface = require "modules.spire_surface"
+local Sound = require "modules.spire_sound"
 local BossAI = {}
 
 local VFX = {
-    telegraph  = [[common\models\VfxTelegraphCircle.mdx]],
-    shockRing  = [[common\models\VfxShockwaveRing.mdx]],
-    frostRing  = [[astral\models\AstralGravityRing.mdx]],
-    frostNova  = [[common\models\VfxSpellFrostNova.mdx]],
-    fireBurst  = [[common\models\VfxSpellFireBurst.mdx]],
-    holyAura   = [[common\models\VfxSpellHolyAura.mdx]],
-    beam       = [[common\models\CommonLootBeam.mdx]],
-}
-
-local SFX = {
-    slam      = [[Units\Orc\HeroTaurenChieftain\WarStompBirth1.wav]],
-    quake     = [[Abilities\Spells\Orc\EarthQuake\EarthquakeRock.wav]],
-    cataclysm = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTargetWaveNonLoop1.wav]],
-    holy      = [[Abilities\Spells\Human\HolyBolt\HolyBolt.wav]],
+    manacle    = [[starcourt\vfx\Manacle.mdx]],
+    tether     = [[starcourt\vfx\Tether.mdx]],
+    snap       = [[starcourt\vfx\ChainBreak.mdx]],
+    heaven     = [[starcourt\vfx\Haven.mdx]],
+    meteor     = [[starcourt\vfx\Calamity.mdx]],
+    fall       = [[starcourt\vfx\Cataclysm.mdx]],
+    edge       = [[starcourt\vfx\Edge.mdx]],
+    danger     = [[starcourt\vfx\Danger.mdx]],
+    web        = [[starcourt\vfx\WebStrike.mdx]],
+    rush       = [[starcourt\vfx\WebDash.mdx]],
+    share      = [[starcourt\vfx\Share.mdx]],
+    shatter    = [[starcourt\vfx\FrostCage.mdx]],
+    fireBurst  = [[starcourt\vfx\Fissure.mdx]],
+    voidTear   = [[starcourt\vfx\VoidTear.mdx]],
 }
 
 local _ctx = nil
@@ -49,15 +52,20 @@ end
 
 local function trackFx(path, x, y, scale, yawDeg, scaleX, speed)
     if Bridge.Effect and type(Bridge.Effect.create) == "function" then
-        local fx = Bridge.Effect.create(path, x, y, {
+        local opts = type(scale)=="table" and scale or {
             scale = scale or 1.0, core = true, yawDeg = yawDeg, scaleX = scaleX, speed = speed,
-        })
+        }
+        local fx = Bridge.Effect.create(path, x, y, opts)
         if fx ~= nil then
             _effects[#_effects + 1] = fx
         end
         return fx
     end
     return nil
+end
+
+local function warning(path, x, y, radius, delay)
+    return trackFx(path, x, y, Surface.options(x, y, radius, 200, {core=true,speed=1/delay}))
 end
 
 local function destroyTrackedFx(fx)
@@ -95,10 +103,61 @@ local function scheduleAfter(sec, fn)
     return h
 end
 
-local function playSfx(path, x, y)
-    if Bridge.PlaySoundAt then
-        pcall(Bridge.PlaySoundAt, path, x or 0, y or 0, 70, 0.12)
+-- 视觉跟随用 50 ms 的采样，伤害与扯断仍在固定 0.5 秒的战斗步上结算。
+-- 只读同步单位坐标。高度差只进显示矩阵，绝不用于结算或创建句柄。
+local function follow(c, active, draw)
+    draw()
+    if not (Bridge.Timer and Bridge.Timer.every) then return end
+    local h
+    h = Bridge.Timer.every(.05, function()
+        if _ctx == c and not Match.isOver() and active() then
+            draw()
+            return true
+        end
+        if h and h.cancel then h.cancel() end
+        for i=#_timers,1,-1 do
+            if _timers[i] == h then table.remove(_timers,i); break end
+        end
+        return false
+    end)
+    if h then _timers[#_timers+1] = h end
+end
+
+local function ground(x,y)
+    local probe = Bridge.Effect and Bridge.Effect.getTerrainZ
+    return probe and probe(x,y) or 0
+end
+
+local function linkPose(ch)
+    local fx = Bridge.Effect
+    if not (fx and fx.move) then return end
+    local x,y = Bridge.Unit.getXY(ch.u1)
+    local u,v = ch.anchorX,ch.anchorY
+    if ch.u2 then u,v=Bridge.Unit.getXY(ch.u2) end
+    local az,bz=ground(x,y),ground(u,v)
+    if ch.fx1 then fx.move(ch.fx1,x,y,az) end
+    if ch.fx2 then fx.move(ch.fx2,u,v,bz) end
+    if not ch.link then return end
+    fx.move(ch.link,x,y,az+56)
+    local dx,dy,dz=u-x,v-y,az-bz
+    local flat=math.sqrt(dx*dx+dy*dy)
+    if fx.setTransform then
+        fx.setTransform(ch.link,math.deg(math.atan(dy,dx)),math.deg(math.atan(dz,math.max(.01,flat))),
+            math.max(.002,math.sqrt(flat*flat+dz*dz)/500),1,1)
     end
+end
+
+local function unlink(c)
+    local ch=c.chain
+    if not ch then return end
+    destroyTrackedFx(ch.fx1)
+    destroyTrackedFx(ch.fx2)
+    destroyTrackedFx(ch.link)
+    c.chain=nil
+end
+
+local function signal(unit, pose)
+    if Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(unit, pose) end
 end
 
 -- 只用同步坐标判断交战距离，不读取本地镜头或可见性。
@@ -127,7 +186,7 @@ end
 
 -- 攻击单位以跟随移动目标。保留近距离仇恨，避免每帧重发指令打断普攻前摇。
 local function pursue(c, dt)
-    if BuffManager.isPaused(c.boss) then
+    if c.dashing or BuffManager.isPaused(c.boss) then
         c.focus = nil
         return
     end
@@ -189,7 +248,7 @@ function BossAI.clear()
     if _ctx and _ctx.castSounds then
         for _,stop in ipairs(_ctx.castSounds) do stop() end
     end
-    if _ctx and _ctx.fstats.boss.optional then AIPartner.clearDangerZones(_ctx.boss) end
+    if _ctx then AIPartner.clearDangerZones(_ctx.boss) end
     for i = #_timers, 1, -1 do
         local h = _timers[i]
         if h and h.cancel then
@@ -236,8 +295,8 @@ function BossAI.start(bossUnit, floor, room, humanPids, fstats)
         meteorTimer = 0,
         targetCursor = 0,
         staggerVulnRemain = 0,
-        prisons = {},   -- { unit, targetHero, targetPid, fx }
-        chain = nil,    -- { u1, u2, anchorX, anchorY, fx1, fx2, remain }
+        prisons = {},   -- { unit, targetHero, targetPid }
+        chain = nil,    -- { u1, u2, anchorX, anchorY, fx1, fx2, link, remain }
         sanctuary = nil, -- { x, y, rad }
     }
     pursue(_ctx, 0)
@@ -277,7 +336,7 @@ function BossAI.isUnitInSanctuary(unit)
 end
 
 -- ============================================================================
--- Act 1 (5F 骸骨领主): 多点名地刺 + 狂袭冲锋(2.2s 失衡易伤)
+-- 冰丝蛛后。蛛丝封线和冲锋后 2.2 秒失衡。
 -- ============================================================================
 function BossAI.triggerCharge(targetX, targetY)
     if not _ctx or not Bridge.Unit.isAlive(_ctx.boss) then
@@ -290,31 +349,71 @@ function BossAI.triggerCharge(targetX, targetY)
     local bcfg = c.fstats.boss
     local chargeDmg = math.floor((bcfg.atk or 215) * 1.35)
 
-    local warnFx = trackFx(VFX.telegraph, cx, cy, 230 / 200.0)
-    AIPartner.registerDangerZone(cx, cy, 230, 1.5)
+    if c.charge then return false end
+    local radius, delay = 230, 1.5
+    local shot = Graze.watch(boss,c.humanPids,{{x=cx,y=cy}},radius)
+    local warnFx = warning(VFX.edge, cx, cy, radius, delay)
+    c.charge = {x=cx,y=cy}
+    AIPartner.registerDangerZone(cx, cy, radius, delay, boss)
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
-        Bridge.Player.broadcast("|cffff6644【首领技能 · 骸骨狂袭！】|r领主即将冲锋撞击红圈，闪避后可趁失衡集火！", 3.5)
+        Bridge.Player.broadcast("|cffff8666【蛛后 · 牵丝突袭】|r离开红圈，停在金边内可掠星。蛛后落地后易伤！", 3.5)
     end
 
-    scheduleAfter(1.5, function()
+    -- The final .30 s is actual travel. The strand is harmless. Damage stays
+    -- on the original circle and cannot fire early, including on a slow tick.
+    local sx,sy,broken
+    for i=0,5 do
+        scheduleAfter(1.20+i*.05, function()
+            if broken or _ctx~=c then return end
+            if not Bridge.Unit.isAlive(boss) or BuffManager.isPaused(boss) then
+                broken=true
+                c.dashing=nil
+                return
+            end
+            if i==0 then
+                sx,sy=Bridge.Unit.getXY(boss)
+                c.dashing=true
+                local span=math.sqrt((cx-sx)^2+(cy-sy)^2)
+                local angle=math.deg(math.atan(cy-sy,cx-sx))
+                if Bridge.Unit.setFacing then Bridge.Unit.setFacing(boss,angle) end
+                if Bridge.Unit.setAnimation then Bridge.Unit.setAnimation(boss,"attack") end
+                if span>24 and Bridge.Effect and Bridge.Effect.timed then
+                    local getZ=Bridge.Effect.getTerrainZ
+                    local z=getZ and getZ(sx,sy) or 0
+                    local dz=z-(getZ and getZ(cx,cy) or 0)
+                    Bridge.Effect.timed(VFX.rush,sx,sy,.52,{z=z, yawDeg=angle,
+                        pitchDeg=math.deg(math.atan(dz,span)),scaleX=math.sqrt(span^2+dz^2)/600,
+                        scaleY=1,scaleZ=1,pathEnd={cx,cy,z-dz}}, {core=false})
+                end
+                Sound.cue("Draw",sx,sy,70,.83)
+            elseif sx and Bridge.Unit.setXYKeepOrder then
+                local t=i/6
+                local k=t*t*(3-2*t)
+                Bridge.Unit.setXYKeepOrder(boss,sx+(cx-sx)*k,sy+(cy-sy)*k)
+            end
+        end)
+    end
+    scheduleAfter(delay, function()
         destroyTrackedFx(warnFx)
-        if not Bridge.Unit.isAlive(boss) then return end
+        c.charge,c.dashing=nil,nil
+        if broken or _ctx~=c or not Bridge.Unit.isAlive(boss) or BuffManager.isPaused(boss) then return end
         if Bridge.Unit.setXYKeepOrder then
             Bridge.Unit.setXYKeepOrder(boss, cx, cy)
         elseif Bridge.Unit.setXY then
             Bridge.Unit.setXY(boss, cx, cy)
         end
         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-            Bridge.Effect.timed(VFX.shockRing, cx, cy, 0.85, 1.45, { core = true })
+            Bridge.Effect.timed(VFX.web, cx, cy, .87, radius/200, { core = true })
         end
-        playSfx(SFX.quake, cx, cy)
+        Graze.resolve(shot)
+        Sound.cue("Thread", cx, cy, 95, .76)
         if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
             Bridge.Player.shakeAll(12, 16, 0.35)
         end
         local victims = collectAliveAllies(c.humanPids, true)
         for i = 1, #victims do
             local vx, vy = Bridge.Unit.getXY(victims[i])
-            if dist(vx, vy, cx, cy) <= 230 then
+            if dist(vx, vy, cx, cy) <= radius then
                 dealBossSkillDamage(boss, victims[i], heavyHit(victims[i], chargeDmg, 0.26), true)
             end
         end
@@ -342,15 +441,24 @@ function BossAI.triggerFrostShare(targetUnit)
     local totalDmg = math.floor((bcfg.atk or 470) * (bcfg.shockMult or 2.15))
     if not inRange(boss, targetUnit) then return false end
     local solo = #collectAliveAllies(c.humanPids, true, boss) < 2
-    local ringFx = trackFx(solo and VFX.telegraph or VFX.frostRing, tx, ty, 260 / 200.0)
-    c.share = { unit = targetUnit, fx = ringFx, solo = solo }
+    local ringFx = warning(solo and VFX.danger or VFX.share, tx, ty, 260, 2.4)
+    if solo then AIPartner.registerDangerZone(tx, ty, 260, 2.4, boss) end
+    local share = { unit = targetUnit, fx = ringFx, solo = solo }
+    c.share = share
+    if not solo and ringFx then
+        follow(c, function() return c.share==share and Bridge.Unit.isAlive(targetUnit) end, function()
+            local x, y = Bridge.Unit.getXY(targetUnit)
+            x,y = clampToRoom(x,y,c.room)
+            Surface.fit(ringFx,x,y,260,200)
+        end)
+    end
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
         Bridge.Player.broadcast(solo and "|cff74c0fc【霜爆】|r离开红圈，2.4 秒后冻结原地！"
             or "|cff5ce1e6【极寒分摊】|r靠近被点名的队友，2.4 秒后分摊伤害并获得增伤！", 3.0)
     end
 
     scheduleAfter(2.4, function()
-        c.share = nil
+        if c.share == share then c.share = nil end
         destroyTrackedFx(ringFx)
         if not Bridge.Unit.isAlive(boss) then return end
         local rx, ry = tx, ty
@@ -359,9 +467,9 @@ function BossAI.triggerFrostShare(targetUnit)
             rx, ry = clampToRoom(rx or tx, ry or ty, c.room)
         end
         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-            Bridge.Effect.timed(VFX.frostNova, rx, ry, 0.9, 1.5, { core = true })
+            Bridge.Effect.timed(VFX.shatter, rx, ry, .95, 260/200, { core = true })
         end
-        playSfx(SFX.slam, rx, ry)
+        Sound.cue("Glacier", rx, ry, 87)
         local allies = collectAliveAllies(c.humanPids, true)
         local inside = {}
         for i = 1, #allies do
@@ -413,20 +521,26 @@ function BossAI.triggerIcePrison(targetHero)
     hx, hy = clampToRoom((hx or c.room.cx) + 60, hy or c.room.cy, c.room)
     local prisonHp = math.max(300, math.floor((c.fstats.mobHp or 2000) * 0.75))
     local scope = "spire_f" .. tostring(c.floor)
-    local prison = Bridge.Unit.create(Bridge.Player.get(12), Bridge.Util.s2id("uske"), hx, hy, 270)
+    for _, cage in ipairs(c.prisons) do
+        if cage.targetHero == targetHero and Bridge.Unit.isAlive(cage.unit) then return false end
+    end
+    local prison = Bridge.Unit.create(Bridge.Player.get(12), Bridge.Util.s2id("nFSe"), hx, hy, 270)
     if not prison or prison == 0 then
         return false
     end
     if Bridge.Unit.setMaxHp then Bridge.Unit.setMaxHp(prison, prisonHp, true) end
     if Bridge.Unit.setBaseDamage then Bridge.Unit.setBaseDamage(prison, 1) end
     if Bridge.Unit.setMoveSpeed then pcall(Bridge.Unit.setMoveSpeed, prison, 0) end
-    if Bridge.Unit.setScale then pcall(Bridge.Unit.setScale, prison, 1.4, 1.4, 1.4) end
+    if Bridge.Unit.setScale then pcall(Bridge.Unit.setScale, prison, 1, 1, 1) end
     Entity.register(prison, { kind = "boss_prison", scope = scope, tags = { enemy = true, boss_prison = true } })
 
     BuffManager.apply(targetHero, { key = "boss_ice_prison", duration = 5.0, pausesUnit = true })
-    local fx = trackFx(VFX.frostNova, hx, hy, 1.35)
+    Sound.cue("Latch",hx,hy,79,.77)
+    if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
+        Bridge.Effect.timed(VFX.shatter,hx,hy,.95,.52,{core=true})
+    end
     local pid = Entity.getHeroPid(targetHero)
-    local rec = { unit = prison, targetHero = targetHero, targetPid = pid, fx = fx }
+    local rec = { unit = prison, targetHero = targetHero, targetPid = pid }
     c.prisons[#c.prisons + 1] = rec
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
         Bridge.Player.broadcast(string.format("|cff74c0fc【寒冰囚笼！】|r玩家 %d 被冻结，队友快集火击碎冰牢解救并返还全队 CD！", (pid or 0) + 1), 4.5)
@@ -437,7 +551,6 @@ function BossAI.triggerIcePrison(targetHero)
         for i = #c.prisons, 1, -1 do
             if c.prisons[i] == rec then
                 table.remove(c.prisons, i)
-                destroyTrackedFx(rec.fx)
                 Entity.unregister(rec.unit)
                 if Bridge.Unit.isAlive(rec.unit) and Bridge.Unit.remove then
                     pcall(Bridge.Unit.remove, rec.unit)
@@ -458,8 +571,7 @@ function BossAI.onUnitDeath(victim)
         if rec.unit == victim then
             table.remove(_ctx.prisons, i)
             Entity.unregister(rec.unit)
-            destroyTrackedFx(rec.fx)
-            -- 立刻解除被冰封队友的眩晕，回血 12%，并返还全队 20% 当前冷却
+            -- 解冻并恢复 12% 最大生命。沿用首个冷却中技能的 25% 作为全技能减免秒数。
             if rec.targetHero and Bridge.Unit.isAlive(rec.targetHero) then
                 BuffManager.remove(rec.targetHero, "boss_ice_prison")
                 local mh = Bridge.Unit.getMaxHp(rec.targetHero) or 600
@@ -480,7 +592,11 @@ function BossAI.onUnitDeath(victim)
                 end
             end
             local bx, by = Bridge.Unit.getXY(victim)
-            playSfx(SFX.holy, bx, by)
+            Sound.cue("Glacier",bx,by,81,1.21)
+            Sound.cue("Catch",bx,by,68,1.11)
+            if Bridge.Effect and Bridge.Effect.timed then
+                Bridge.Effect.timed(VFX.shatter,bx,by,.95,.76,{core=true})
+            end
             if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
                 Bridge.Player.broadcast("|cff4ade80【破冰成功！】|r寒冰囚笼已击碎，全队返还技能冷却！", 3.5)
             end
@@ -509,19 +625,23 @@ function BossAI.triggerAbyssChain(u1, u2)
     else
         ax, ay = Bridge.Unit.getXY(u2)
     end
-    if c.chain then
-        destroyTrackedFx(c.chain.fx1)
-        destroyTrackedFx(c.chain.fx2)
-    end
+    unlink(c)
     c.chain = {
         u1 = u1,
         u2 = u2,
         anchorX = ax,
         anchorY = ay,
-        fx1 = trackFx(VFX.telegraph, x1, y1, 0.63),
-        fx2 = trackFx(VFX.telegraph, ax, ay, 0.63),
+        fx1 = trackFx(VFX.manacle, x1, y1, 1),
+        fx2 = trackFx(VFX.manacle, ax, ay, 1),
+        link = trackFx(VFX.tether,x1,y1,{core=true,z=ground(x1,y1)+56}),
         remain = 5.0,
     }
+    local ch=c.chain
+    follow(c, function()
+        return c.chain==ch and Bridge.Unit.isAlive(u1) and (not u2 or Bridge.Unit.isAlive(u2))
+    end,function() linkPose(ch) end)
+    signal(c.boss,"spell")
+    Sound.cue("Latch",x1,y1,79,.63)
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
         local msg = (u2 ~= nil)
             and "|cffff5555【首领技能 · 深渊炽链！】|r被锁链连接的两人迅速拉开 520 码扯断锁链，可反噬深渊魔王！"
@@ -543,8 +663,10 @@ function BossAI.triggerDoomMeteor()
     local safeX, safeY = clampToRoom(x + (x > c.room.cx and -390 or 390), y, c.room)
     local safeRad = 240
     c.sanctuary = { x = safeX, y = safeY, radius = safeRad }
-    local fxBeam = trackFx(VFX.beam, safeX, safeY, 1.55)
-    local fxAura = trackFx(VFX.holyAura, safeX, safeY, 1.45)
+    local fxBeam = trackFx(VFX.heaven, safeX, safeY, Surface.options(safeX,safeY,safeRad,240,{core=true}))
+    local fxAura = trackFx(VFX.meteor,c.room.cx,c.room.cy,1)
+    signal(c.boss,"spell slam")
+    Sound.cue("Firmament",safeX,safeY,79,.82)
 
     if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
         Bridge.Player.broadcast("|cffffd24a【终极预警 · 末日陨石！】|r2.8 秒后全屏轰炸，全员快集合进金色「星穹庇护光柱」免疫并获反攻！", 4.5)
@@ -556,9 +678,9 @@ function BossAI.triggerDoomMeteor()
         destroyTrackedFx(fxAura)
         if not Bridge.Unit.isAlive(boss) then return end
         if Bridge.Effect and type(Bridge.Effect.timed) == "function" then
-            Bridge.Effect.timed(VFX.shockRing, c.room.cx, c.room.cy, 1.0, 2.5, { core = true })
+            Bridge.Effect.timed(VFX.fall, c.room.cx, c.room.cy, 1.24, 1, { core = true })
         end
-        playSfx(SFX.cataclysm, c.room.cx, c.room.cy)
+        Sound.cue("Caldera",c.room.cx,c.room.cy,96,.85)
         if Bridge.Player and type(Bridge.Player.shakeAll) == "function" then
             Bridge.Player.shakeAll(16, 20, 0.45)
         end
@@ -597,11 +719,15 @@ end
 -- 主 Tick 推进（每 0.5s 由模式驱动）
 -- ============================================================================
 -- 预警与命中共用同一组固定圆心。一次施法只结算一次，转场时随 Boss 清理。
-local function telegraph(c, points, radius, label, fraction, base, delay)
+local function telegraph(c, points, radius, label, fraction, base, delay, silk)
     delay = delay or 1.8
+    if c.act >= 3 and not c.fstats.boss.optional then
+        signal(c.boss,c.fstats.boss.isFinal and "spell slam" or "spell")
+    end
+    local shot = silk and Graze.watch(c.boss,c.humanPids,points,radius)
     for i, point in ipairs(points) do
-        point.fx = trackFx(VFX.telegraph, point.x, point.y, radius / 200)
-        AIPartner.registerDangerZone(point.x, point.y, radius, delay)
+        point.fx = warning(silk and VFX.edge or VFX.danger, point.x, point.y, radius, delay)
+        AIPartner.registerDangerZone(point.x, point.y, radius, delay, c.boss)
         if (i == 1 or c.fstats.boss.isFinal) and Bridge.Effect.floatText then
             Bridge.Effect.floatText(label, point.x, point.y, {
                 r = 255, g = 111, b = 72, size = 0.023, lifespan = delay, fadepoint = delay - 0.5,
@@ -611,11 +737,17 @@ local function telegraph(c, points, radius, label, fraction, base, delay)
     scheduleAfter(delay, function()
         for _, p in ipairs(points) do destroyTrackedFx(p.fx) end
         if _ctx ~= c or not Bridge.Unit.isAlive(c.boss) then return end
+        if shot then Graze.resolve(shot) end
         for i, p in ipairs(points) do
-            local model = c.act == 1 and VFX.shockRing or (c.act == 2 and VFX.frostNova or VFX.fireBurst)
-            Bridge.Effect.timed(model, p.x, p.y, 0.82, radius / 155, {core = i == 1})
+            local model = silk and VFX.web or (c.act == 2 and VFX.shatter or (c.fstats.boss.isFinal and VFX.voidTear or VFX.fireBurst))
+            Bridge.Effect.timed(model,p.x,p.y, silk and .87 or .95,
+                radius / ((silk or c.act==2) and 200 or 178), {core=i==1})
         end
-        playSfx(SFX.quake, points[1].x, points[1].y)
+        if silk or c.act==2 then
+            Sound.cue(silk and "Thread" or "Glacier",points[1].x,points[1].y,87)
+        else
+            Sound.cue(c.fstats.boss.isFinal and "Throne" or "Quake",points[1].x,points[1].y,84,.83)
+        end
         for _, unit in ipairs(collectAliveAllies(c.humanPids, true)) do
             local ux, uy = Bridge.Unit.getXY(unit)
             for _, p in ipairs(points) do
@@ -638,7 +770,7 @@ local function signature(c, target, base, enraged)
         for _, step in ipairs({-2, -1, 1, 2}) do
             points[#points+1] = {x=x+step*235*math.cos(angle), y=y+step*235*math.sin(angle)}
         end
-        telegraph(c, points, 155, "裂地刺 · 向侧面躲", shockFraction[1], base, windup)
+        telegraph(c, points, 155, "冰丝贯刺 · 横向躲避", shockFraction[1], base, windup, true)
     elseif c.act == 2 then
         -- 三点夹击，孤狼可以从南北缺口离开。
         points[2], points[3] = {x=x-300,y=y}, {x=x+300,y=y}
@@ -890,7 +1022,8 @@ function BossAI.tick(dt, modeState)
 
     if c.share and not c.share.solo and c.share.fx and Bridge.Effect.move and Bridge.Unit.isAlive(c.share.unit) then
         local x, y = Bridge.Unit.getXY(c.share.unit)
-        Bridge.Effect.move(c.share.fx, x, y)
+        x,y = clampToRoom(x,y,c.room)
+        Surface.fit(c.share.fx,x,y,260,200)
     end
     -- 推进深渊炽链检测
     if c.chain ~= nil then
@@ -899,29 +1032,23 @@ function BossAI.tick(dt, modeState)
         local alive1 = ch.u1 and Bridge.Unit.isAlive(ch.u1)
         local alive2 = ch.u2 == nil or Bridge.Unit.isAlive(ch.u2)
         if not alive1 or not alive2 or ch.remain <= 0 then
-            destroyTrackedFx(ch.fx1)
-            destroyTrackedFx(ch.fx2)
-            c.chain = nil
+            unlink(c)
         else
             local x1, y1 = Bridge.Unit.getXY(ch.u1)
             local x2, y2 = ch.anchorX, ch.anchorY
             if ch.u2 ~= nil then
                 x2, y2 = Bridge.Unit.getXY(ch.u2)
             end
-            if ch.fx1 and Bridge.Effect and type(Bridge.Effect.move) == "function" then
-                pcall(Bridge.Effect.move, ch.fx1, x1 or 0, y1 or 0)
-            end
-            if ch.fx2 and ch.u2 ~= nil and Bridge.Effect and type(Bridge.Effect.move) == "function" then
-                pcall(Bridge.Effect.move, ch.fx2, x2 or 0, y2 or 0)
-            end
+            linkPose(ch)
             local breakDist = (ch.u2 ~= nil) and 520 or 420
             if dist(x1, y1, x2, y2) >= breakDist then
-                destroyTrackedFx(ch.fx1)
-                destroyTrackedFx(ch.fx2)
-                c.chain = nil
+                unlink(c)
+                if Bridge.Effect and Bridge.Effect.timed then
+                    Bridge.Effect.timed(VFX.snap,(x1+x2)*.5,(y1+y2)*.5,.84,1,{core=true})
+                end
                 local backlash = math.max(150, math.floor((Bridge.Unit.getMaxHp(boss) or 5000) * 0.035))
                 Damage.fire({ source = ch.u1, target = boss, amount = backlash, type = "magic", element = "fire", isSecondary = true })
-                playSfx(SFX.quake, x1, y1)
+                Sound.cue("Sever",x1,y1,93,.89)
                 if Bridge.Player and type(Bridge.Player.broadcast) == "function" then
                     Bridge.Player.broadcast(string.format("|cff4ade80【深渊炽链扯断！】|r反噬魔王造成 %d 伤害！", backlash), 3.8)
                 end

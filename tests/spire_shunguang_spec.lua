@@ -166,7 +166,7 @@ for _, reason in ipairs({"pack","empty","other","expired","player"}) do
         cast("w", reason == "empty" and {} or reason == "other" and {b} or {b,a,a})
     end
     local expected = reason == "pack" and 1 or 0
-    assert(count(sounds,"MetalHeavySliceMetal1.wav") == 2, "Q and W starts")
+    assert(count(sounds,"H012_Q.wav") == 1 and count(sounds,"H012_W.wav") == 1, "distinct Q and W starts")
     assert(count(sounds,"EchoChime.wav") == expected, reason)
     assert(count(w.B.Effect._timed,"EchoFlash.mdx") == expected, reason)
     local labels = 0

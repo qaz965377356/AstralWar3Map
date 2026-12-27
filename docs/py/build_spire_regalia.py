@@ -39,7 +39,7 @@ for _, id in ipairs(cfg.heroOrder) do
             local tip = s.tip
             if k == c.opener or k == c.finisher then
                 tip = tip .. '|n|n|cffffd880' .. c.name .. '  ' .. c.opener:upper() .. ' → ' ..
-                    c.finisher:upper() .. '|r  ' .. cfg.comboWindow .. ' 秒内命中同一敌人，' .. c.tip .. '。'
+                    c.finisher:upper() .. '|r  ' .. cfg.comboWindow .. (c.freeAim and ' 秒内，' or ' 秒内命中同一敌人，') .. c.tip .. '。'
             end
             print(id, h.icon, k, s.id, s.icon, s.name, tip, s.cd, s.mp or 0, s.castRange, s.dragonRange or s.castRange, s.radius or 0, s.animation)
         end

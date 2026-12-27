@@ -5,6 +5,7 @@ local Entity = require "core.entity"
 local Skills = require "modules.spire_skills"
 local Balance = require "config.spire_balance_cfg"
 local Match = require "core.match_state"
+local Rain = require "modules.spire_tinglan"
 
 local Aim = {}
 local pool, models, order = {}, {}, {}
@@ -106,7 +107,11 @@ local function draw(st, slot, shape, mx, my)
         local sx, sy = reach/base, cfg.halfWidth/width
         place("r",x,y,yaw,sx,sy,reach)
         if shape == "pierce" then circle(tx,ty,radius) end
-        if cfg.parallelAngle and st.flags.dafeiyu_q_parallel then
+        if st.heroId=="H020" and slot=="q" and st.rainMirror then
+            local m=st.rainMirror
+            local angle,len=Rain.echoPath(cfg,m,tx,ty,math.rad(yaw))
+            place("left",m.x,m.y,math.deg(angle),len/base,sy,len)
+        elseif cfg.parallelAngle and st.flags.dafeiyu_q_parallel then
             place("left",x,y,yaw+cfg.parallelAngle,sx,sy,reach)
             place("right",x,y,yaw-cfg.parallelAngle,sx,sy,reach)
         end

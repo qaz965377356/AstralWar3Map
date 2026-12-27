@@ -8,6 +8,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import subprocess
 from pathlib import Path
 import sys
 import threading
@@ -17,6 +18,10 @@ import webbrowser
 
 STUDIO_DIR = Path(__file__).resolve().parent
 WEB_DIR = STUDIO_DIR / "web"
+ARENA_SLOTS = (
+    "silk", "share", "rescue", "chain", "meteor", "throne", "rift", "vow",
+    "hold", "cores", "aid", "redmoon", "roses", "stars",
+)
 REPO_ROOT = STUDIO_DIR.parents[1]
 VAULT_DIR = REPO_ROOT / "assets"
 SOURCE_PREFIX = {"d7rsc": "d7rsc/", "vault": "vault/", "project": ""}
@@ -36,7 +41,7 @@ from blp_cache import BlpCache, normalize_rel_path  # noqa: E402
 from catalog import LibraryCatalog, VAULT_EXTERNAL, project_summary, read_index  # noqa: E402
 from fitting_export import build_fit_archive  # noqa: E402
 from mdx_parser import MdxParseError, parse_mdx_bytes, serialize_for_web  # noqa: E402
-from skill_replay import SkillReplayClient  # noqa: E402
+from skill_replay import SkillReplayClient, find_lua_binary  # noqa: E402
 from vfx_audit import audit_parsed_model  # noqa: E402
 
 
@@ -151,8 +156,23 @@ class VfxStudioBackend:
         target_y: float = 220.0,
         terrain_mode: str = "slope",
         dummy_mode: str = "single",
+        dragon_start: bool = False,
         duration: Optional[float] = None,
     ) -> Dict[str, Any]:
+        if hero_id == "ARENA":
+            if slot not in ARENA_SLOTS:
+                raise ValueError("Unknown arena scenario")
+            if terrain_mode not in {"slope", "flat"}:
+                raise ValueError("Unknown terrain")
+            # An isolated fixture owns its Lua package cache, timers and state.
+            # No player input is ever interpolated into a script or shell command.
+            result = subprocess.run(
+                [find_lua_binary(), str(STUDIO_DIR / "arena_capture.lua"), slot, terrain_mode],
+                cwd=REPO_ROOT, capture_output=True, timeout=15, encoding="utf-8",
+            )
+            if result.returncode:
+                raise ValueError("Arena replay: " + result.stderr.splitlines()[0][:300])
+            return json.loads(result.stdout)
         return self._get_replay_client().record_skill(
             hero_id,
             slot,
@@ -160,6 +180,7 @@ class VfxStudioBackend:
             target_y=target_y,
             terrain_mode=terrain_mode,
             dummy_mode=dummy_mode,
+            dragon_start=dragon_start,
             duration=duration,
         )
 
@@ -238,7 +259,7 @@ class VfxStudioBackend:
 
     def list_models(self, full: bool = False) -> Dict[str, Any]:
         items = []
-        counts = {"all": 0, "vfx": 0, "hero": 0, "portrait": 0, "prop": 0, "fm3": 0}
+        counts = {"all": 0, "vfx": 0, "hero": 0, "boss_unit": 0, "portrait": 0, "prop": 0, "fm3": 0}
         # The original --resource-dir assets invocation must retain the vault's
         # lazy diagnostics and aliases, without parsing every master on startup.
         mdxs = [] if self.resource_dir == self.vault_dir else sorted(self.resource_dir.rglob("*.mdx"))
@@ -376,6 +397,14 @@ def _make_handler(backend: VfxStudioBackend):
                     self._send_json(backend.get_model_mtime_stamp(rel))
                     return
 
+                if path == "/api/court":
+                    from court_tiles import court_json
+                    try:
+                        self._send_json(court_json(backend.resource_dir, backend.blp_cache))
+                    except (ValueError, OSError) as exc:
+                        self._send_json({"error": str(exc)}, status=400)
+                    return
+
                 if path == "/api/texture":
                     tex_path = (qs.get("path") or [""])[0]
                     repl = int((qs.get("repl") or ["0"])[0])
@@ -406,6 +435,7 @@ def _make_handler(backend: VfxStudioBackend):
                             hero, slot,
                             target_x=tx, target_y=ty,
                             terrain_mode=terrain, dummy_mode=dummy,
+                            dragon_start=hero == "H005" and qs.get("dragon") == ["1"],
                             duration=dur,
                         )
                     )

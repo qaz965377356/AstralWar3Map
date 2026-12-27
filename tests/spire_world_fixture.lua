@@ -341,8 +341,11 @@ local function makeWorld(activeUsers, opts)
         local style = cfg.heroes[heroId].combatStyle
         local roll = fusion and 1 or (style == "melee" and 2 or 3)
         local first, index, target = nil, 0, nil
+        local clears = tonumber(w.load("core.archive").get(pid, "clears")) or 0
         for _, id in ipairs(cfg.skillHeroOrder) do
-            if id ~= state.heroChoices[pid] then
+            local need = cfg.heroes[id].requiresClears
+            local locked = need ~= nil and clears < need
+            if id ~= state.heroChoices[pid] and not locked then
                 if not owned[id] and not first then first = id end
                 if (fusion and not owned[id]) or (not fusion and id ~= first and cfg.heroes[id].combatStyle == style) then
                     index = index + 1

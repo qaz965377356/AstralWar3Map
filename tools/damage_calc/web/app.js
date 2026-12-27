@@ -108,11 +108,24 @@ function renderHeroStateControls() {
       <label>青溟剑势 (0~6)<input type="number" id="hsForce" min="0" max="6" value="6" /></label>
       <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsMindRealm" /> 已入明心境</label>
     `;
-  } else if (["H007", "H013", "H014", "H015", "H016", "H017", "H018"].includes(heroId)) {
+  } else if (heroId === "H020") {
+    html = `
+      <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCombo" /> Q 倒影合刃（侧向偏移 300 码）</label>
+      <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsParry" /> W 开伞 0.21 秒后受击</label>
+      <label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCatch" /> R 接雨（1.30 秒按 W，仅算 R）</label>
+      <label>主目标距离<input type="number" id="hsDistance" min="1" max="1200" value="260" /></label>
+      <label>紧邻目标总数 (1~10)<input type="number" id="hsTargets" min="1" max="10" value="1" /></label>
+    `;
+  } else if (["H007", "H013", "H014", "H015", "H016", "H017", "H018", "H019"].includes(heroId)) {
     const { opener, finisher } = CATALOG.heroes[heroId].combo;
     const combo = `${opener.toUpperCase()} → ${finisher.toUpperCase()}`;
     html = `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsCombo" /> ${combo} 起手已中，仅算收招</label>`;
     if (heroId === "H007") html += `<label style="flex-direction:row;align-items:center;"><input type="checkbox" id="hsWind" /> E 强化普攻（仅主目标）</label>`;
+    else if (heroId === "H019") html += `
+      <label>主目标星痕层数 (0~3)<input type="number" id="hsStars" min="0" max="3" value="3" /></label>
+      <label>主目标距离<input type="number" id="hsDistance" min="1" max="1200" value="260" /></label>
+      <label>紧邻目标总数 (1~10)<input type="number" id="hsTargets" min="1" max="10" value="1" /></label>
+    `;
     else html += `
       <label>主目标距离<input type="number" id="hsDistance" min="1" max="1200" value="260" /></label>
       <label>紧邻目标总数 (1~10)<input type="number" id="hsTargets" min="1" max="10" value="1" /></label>
@@ -136,6 +149,8 @@ function collectPayload() {
   const slot = el("slot").value;
   const combo = el("hsCombo");
   if (combo) combo.disabled = slot !== hero.combo.finisher;
+  if (el("hsParry")) el("hsParry").disabled = slot !== "w";
+  if (el("hsCatch")) el("hsCatch").disabled = slot !== "r";
   const maxSlv = slot === "r" ? 3 : 5;
   const slvInp = el("skillLevel");
   slvInp.max = String(maxSlv);
@@ -158,6 +173,9 @@ function collectPayload() {
     mindRealm: Boolean(el("hsMindRealm")?.checked),
     windArrow: slot === "auto" && Boolean(el("hsWind")?.checked),
     comboReady: Boolean(combo?.checked && !combo.disabled),
+    starStacks: Number(el("hsStars")?.value || 0),
+    rainParry: slot === "w" && Boolean(el("hsParry")?.checked),
+    rainCatch: slot === "r" && Boolean(el("hsCatch")?.checked),
     teamDmgAmp: el("teamDmgAmp").checked,
     heroHpPct: Number(el("heroHpPct").value) / 100,
   };

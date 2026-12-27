@@ -149,6 +149,10 @@ def _classify_asset(
     has_stand = any(n.startswith("stand") for n in seq_lower)
     has_walk = any(n.startswith("walk") for n in seq_lower)
     has_attack = any(n.startswith("attack") for n in seq_lower)
+    # The imported combat cast includes animated non-heroes. Embedded CAMS
+    # and absence of a hero selection sphere do not turn them into portraits.
+    if norm.lower().startswith("wave/units/") and (has_walk or has_attack):
+        return "boss_unit"
     if collisions and ((has_stand and has_walk and has_attack) or triangles >= 1000):
         return "hero"
     if collisions or (attachments and ("shop" in fname or "altar" in fname or "chest" in fname)):

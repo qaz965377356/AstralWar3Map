@@ -56,7 +56,7 @@ for _, variant in ipairs({"fusion", "transfer", "owned", "reroll"}) do
 end
 
 -- 新英雄的融合只继承被动，转职才切换四个技能；再次转职只携带进度，不携带灯影与计时器。
-for _, id in ipairs({"H013", "H014", "H015", "H016", "H017"}) do
+for _, id in ipairs({"H013", "H014", "H015", "H016", "H017", "H019", "H020"}) do
     for _, fusion in ipairs({false, true}) do
         local w = makeWorld({0})
         w.load("modules.main").start()
@@ -92,15 +92,23 @@ for _, id in ipairs({"H013", "H014", "H015", "H016", "H017"}) do
             if id == "H015" then hero.hp = 100; skills.tick(0.1) end
             if id == "H017" then assert(state.waveProgress.chimes == 1 and state.familiar) end
             if id == "H016" then w.step(.30); assert(state.waveProgress.embers == 1) end
-            local p = state.waveProgress
+            if id == "H020" then
+                w.step(.20)
+                assert(state.waveProgress.dew==1)
+                assert(skills.cast(hero,"e",{tx=hero.x+260,ty=hero.y,enemies={}}))
+                assert(state.rainMirror)
+            end
+            local p = state.waveProgress or {}
             local ok, nextHero = mode.evolveHero(0, "H012")
             assert(ok and nextHero == entity.getHero(0))
             local nextState = skills.getState(nextHero)
-            assert(nextState.flags[cfg.evoPassive.procKey] and nextState.waveProgress ~= p)
-            assert(nextState.waveProgress.chimes == p.chimes and not nextState.familiar)
-            assert(nextState.waveProgress.roost == p.roost and nextState.waveProgress.wick == p.wick
-                and nextState.waveProgress.guardCd == p.guardCd and nextState.waveProgress.embers == p.embers)
-            assert(not state.waveJobs and not state.wing and not state.lamp and not state.eroding)
+            assert(nextState.flags[cfg.evoPassive.procKey] and (id == "H019" or nextState.waveProgress ~= p))
+            local np = nextState.waveProgress or {}
+            assert(np.chimes == p.chimes and not nextState.familiar)
+            assert(np.dew == p.dew and not state.rainMirror and not nextState.rainMirror)
+            assert(np.roost == p.roost and np.wick == p.wick
+                and np.guardCd == p.guardCd and np.embers == p.embers)
+            assert(not state.waveJobs and not state.wing and not state.lamp and not state.eroding and not state.starMarks)
             assert(not nextState.lamp and not nextState.wing and not nextState.guardRemain)
         end
         assert(#w.errors == 0, w.errors[1])

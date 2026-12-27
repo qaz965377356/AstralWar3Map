@@ -442,7 +442,7 @@ local function runPipeline(ctx)
 
     -- 2) 元素反应（可选插件；未装配时倍率为 1）
     local mult = 1
-    if _elementHandler ~= nil and type(_elementHandler.beforeDamage) == "function" then
+    if not ctx.skipElement and _elementHandler ~= nil and type(_elementHandler.beforeDamage) == "function" then
         mult = _elementHandler.beforeDamage(ctx.target, ctx.element, ctx.source) or 1
     end
     ctx.mult = mult
@@ -502,7 +502,7 @@ local function runPipeline(ctx)
     end
 
     -- 5) 元素附着（反应已消耗旧附着时，本次元素仍会附着）
-    if _elementHandler ~= nil and type(_elementHandler.afterDamage) == "function" then
+    if not ctx.skipElement and _elementHandler ~= nil and type(_elementHandler.afterDamage) == "function" then
         _elementHandler.afterDamage(ctx.target, ctx.element)
     end
 
@@ -550,6 +550,8 @@ function Damage.fire(opts)
         silent = opts.silent,
         isSecondary = opts.isSecondary == true,
         isSkill = opts.isSkill == true,
+        skipElement = opts.skipElement == true, -- 无属性会消耗附着，纯延续伤害必须显式跳过元素插件
+        isContinuation = opts.isContinuation == true, -- 同一主动技能的后续段，供单次触发型被动去重
         skipPipelineSpellAmp = opts.skipPipelineSpellAmp == true,
         fromNativeAttack = opts.fromNativeAttack == true,
         ignoreResist = opts.ignoreResist == true,

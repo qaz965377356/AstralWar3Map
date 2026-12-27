@@ -37,7 +37,7 @@ class TestDamageCalcAndVerification(unittest.TestCase):
         cls.client.close()
 
     def test_catalog_completeness(self) -> None:
-        self.assertEqual(len(self.catalog["heroList"]), 15)
+        self.assertEqual(len(self.catalog["heroList"]), 17)
         self.assertIn("H011", self.catalog["heroes"])
         self.assertTrue(any(b.get("hero") == "H011" for b in self.catalog["blessings"]))
         self.assertEqual([hero["id"] for hero in self.catalog["heroList"]], self.catalog["heroOrder"])
@@ -102,6 +102,10 @@ class TestDamageCalcAndVerification(unittest.TestCase):
             ("H016", "w", False, {}, [], [.85]),
             ("H016", "e", False, {}, [], [0, .35, .70]),
             ("H016", "r", False, {}, ["b_h016_r"], [2.35, 2.75]),
+            ("H019", "q", False, {}, [], [0, 0.4]),
+            ("H019", "w", False, {}, [], [0]),
+            ("H019", "e", False, {}, [], [0.4]),
+            ("H019", "r", False, {}, [], [0.7]),
             ("H015", "q", False, {}, [], [0, 1, 2]),
             ("H015", "q", True, {}, [], [0, 0, 2]),
             ("H015", "e", False, {"x": 5}, [], [.05]),
@@ -119,6 +123,70 @@ class TestDamageCalcAndVerification(unittest.TestCase):
                 self.assertTrue(cross_verify(formula, lua)["matched"])
                 self.assertEqual([hit["time"] for hit in formula["hits"]], times)
                 self.assertEqual([round(hit["time"], 2) for hit in lua["noCrit"]["hits"]], times)
+
+    def test_tinglan(self) -> None:
+        # The staged E mirror lies 300 units left of the cursor axis. An echo
+        # can reach slightly beyond the tip of the primary blade.
+        for slot, state, blessings, target, times in [
+            ("q", {}, [], {"x": 128}, [.15]),
+            ("q", {}, [], {"x": 640}, [.35]),
+            ("q", {"comboReady": True}, [], {"x": 125}, [.15, .25]),
+            ("q", {"comboReady": True}, ["b_h020_q"], {"x": 0, "y": 320}, [.25, .30]),
+            ("q", {"comboReady": True}, [], {"x": 650}, [.35]),
+            ("q", {"comboReady": True}, [], {"x": 690}, []),
+            ("w", {}, [], {}, [.55]),
+            ("w", {"rainParry": True}, [], {"x": 294}, [.25]),
+            ("w", {"rainParry": True}, [], {"x": 295}, []),
+            ("e", {}, [], {"x": 528}, [0]),
+            ("e", {}, [], {"x": 529}, []),
+            ("r", {}, [], {"x": 1075}, [.25,.9,2.25]),
+            ("r", {"rainCatch": True}, [], {}, [.25,.9,2.25]),
+            ("r", {"rainCatch": True}, ["b_h020_r"], {"x": 0, "y": -400}, [.25,.9,2.25]),
+            ("r", {"rainCatch": True}, ["b_h020_r"], {"x": 1076}, []),
+        ]:
+            with self.subTest(slot=slot,state=state,blessings=blessings,target=target):
+                req = {"heroId": "H020", "slot": slot, "level": 15, "skillLevel": 3 if slot == "r" else 5,
+                       "target": dict({"floor": 10, "kind": "boss"}, **target),
+                       "heroState": state, "blessings": blessings}
+                formula = calculate_damage(self.catalog, req)
+                lua = self.client.simulate(req)
+                self.assertTrue(lua["noCrit"]["castOk"], lua["noCrit"].get("castErr"))
+                check = cross_verify(formula, lua)
+                self.assertTrue(check["matched"], check)
+                self.assertEqual([hit["time"] for hit in formula["hits"]], times)
+                self.assertEqual([round(hit["time"], 2) for hit in lua["noCrit"]["hits"]], times)
+
+    def test_serea_star_marks_and_returns(self) -> None:
+        for slot, state, blessings, target, times in [
+            ("q", {}, [], {"x": 730}, [0.4]),
+            ("q", {}, [], {"x": 816}, []),
+            ("q", {"starStacks": 2}, [], {}, [0, 0.4]),
+            ("w", {"starStacks": 1}, [], {"x": 570}, [0]),
+            ("w", {}, [], {"x": 577}, []),
+            ("e", {"starStacks": 3}, [], {}, [0.4]),
+            ("e", {"starStacks": 3}, ["b_h019_e"], {}, [0.4]),
+            ("e", {"starStacks": 2}, ["b_h019_e"], {"x": 900}, [0.4]),
+            ("r", {"starStacks": 3}, [], {}, [0.7]),
+            ("r", {"starStacks": 3}, ["b_h019_r"], {}, [0.7]),
+            ("r", {"starStacks": 3}, ["b_h019_r"], {"x": 1180}, []),
+        ]:
+            with self.subTest(slot=slot, state=state, blessings=blessings, target=target):
+                req = {"heroId": "H019", "slot": slot, "level": 15, "skillLevel": 3 if slot == "r" else 5,
+                       "target": dict({"floor": 10, "kind": "boss"}, **target),
+                       "heroState": state, "blessings": blessings}
+                formula = calculate_damage(self.catalog, req)
+                lua = self.client.simulate(req)
+                self.assertTrue(lua["noCrit"]["castOk"], lua["noCrit"].get("castErr"))
+                check = cross_verify(formula, lua)
+                self.assertTrue(check["matched"], check)
+                self.assertEqual([hit["time"] for hit in formula["hits"]], times)
+                self.assertEqual([round(hit["time"], 2) for hit in lua["noCrit"]["hits"]], times)
+        boosted = calculate_damage(self.catalog, {"heroId": "H019", "slot": "e", "level": 15, "skillLevel": 5,
+                                                  "heroState": {"starStacks": 3}, "blessings": ["b_h019_e"],
+                                                  "target": {"floor": 10, "kind": "boss"}})
+        plain = calculate_damage(self.catalog, {"heroId": "H019", "slot": "e", "level": 15, "skillLevel": 5,
+                                                "target": {"floor": 10, "kind": "boss"}})
+        self.assertGreater(boosted["noCritTotal"], plain["noCritTotal"] * 1.5)
 
     def test_wave_shield_and_chain(self) -> None:
         for hero in ("H013", "H014", "H015"):

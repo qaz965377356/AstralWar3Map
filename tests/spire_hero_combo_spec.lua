@@ -19,7 +19,8 @@ local function arena(id)
     end
     local lampImpact
     w.load("core.event_bus").on("ON_WAVE_STEP", function(event)
-        if event.unit == hero and (event.slot == "w" or id == "H016" or id == "H018") and event.phase == "impact" then lampImpact = event end
+        if id == "H020" and event.unit == hero and event.phase == "join" then lampImpact = event end
+        if event.unit == hero and (event.slot == "w" or id == "H016" or id == "H018" or (id == "H019" and event.slot == "e")) and event.phase == "impact" then lampImpact = event end
     end, 1)
     local function cast(key, pool, x, y)
         lampImpact = nil
@@ -41,6 +42,20 @@ local function arena(id)
             assert(not res.combo and not lampImpact, "W waits for actual impact")
             w.step(0.20)
             return assert(lampImpact, "W must settle at 0.20s")
+        end
+        if id == "H020" and key == "q" then
+            assert(not res.combo and not lampImpact, "wait for both swept lanes")
+            w.step(.30)
+            assert(not lampImpact, "summarize after the full flight")
+            w.step(.05)
+            return lampImpact or res
+        end
+        if id == "H019" and key == "e" then
+            assert(not res.combo and not lampImpact, "star marks detonate at contact")
+            w.step(cfg.heroes.H019.skills.e.step * .05 - .05)
+            assert(not lampImpact, "no premature detonation")
+            w.step(.05)
+            return assert(lampImpact, "E must settle at 0.40s")
         end
         return res
     end
@@ -121,28 +136,38 @@ for _, dragon in ipairs({true,false}) do
     cast("w", {u})
     assert((seen.Recharge ~= nil) == not dragon)
 end
--- Track every landing, including delayed ones. polar takes distance before yaw.
+-- R opens at the centre, then five separate stones hit at quarter-second intervals.
+-- W is a single triple impact. A flight is not a landing.
 for _, slot in ipairs({"w","r"}) do
     local w, _, _, st, enemy, cast = arena("H005")
     st.dragonForm, st.skills.r = true, 1
-    local landings, tx, ty, caldera = {}, 170, -90, false
+    local landings, tx, ty, calderas, frame = {}, 170, -90, 0, 0
     local timed = w.B.Effect.timed
     w.B.Effect.timed = function(path,x,y,...)
         assert(not path:find("Spines.mdx",1,true))
-        if path:find("Caldera.mdx",1,true) then caldera = true end
-        if path:find("Molten.mdx",1,true) then
+        local eruption = path:find("Caldera.mdx",1,true)
+        if eruption then calderas=calderas+1 end
+        if eruption or path:find("Spall.mdx",1,true) then
             local d = math.sqrt((x-tx)^2+(y-ty)^2)
-            assert(d > 60 and d < (slot=="w" and 310 or 440))
+            local opener = slot=="r" and #landings==0
+            assert((opener and d==0 or not opener and d>60) and d < (slot=="w" and 310 or 440))
+            assert(frame==(slot=="r" and #landings*5 or 0))
             for _,p in ipairs(landings) do assert((p[1]-x)^2+(p[2]-y)^2 > 80^2) end
             landings[#landings+1] = {x,y}
         end
         return timed(path,x,y,...)
     end
-    watch(w)
+    local seen = watch(w)
+    w.load("core.event_bus").on("ON_WAVE_STEP",w.load("modules.spire_vfx_director").playWaveStep,20)
     cast(slot, {enemy(tx,ty)}, tx, ty)
-    for i=1,20 do w.step(.05) end
+    for i=1,27 do frame=i; w.step(.05) end
     assert(#landings == (slot=="w" and 3 or 6))
-    assert(caldera == (slot=="r"))
+    assert(calderas == (slot=="r" and 2 or 0))
+    if slot=="r" then
+        assert(#seen.Molten==5 and #seen.CinderField==1)
+        assert(seen.Molten[1].opts.speed==2 and seen.Molten[5].opts.speed==1)
+        assert(w.B.Effect._active==0)
+    end
 end
 for _, twin in ipairs({true,false}) do
     local w, skills, hero, st, enemy, cast = arena("H008")

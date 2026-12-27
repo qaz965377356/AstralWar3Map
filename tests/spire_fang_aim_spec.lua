@@ -299,7 +299,7 @@ do
         w.load("core.match_state").finish("defeat")
         assert(not w.target and w.B.Effect._active==0 and #w.errors==0)
     end
-    assert(covered==15 and count==48, "point roster "..covered.."/"..count)
+    assert(covered==17 and count==55, "point roster "..covered.."/"..count)
 end
 
 do
@@ -391,6 +391,27 @@ do
     w.step(.03); assert(#w.shown()==0)
 end
 
+-- H020 pre-aim reuses two existing lanes. A moving mouse changes neither the
+-- stored E origin nor the synchronized point that arrives on SPELL_EFFECT.
+do
+    local w=setup(false,"H020")
+    w.native(w.unit,"A112",0,300,nil)
+    local shadow=assert(w.st.rainMirror)
+    w.mx,w.my=360,0
+    w.target("A110")
+    local cuts=w.shown()
+    assert(#cuts==2)
+    local _,base,_,hw=w.balance.fangAim("r")
+    near(cuts[1].y,300); near(cuts[1].yaw,math.deg(math.atan(-300,360)))
+    near(cuts[2].y,0); near(cuts[2].yaw,0)
+    near(cuts[2].sx*base,640); near(cuts[2].sy*hw,134)
+    w.mx,w.my=0,1800; w.step(.03)
+    near(cuts[2].sx*base,960); near(cuts[2].yaw,90)
+    assert(w.st.rainMirror==shadow and shadow.x==0 and shadow.y==0)
+    w.native(w.unit,"A110",360,0,nil)
+    assert(#w.shown()==0 and not w.st.rainMirror and w.st.cooldowns.q>0)
+end
+
 if arg and arg[1]=="--gallery" then
     local rows = {}
     for _,case in ipairs({
@@ -415,5 +436,5 @@ if arg and arg[1]=="--gallery" then
 elseif arg and arg[1]=="--trace" then
     print(dofile("tools/ui_studio/json_codec.lua").encode(trace))
 else
-    print("PASS  15 heroes / 48 point IDs, composite guides, passive, H015 five aim profiles, 90 hit probes, 8 spread samples, 36 slope headings, local cancel/cleanup")
+    print("PASS  17 heroes / 55 point IDs, composite guides, passive, H015 five aim profiles, H019 lane and return, H020 intersecting lanes, 90 hit probes, 8 spread samples, 36 slope headings, local cancel/cleanup")
 end

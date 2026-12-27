@@ -1,4 +1,4 @@
--- 鸦翎、弥萝、杀生丸、琴里、天狐和蕾咪共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
+-- 鸦翎、弥萝、杀生丸、琴里、天狐、蕾咪、瑟蕾娅与听澜共用 SpireSkills 的施法校验、选敌、位移、数值与冷却。
 -- 以下只负责判定与时序。ON_WAVE_STEP 只携带表现快照，不能反过来决定命中。
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
@@ -9,7 +9,9 @@ local Buffs = require "core.buff_manager"
 local Match = require "core.match_state"
 local Balance = require "config.spire_balance_cfg"
 
-local Wave = {}
+local Rain = require "modules.spire_tinglan"
+
+local Wave = { fillRainSpec = Rain.fill }
 local api
 
 function Wave.bind(helpers)
@@ -17,7 +19,7 @@ function Wave.bind(helpers)
 end
 
 function Wave.handles(id)
-    return id == "H013" or id == "H014" or id == "H015" or id == "H016" or id == "H017" or id == "H018"
+    return id == "H013" or id == "H014" or id == "H015" or id == "H016" or id == "H017" or id == "H018" or id == "H019" or id == "H020"
 end
 
 local function emit(st, slot, phase, info)
@@ -49,6 +51,39 @@ local function progress(st)
     return st.waveProgress
 end
 
+-- 星痕只保存在施法者自己的状态里，按目标记录层数与剩余时间，不污染他人叠加。
+local STAR_AMP = .07
+local STAR_MAX = 3
+local STAR_DUR = 6
+
+local function starStacks(st, u)
+    local m = st.starMarks and st.starMarks[u]
+    if m and m.left > 0 then return m.stacks end
+    return 0
+end
+
+local function starBest(st)
+    local best = 0
+    if st.starMarks then
+        for u, m in pairs(st.starMarks) do
+            if m.left > 0 and m.stacks > best and Bridge.Unit.isAlive(u) then best = m.stacks end
+        end
+    end
+    return best
+end
+
+local function addStar(st, hits, n)
+    if not hits or #hits == 0 then return end
+    st.starMarks = st.starMarks or {}
+    for i = 1, #hits do
+        local u = hits[i]
+        local cur = starStacks(st, u)
+        st.starMarks[u] = { stacks = math.min(STAR_MAX, cur + (n or 1)), left = STAR_DUR }
+    end
+    st.starBest = starBest(st)
+    api.skills.syncHeroSpec(st.unit)
+end
+
 local function selfAmount(st, fraction)
     local scale = st.isAI and Balance.heroes[st.heroId].aiScale.healPower or 1
     return math.floor(Bridge.Unit.getMaxHp(st.unit) * fraction * scale)
@@ -78,6 +113,17 @@ function Wave.onSkillHit(st, token)
         if p.roost == 3 then
             p.roost = 0
             restored = heal(st, 0.03)
+        end
+    end
+    if st.heroId == "H020" or st.flags.evo_dew then
+        local p = progress(st)
+        p.dew = ((p.dew or 0) + 1) % 3
+        if p.dew == 0 then
+            local amount = api.shield(st, selfAmount(st, .06), 3)
+            if token.event then token.event.shield = amount end
+            api.skills.reduceCooldowns(st.unit, 1, "e")
+            local x, y = Bridge.Unit.getXY(st.unit)
+            emit(st, nil, "dew", { tx=x, ty=y, shield=amount })
         end
     end
     if st.heroId == "H014" or st.flags.evo_wick then
@@ -139,7 +185,14 @@ function Wave.clear(st)
     local jobs = st.waveJobs
     st.waveJobs, st.eroding, st.lampUlt = nil, nil, nil
     st.familiar = nil
+    if st.heroId == "H020" then
+        Rain.clear(st)
+        -- A player can die or change rooms midway through the gold cue.
+        -- Clear this owner's HUD immediately, even with no future skill ticks.
+        if api.skills.getState(st.unit)==st then api.skills.syncHeroSpec(st.unit) end
+    end
     st.wing, st.lamp, st.lampYaw, st.combo = nil, nil, nil, nil
+    st.starMarks, st.starBest = nil, 0
     for i = 1, #jobs do
         local timer = jobs[i].timer
         if timer and timer.cancel then timer.cancel() end
@@ -156,10 +209,28 @@ end
 
 function Wave.tick(st, dt)
     local guard = st.heroId == "H015" or st.flags.evo_frostguard
-    if not st.waveJobs and not guard then return end
+    if not st.waveJobs and not guard and not st.starMarks then return end
     if not valid(st) then
         Wave.clear(st)
         return
+    end
+    if st.starMarks then
+        local expired = false
+        for u, m in pairs(st.starMarks) do
+            m.left = m.left - dt
+            if m.left <= 1e-6 or not Bridge.Unit.isAlive(u) then
+                st.starMarks[u] = nil
+                expired = true
+            end
+        end
+        if expired then
+            local best = starBest(st)
+            if best ~= (st.starBest or 0) then
+                st.starBest = best
+                api.skills.syncHeroSpec(st.unit)
+            end
+            if not next(st.starMarks) then st.starMarks = nil end
+        end
     end
     if st.wing then
         st.wing.left = (st.wing.left or 4) - dt
@@ -229,7 +300,7 @@ local function timeline(cast, fn)
         end
         frame = frame + 1
         if frame == 4 and cast.slot == "r" and st.castSequence == cast.sequence
-            and st.heroId ~= "H015" and st.heroId ~= "H017" and st.heroId ~= "H018" and Bridge.Unit.setAnimation then
+            and st.heroId ~= "H015" and st.heroId ~= "H017" and st.heroId ~= "H018" and st.heroId ~= "H019" and st.heroId ~= "H020" and Bridge.Unit.setAnimation then
             Bridge.Unit.setAnimation(st.unit, cast.cfg.animation)
         end
         if fn(frame) == false then
@@ -293,6 +364,8 @@ local function hit(c, targets, weight)
         local u = targets[i]
         if Bridge.Unit.isAlive(u) then
             local factor = type(weight) == "function" and weight(u) or weight or 1
+            local stacks = c.stackSnapshot and (c.stackSnapshot[u] or 0) or starStacks(st, u)
+            if stacks > 0 then factor = factor * (1 + STAR_AMP * stacks) end
             local amount = math.max(1, math.floor(c.raw * factor))
             local vuln = Buffs.get(u, "hawke_vuln") or Buffs.get(u, "dafeiyu_vuln")
                 or Buffs.get(u, "astral_vuln")
@@ -374,7 +447,7 @@ local function wings(c)
         ev.tx, ev.ty = api.leap(unit, st, ux, uy, ev.tx, ev.ty)
         st.wing = { x = ux, y = uy, left = 4 }
         ev.actualReach, ev.actualHalfW = math.sqrt((ev.tx-ux)^2 + (ev.ty-uy)^2), cfg.halfWidth
-        emit(st, "w", "wing", { tx = ux, ty = uy })
+        emit(st, "w", "wing", { tx = ux, ty = uy, yaw = math.atan(ev.ty-uy, ev.tx-ux) })
         local hits = hit(c, segment(c, ux, uy, ev.tx, ev.ty, cfg.halfWidth))
         combo(c, hits)
     elseif c.slot == "q" then
@@ -408,8 +481,9 @@ local function wings(c)
 end
 
 local function placeLamp(c, x, y)
+    local last = c.st.lamp
     c.st.lamp = { x = x, y = y, left = 8 }
-    emit(c.st, c.slot, "lamp", { tx = x, ty = y })
+    emit(c.st, c.slot, "lamp", { tx = x, ty = y, previousX = last and last.x, previousY = last and last.y })
 end
 
 local function lampAxis(st)
@@ -816,6 +890,100 @@ local function remi(c)
     end
 end
 
+-- 瑟蕾娅：去程星枪立即结算，0.4 秒后沿远端到当前位置的连线折返。
+-- 星痕按层增伤由 E 引爆消耗，R 按层增伤但保留星痕。
+local function serea(c)
+    local st, cfg, ev, slot = c.st, c.cfg, c.event, c.slot
+    if slot == "q" then
+        local reach, fx, fy = cfg.castRange, math.cos(c.angle), math.sin(c.angle)
+        local farX, farY = c.ux + fx * reach, c.uy + fy * reach
+        ev.actualReach, ev.actualHalfW = reach, cfg.halfWidth
+        emit(st, "q", "lance", { fromX = c.ux, fromY = c.uy, tx = farX, ty = farY,
+            reach = reach, halfWidth = cfg.halfWidth, yaw = c.angle })
+        local targets = nearby(c, c.ux, c.uy, reach, function(x, y)
+            return api.corridor(x, y, c.ux, c.uy, c.angle, reach, cfg.halfWidth, 1e-6)
+        end)
+        local hits = hit(c, targets)
+        addStar(st, hits, 1)
+        combo(c, hits)
+        timeline(c, function(frame)
+            if frame < cfg.step then return end
+            local bx, by = Bridge.Unit.getXY(st.unit)
+            local dx, dy = bx - farX, by - farY
+            local length = math.sqrt(dx * dx + dy * dy)
+            local targetsBack
+            if length > 1e-6 then
+                targetsBack = nearby(c, (farX + bx) / 2, (farY + by) / 2, length / 2 + cfg.halfWidth, function(x, y)
+                    return api.segmentSq(x, y, farX, farY, bx, by) <= cfg.halfWidth^2
+                end)
+            else
+                targetsBack = nearby(c, bx, by, cfg.halfWidth)
+            end
+            local back = hit(c, targetsBack)
+            addStar(st, back, 1)
+            if current(c) then
+                emit(st, "q", "return", { fromX = farX, fromY = farY, tx = bx, ty = by,
+                    halfWidth = cfg.halfWidth, hits = #back })
+            end
+            return false
+        end)
+    elseif slot == "w" then
+        ev.tx, ev.ty = api.leap(st.unit, st, c.ux, c.uy, ev.tx, ev.ty)
+        ev.actualReach = math.sqrt((ev.tx - c.ux)^2 + (ev.ty - c.uy)^2)
+        ev.actualHalfW = cfg.halfWidth
+        emit(st, "w", "flight", { fromX = c.ux, fromY = c.uy, tx = ev.tx, ty = ev.ty, halfWidth = cfg.halfWidth })
+        local hits = hit(c, segment(c, c.ux, c.uy, ev.tx, ev.ty, cfg.halfWidth))
+        addStar(st, hits, 1)
+    elseif slot == "e" then
+        emit(st, "e", "omen", { tx = ev.tx, ty = ev.ty, radius = cfg.radius })
+        timeline(c, function(frame)
+            if frame < cfg.step then return end
+            local targets = nearby(c, ev.tx, ev.ty, cfg.radius)
+            local stacks = {}
+            for i = 1, #targets do stacks[targets[i]] = starStacks(st, targets[i]) end
+            c.stackSnapshot = stacks
+            local bonus = st.flags.sky_singularity and .40 or cfg.markBonus
+            local hits = hit(c, targets, function(u) return 1 + bonus * (stacks[u] or 0) end)
+            c.stackSnapshot = nil
+            local changed = false
+            for i = 1, #hits do
+                if st.starMarks and st.starMarks[hits[i]] then
+                    st.starMarks[hits[i]] = nil
+                    changed = true
+                end
+            end
+            if changed then
+                st.starBest = starBest(st)
+                api.skills.syncHeroSpec(st.unit)
+            end
+            combo(c, hits)
+            if current(c) then
+                emit(st, "e", "impact", { tx = ev.tx, ty = ev.ty, radius = cfg.radius,
+                    combo = ev.combo, hits = #hits })
+            end
+            return false
+        end)
+    else
+        emit(st, "r", "omen", { tx = ev.tx, ty = ev.ty, radius = cfg.radius })
+        timeline(c, function(frame)
+            if frame < cfg.step then return end
+            local targets = nearby(c, ev.tx, ev.ty, cfg.radius)
+            local bonus = st.flags.sky_verdict and .20 or cfg.markBonus
+            local hits = hit(c, targets, function(u) return 1 + bonus * starStacks(st, u) end)
+            if current(c) then
+                emit(st, "r", "judgement", { tx = ev.tx, ty = ev.ty, radius = cfg.radius, hits = #hits })
+            end
+            return false
+        end)
+    end
+end
+
+local rainOps = { emit=emit, current=current, hit=hit, nearby=nearby, timeline=timeline, segment=segment, combo=combo }
+
+function Wave.intercept(st, amount)
+    return Rain.intercept(st, amount, current)
+end
+
 function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     local cfg = Balance.heroes[st.heroId].skills[slot]
     local angle, yaw = api.angle(st.unit, ux, uy, tx, ty, opts.fromNative)
@@ -838,6 +1006,8 @@ function Wave.cast(st, slot, opts, ux, uy, tx, ty)
     elseif st.heroId == "H016" then kotori(c)
     elseif st.heroId == "H017" then tenko(c)
     elseif st.heroId == "H018" then remi(c)
+    elseif st.heroId == "H019" then serea(c)
+    elseif st.heroId == "H020" then Rain.cast(c, api, rainOps)
     else warden(c) end
     if current(c) then
         api.skills.syncHeroSpec(st.unit)

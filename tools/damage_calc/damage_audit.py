@@ -44,6 +44,7 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
         ("H008","w",1,{}), ("H009","w",2,{}), ("H009","w",3,{}),
         ("H010","w",2,{}), ("H010","w",3,{}), ("H010","r",2,{}),
         ("H012","w",1,{}), ("H013","w",1,{}), ("H014","q",3,{}),
+        ("H019","q",1,{}), ("H019", "w", 1, {}),
         ("H015","w",1,{})
     ]:
         add(f"{hid} {key.upper()} Lv.{rank} 选点命中", "hero_skills", {
@@ -61,6 +62,10 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
         ("H014", "r", "三轮交点不叠伤", False, "b_h014_e", 50, 3),
         ("H018", "e", "穿心棘血印", True, "b_h018_e", 550, 1),
         ("H018", "r", "月蚀光柱", False, "b_h018_r", 550, 1),
+        ("H019", "q", "逐星回枪往返", False, None, 330, 1),
+        ("H019", "w", "星翼裁断", False, None, 260, 1),
+        ("H019", "e", "星陨环基础引爆", False, None, 500, 1),
+        ("H019", "r", "天穹圣裁基础落剑", False, None, 550, 1),
         ("H017", "e", "离开近身圈无式神", False, None, 400, 1),
         ("H017", "e", "回契重叠只命中一次", True, None, 150, 1),
         ("H017", "e", "远距绾心", True, "b_h017_e", 510, 1),
@@ -82,11 +87,51 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
             "target": {"floor": 10, "kind": "boss", "x": x, "targetCount": count},
         })
 
+    for slot, name, hs, blessing, x in (
+        ("q", "剪雨近点", {}, None, 124),
+        ("q", "双刃交汇", {"comboReady": True}, None, 385),
+        ("q", "并流极限距离", {"comboReady": True}, "b_h020_q", 640),
+        ("q", "超出主刃", {"comboReady": True}, None, 652),
+        ("w", "普通收伞", {}, None, 218),
+        ("w", "格挡反击", {"rainParry": True}, None, 294),
+        ("e", "踏镜端盖", {}, None, 510),
+        ("e", "踏镜界外", {}, None, 529),
+        ("r", "天河落瀑", {}, None, 620),
+        ("r", "金鲤跃门", {"rainCatch": True}, None, 260),
+        ("r", "龙门觉醒", {"rainCatch": True}, "b_h020_r", 580),
+    ):
+        add(f"H020 {name}", "hero_mechanics", {
+            "heroId": "H020", "slot": slot, "level": 15, "skillLevel": 3 if slot == "r" else 5,
+            "heroState": hs, "blessings": [blessing] if blessing else [],
+            "target": {"floor": 10, "kind": "boss", "x": x},
+        })
+    add("H019 Q 远距折返只中回程", "hero_mechanics", {
+        "heroId": "H019", "slot": "q", "level": 15, "skillLevel": 5,
+        "target": {"floor": 10, "kind": "boss", "x": 730}})
+    add("H019 E 三星痕+星陨引爆", "hero_mechanics", {
+        "heroId": "H019", "slot": "e", "level": 15, "skillLevel": 5,
+        "heroState": {"comboReady": True, "starStacks": 3}, "blessings": ["b_h019_e"],
+        "target": {"floor": 10, "kind": "boss", "x": 500}})
+    add("H019 R 三星痕+天裁", "hero_mechanics", {
+        "heroId": "H019", "slot": "r", "level": 15, "skillLevel": 3,
+        "heroState": {"starStacks": 3}, "blessings": ["b_h019_r"],
+        "target": {"floor": 10, "kind": "boss", "x": 550}})
     add("H001 E Lv.3 破盾反震", "hero_mechanics", {"heroId": "H001", "level": 8, "slot": "e", "skillLevel": 3, "equipTier": 3, "target": {"floor": 8}})
     add("H001 Q+浴血狂澜觉醒 (真伤)", "hero_mechanics", {"heroId": "H001", "level": 13, "slot": "q", "skillLevel": 5, "blessings": ["b_h001_q"], "target": {"floor": 12}})
     add("H001 R Lv.2+目标碎甲(+25%额外)", "hero_mechanics", {"heroId": "H001", "level": 10, "slot": "r", "skillLevel": 2, "target": {"floor": 10, "warlordSunder": 0.38}})
     add("H004 AI伙伴(霍克)缩放", "hero_mechanics", {"heroId": "H004", "isAI": True, "level": 10, "slot": "q", "skillLevel": 4, "target": {"floor": 10}})
     add("H005 龙形态 Q+永燃龙心+双翼风暴", "hero_mechanics", {"heroId": "H005", "level": 12, "slot": "q", "skillLevel": 5, "blessings": ["b_h005_d", "b_h005_q"], "heroState": {"dragonForm": True}, "target": {"floor": 12}})
+    for dragon in (False, True):
+        form = "龙" if dragon else "人"
+        for duration in (.24, .25, .75, 1.24, 1.25, 2.00):
+            add(f"H005 {form}形天灾至 {duration}s", "hero_mechanics", {
+                "heroId": "H005", "level": 12, "slot": "r", "skillLevel": 2, "simDuration": duration,
+                "heroState": {"dragonForm": dragon}, "blessings": ["b_h005_d"] if dragon else [],
+                "target": {"floor": 10, "kind": "boss", "attachedElement": "water"}})
+        for kind in ("mob", "boss"):
+            add(f"H005 {form}形六轮 {kind} 无预附着", "hero_mechanics", {
+                "heroId": "H005", "level": 12, "slot": "r", "skillLevel": 3, "heroState": {"dragonForm": dragon},
+                "target": {"floor": 10, "kind": kind}})
     add("H007 Q Lv.5必爆+回旋箭羽", "hero_mechanics", {"heroId": "H007", "level": 12, "slot": "q", "skillLevel": 5, "blessings": ["b_h007_q"], "target": {"floor": 11}})
     add("H007 E 贯穿普攻主目标", "auto_attack", {"heroId": "H007", "level": 10, "slot": "auto",
         "heroState": {"windArrow": True}, "target": {"floor": 10, "kind": "boss"}})
@@ -99,7 +144,7 @@ def build_verification_scenarios(catalog: Dict[str, Any]) -> List[Dict[str, Any]
     add("H008 W 太极双刃(双段+离火)", "hero_mechanics", {"heroId": "H008", "level": 10, "slot": "w", "skillLevel": 4, "blessings": ["b_h008_w"], "target": {"floor": 10}})
     add("H009 Q 4层星辉爆发+万花折射", "hero_mechanics", {"heroId": "H009", "level": 12, "slot": "q", "skillLevel": 5, "blessings": ["b_h009_q"], "heroState": {"astralStacks": 4}, "target": {"floor": 12}})
     add("H009 W Lv.5 灼烧星阵(3段)", "hero_mechanics", {"heroId": "H009", "level": 12, "slot": "w", "skillLevel": 5, "blessings": ["b_h009_w"], "target": {"floor": 12}})
-    add("H009 R Lv.3+永恒极光+星印(26段+超新星)", "hero_mechanics", {"heroId": "H009", "level": 15, "slot": "r", "skillLevel": 3, "blessings": ["b_h009_r"], "target": {"floor": 15, "kind": "boss", "astralStarMark": 0.28}})
+    add("H009 R Lv.3+永恒极光+星印(28段蓄能+超新星)", "hero_mechanics", {"heroId": "H009", "level": 15, "slot": "r", "skillLevel": 3, "blessings": ["b_h009_r"], "target": {"floor": 15, "kind": "boss", "astralStarMark": 0.28}})
     add("H010 Q 4层思维链+并行推理+R1回响", "hero_mechanics", {"heroId": "H010", "level": 12, "slot": "q", "skillLevel": 5, "blessings": ["b_h010_q"], "heroState": {"dafeiyuTokens": 4}, "target": {"floor": 12}})
     add("H010 W Lv.5+思维标记+长上下文余波", "hero_mechanics", {"heroId": "H010", "level": 12, "slot": "w", "skillLevel": 5, "blessings": ["b_h010_w"], "target": {"floor": 12, "dafeiyuMark": 0.28}})
     add("H010 R Lv.3 4波巨鲸吞海", "hero_mechanics", {"heroId": "H010", "level": 15, "slot": "r", "skillLevel": 3, "blessings": ["b_h010_r"], "target": {"floor": 15, "kind": "boss", "dafeiyuMark": 0.28}})

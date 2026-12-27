@@ -655,6 +655,19 @@ def audit_parsed_model(
                 )
             )
 
+    elif asset_type == "boss_unit":
+        missing = [seq for seq in ("stand", "walk", "attack", "death")
+                   if not any(clip.startswith(seq) for clip in seq_names_lower)]
+        if missing:
+            issues.append(_issue("UNIT_ANIM", "error", "unit", "SEQS",
+                                 "战斗单位缺动作 " + ",".join(missing), "恢复该单位的基础动作"))
+        if tris > 12000:
+            issues.append(_issue("UNIT_TRI_BUDGET", "error", "unit", "GEOS",
+                                 f"战斗单位三角面超限 ({tris})", "先精简背面和重复的细节"))
+        if any(not any(key in n for n in atch_names_lower) for key in ("overhead","origin","head")):
+            issues.append(_issue("UNIT_SOCKET", "error", "unit", "ATCH",
+                                 "战斗单位缺少状态挂点", "核对头顶、头部和原点骨骼"))
+
     elif asset_type == "prop":
         if not parsed.get("collisions"):
             issues.append(

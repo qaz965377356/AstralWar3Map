@@ -511,6 +511,44 @@ def calculate_defense(catalog: Dict[str, Any], totals: Dict[str, float], floor_s
     }
 
 
+def _rain_phases(slot, skill, distance, hs, flags):
+    """Cast along the target axis, with the E mirror 300 units to its left."""
+    if slot == "q":
+        steps, first, reach = skill["steps"], skill["first"], skill["castRange"]
+        hits = []
+
+        def swept(length, along, offset, ratio, label):
+            if not (-1e-5 <= along <= length + 1e-5 and abs(offset) <= skill["halfWidth"] + 1e-5):
+                return
+            part = max(0, math.ceil((along - 1e-5) * steps / length) - 1)
+            hits.append(((first + part) / 20, ratio, label))
+
+        swept(reach, distance, 0, 1, "Q 剪雨")
+        if hs.get("comboReady"):
+            aim = min(distance, reach)
+            d = math.hypot(aim, 300)
+            echo = min(skill["echoReach"], max(reach, d + 20))
+            factor = skill["echoAwake"] if flags.get("rain_twin") else skill["echoRatio"]
+            swept(echo, (distance * aim + 300 ** 2) / d, 300 * (distance - aim) / d,
+                  factor, "Q 倒影补刃")
+        # Stable tie-break follows Rain.cut, main blade first on a shared frame.
+        return sorted(hits, key=lambda phase: phase[0])
+    if slot == "w":
+        if distance > skill["radius"]:
+            return []
+        if hs.get("rainParry"):
+            return [(.25, skill["parryMult"], "W 伞反")]
+        return [(skill["guardFrames"]/20, 1, "W 回澜伞")]
+    if slot == "e":
+        return [(0., 1, "E 踏镜")] if 1 <= distance <= skill["castRange"] + skill["halfWidth"] else []
+    if distance > skill["castRange"] + skill["radius"]:
+        return []
+    bonus = skill["goldAwake"] if flags.get("rain_golden") else skill["goldRatio"]
+    caught = hs.get("rainCatch")
+    return [(skill["first"]/20, .18, "R 初潮"), (skill["second"]/20, .22, "R 复潮"),
+            (skill["impact"]/20, .60 + (bonus if caught else 0), "R 金鲤跃门" if caught else "R 落瀑")]
+
+
 def _skill_phases(
     hero_id: str, hcfg: Dict[str, Any], slot: str, skill_lv: int,
     hs: Dict[str, Any], flags: Dict[str, bool], target: Dict[str, Any],
@@ -522,6 +560,14 @@ def _skill_phases(
     combo = bool(hs.get("comboReady"))
     x, y = float(target.get("x", 260)), float(target.get("y", 0))
     distance = math.hypot(x, y)
+    if hero_id == "H020":
+        return _rain_phases(slot, skill, distance, hs, flags)
+    if hero_id == "H005" and slot == "r":
+        reach = skill["dragonRange"] if hs.get("dragonForm") else skill["castRange"]
+        if distance > reach + skill["radius"]:
+            return []
+        return [(p["time"], p["share"]/100, f"R 炽焰天灾 · 第{i}轮")
+                for i, p in enumerate(skill["phases"], 1)]
     if hero_id == "H008":
         if distance > skill["castRange"] + skill.get("radius", 0):
             return []
@@ -576,6 +622,30 @@ def _skill_phases(
             if distance > skill["radius"]:
                 return []
             return [(t, 1 / 3, f"R 第{i}轮") for i, t in enumerate((0.4, 1.3, 2.2), 1)]
+    elif hero_id == "H019":
+        stars = max(0, min(3, int(hs.get("starStacks") or 0)))
+        if slot == "q":
+            if distance > skill["castRange"] + skill["halfWidth"] + 1e-6:
+                return []
+            hits = []
+            after = stars
+            if distance <= skill["castRange"]:
+                hits.append((0.0, 1.0 + 0.07 * stars, "Q 逐星回枪"))
+                after = min(3, stars + 1)
+            hits.append((skill["step"] / 20, 1.0 + 0.07 * after, "Q 星枪折返"))
+            return hits
+        if slot == "w":
+            if distance > skill["castRange"] + skill["halfWidth"] + 1e-6:
+                return []
+            return [(0.0, 1.0 + 0.07 * stars, "W 星翼裁断")]
+        if distance > skill["castRange"] + skill["radius"]:
+            return []
+        passive = 1.0 + 0.07 * stars
+        if slot == "e":
+            bonus = .40 if flags.get("sky_singularity") else skill["markBonus"]
+            return [(skill["step"] / 20, (1.0 + bonus * stars) * passive, "E 星陨环")]
+        bonus = .20 if flags.get("sky_verdict") else skill["markBonus"]
+        return [(skill["step"] / 20, (1.0 + bonus * stars) * passive, "R 天穹圣裁")]
     elif hero_id == "H018":
         if distance > skill["castRange"] + skill["radius"]:
             return []
@@ -954,8 +1024,14 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                 sc_mult = (float(catalog["combat"]["baseCritMult"]) * 100.0 + max(float(totals.get("spellCritDmg") or 0.0), float(totals.get("critDmg") or 0.0))) / 100.0
                 shred_stacks = 0
                 eternal = bool(flags.get("astral_r_eternal"))
-                for ti in range(periodic_hits + 1):
-                    amt = int(tick_raw)
+                # Same integer ramp as spire_lumina.schedule, including the initial tick.
+                count = periodic_hits + 1
+                weights = [periodic_hits**2 + 3*i*i for i in range(count)]
+                total = count * int(tick_raw)
+                schedule = [total * weight // sum(weights) for weight in weights]
+                for i in range(count-(total-sum(schedule)), count):
+                    schedule[i] += 1
+                for ti, amt in enumerate(schedule):
                     if astral_mark_v > 0:
                         amt = lua_floor(amt * (1.0 + astral_mark_v))
                     vm = current_vuln_mult(("astral", "hawke"))
@@ -1131,7 +1207,18 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
             }
             # Keep simultaneous impacts in their cast order, before secondary procs.
             phases = _skill_phases(hero_id, hcfg, slot, skill_lv, hs, flags, target_cfg)
-            hits = [(t, max(1, lua_floor(raw_dmg * weight)), label) for t, weight, label in phases]
+            shower = hero_id == "H005" and slot == "r"
+            if shower:
+                hits = []
+                spent = cumulative = 0
+                for (t, _, label), p in zip(phases, scfg["phases"]):
+                    cumulative += p["share"]
+                    share = lua_floor(raw_dmg * cumulative / 100)
+                    if share > spent:
+                        hits.append((t, share-spent, label))
+                    spent = share
+            else:
+                hits = [(t, max(1, lua_floor(raw_dmg * weight)), label) for t, weight, label in phases]
             for index, (t, final_amt, label) in enumerate(hits):
                 if hero_id == "H010" and slot == "w" and dafeiyu_mark_v > 0:
                     final_amt = lua_floor(final_amt * (1.0 + dafeiyu_mark_v))
@@ -1140,7 +1227,11 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
                 if sunder_v > 0:
                     s_bonus = sunder_v + (0.25 if (hero_id == "H001" and slot == "r" and skill_lv >= 2) else 0.0)
                     final_amt = lua_floor(final_amt * (1.0 + s_bonus))
-                hit_specs.insert(index, dict(main_spec, label=label, time=t, baseRaw=float(final_amt)))
+                item = dict(main_spec, label=label, time=t, baseRaw=float(final_amt))
+                if shower and index:
+                    item["element"] = "none"
+                    item["skipElement"] = True
+                hit_specs.insert(index, item)
 
             if hits and hero_id == "H008" and slot == "w" and flags.get("si_w_twin_blades"):
                 hit_specs.append({
@@ -1251,7 +1342,7 @@ def calculate_damage(catalog: Dict[str, Any], req: Dict[str, Any]) -> Dict[str, 
         )
 
         # Element reaction
-        if t_sec + 1e-6 >= cur_icd_until and cur_attached is not None:
+        if not spec.get("skipElement") and t_sec + 1e-6 >= cur_icd_until and cur_attached is not None:
             r_mult, r_name = _reaction_lookup(catalog, cur_attached, spec.get("element"))
             if r_name is not None:
                 cur_attached = None

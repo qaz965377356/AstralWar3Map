@@ -40,7 +40,8 @@
     <div class="toolbar-group" id="groundBar">
       <span class="tb-label">地面</span>
       <button class="seg-btn active" data-ground="slate">暗石板</button>
-      <button class="seg-btn" data-ground="grass">亮草地</button>
+      <button class="seg-btn" data-ground="court" title="读取本图星庭地砖，地形高度使用当前回放设置">星庭</button>
+        <button class="seg-btn" data-ground="grass">亮草地</button>
       <button class="seg-btn" data-ground="stone">浅石砖</button>
       <button class="seg-btn" data-ground="black">纯黑</button>
     </div>
@@ -52,6 +53,12 @@
       <label class="chk"><input type="checkbox" id="chkClid" />CLID</label>
       <label class="chk"><input type="checkbox" id="chkBones" />骨骼</label>
       <label class="chk"><input type="checkbox" id="chkWire" />线框</label>
+        <select id="meshView" aria-label="特效分层" title="灰模保留非叠加材质的网格，包括薄片。仅供检查。">
+          <option value="full">完整效果</option>
+          <option value="surface">关闭发光与粒子</option>
+          <option value="clay">结构灰模</option>
+          <option value="light">仅发光与粒子</option>
+        </select>
       <label class="chk"><input type="checkbox" id="chkBackface" />背面洋红</label>
     </div>
 
@@ -118,6 +125,33 @@
           <div class="panel-hd">真 Lua 技能回放
             <label class="chk"><input type="checkbox" id="cleanScene" />隐藏标注</label>
           </div>
+          <div class="fld-row">
+            <label class="chk" title="只更换靶子的外观，保留 Lua 回放目标及位置"><input type="checkbox" id="spiderTargets" />魔蛛靶</label>
+            <label class="chk" title="选择赤龙骑士后可切换"><input type="checkbox" id="dragonStart" disabled />龙形起手</label>
+          </div>
+          <label class="fld-row"><span>场地演练</span>
+            <select id="arenaCase" class="seq-select" title="按脚本走位，用地图 Lua 回放首领与事件">
+              <option value="">英雄技能</option>
+              <optgroup label="首领招式">
+                <option value="silk">蛛后 · 贴边闪避</option>
+                <option value="share">霜爆 · 双人分摊</option>
+                <option value="rescue">冰牢 · 队友解救</option>
+                <option value="chain">炽链 · 两人拉断</option>
+                <option value="meteor">末日陨石 · 进入庇护</option>
+                <option value="throne">主宰 · 终焉冲击</option>
+                <option value="cores">主宰 · 共振核心</option>
+                <option value="redmoon">红月 · 暗影长枪</option>
+                <option value="roses">红月 · 绯棘绽放</option>
+                <option value="stars">红月 · 红月审判</option>
+              </optgroup>
+              <optgroup label="场地事件">
+                <option value="aid">双人 · 拉起倒地队友</option>
+                <option value="rift">裂隙 · 八次封印</option>
+                <option value="vow">献祭 · 离圈重试</option>
+                <option value="hold">驻守 · 星环收缩（8 倍）</option>
+              </optgroup>
+            </select>
+          </label>
           <label class="fld-row"><span>地形高度</span>
             <select id="selTerrain" class="seq-select">
               <option value="slope" selected>斜坡地形 (测试 getTerrainZ)</option>

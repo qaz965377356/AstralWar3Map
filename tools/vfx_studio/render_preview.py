@@ -109,16 +109,9 @@ def _terrain_rays(cam, terrain):
 
 def _court_backdrop(cam, root: Path, cache: BlpCache, terrain: str) -> np.ndarray:
     """Project the map's Yblm variants onto the replay plane, without lighting or scenery."""
-    raw = (root.parent / "map/war3map.w3e").read_bytes()
-    if raw[:4] != b"W3E!" or raw[17:21] != b"Yblm":
-        raise ValueError("court requires the AstralSpire Yblm terrain")
-    cliff = 17 + struct.unpack_from("<I", raw, 13)[0] * 4
-    grid = cliff + 4 + struct.unpack_from("<I", raw, cliff)[0] * 4
-    nx, ny, ox, oy = struct.unpack_from("<IIff", raw, grid)
-    variants = np.frombuffer(raw, np.uint8, offset=grid+16).reshape(ny, nx, 7)[..., 5]
-    _, _, atlas, real, valid = cache.resolve("TerrainArt/Cityscape/City_BlackMarble.blp")
-    if not (real and valid) or atlas.shape[1] != atlas.shape[0]*2 or variants.max() >= 16:
-        raise ValueError("court requires 16 Yblm variants and an 8 x 4 BLP1 atlas")
+    from court_tiles import load_court
+    ox, oy, variants, atlas = load_court(root, cache)
+    ny, nx = variants.shape
     rays, depth = _terrain_rays(cam, terrain)
     eye = cam["eye"]
     x = (eye[0]+rays[..., 0]*depth-ox)/128
@@ -1288,6 +1281,19 @@ def render_skill_storyboard(
         ("H018", "qwer"): (.19, .53, .83, 1.62, 2.02, 2.61, 3.30, 3.77),
         ("H018", "r"): (.12, .42, .64, .83, 1.05, 1.21, 1.44, 1.93),
         ("H018", "e"): (.12, .36, .59, .76, .91, 1.09),
+        ("H020", "q"): (.07,.15,.20,.25,.34,.44,.60),
+        ("H020", "w"): (.10,.32,.52,.65,.76,.93,1.12),
+        ("H020", "e"): (.06,.17,.31,.55,1.5,3.85,4.15),
+        ("H020", "r"): (.12,.30,.65,.90,1.18,1.52,1.88,2.16,2.37,2.58,2.86),
+        ("H020", "eq"): (.08,.19,.39,.53,.60,.66,.71,.76,.85,.98),
+        ("H020", "wa"): (.06,.18,.26,.35,.45,.55,.75),
+        ("H020", "rw"): (.30,.63,.94,1.12,1.43,1.68,1.88,2.13,2.36,2.55,2.87),
+        ("H020", "eqrwq"): (.16,.45,.67,.78,1.21,1.69,2.17,2.50,2.85,3.13,3.32,3.46,3.71),
+        ("H019", "qwer"): (.05, .22, .46, .88, 1.28, 1.68, 2.06, 2.48, 3.16, 3.34, 4.10),
+        ("H019", "q"): (.05, .20, .42, .55, .74),
+        ("H019", "w"): (.05, .18, .33, .44, .62),
+        ("H019", "e"): (.08, .22, .38, .48, .62, .86),
+        ("H019", "r"): (.10, .42, .68, .80, .90, 1.12, 1.46),
         ("H017", "qwer"): (.16, .70, .97, 1.54, 1.83, 2.73, 3.32, 3.94),
         ("H017", "r"): (.12, .34, .76, 1.00, 1.32, 1.56),
         ("H016", "wqer"): (.57, 1.00, 1.50, 2.32, 3.01, 5.21, 5.78, 6.18),
@@ -1399,6 +1405,34 @@ def render_skill_storyboard(
         span = max(930., math.hypot(tgt["x"],tgt["y"])+500.)
         if kit[1] in ("qwer", "r"):
             span = max(span, 1420.)
+    elif kit[0] == "H020":
+        key = kit[1]
+        reach = math.hypot(tgt["x"], tgt["y"])
+        if key in ("w","wa"):
+            cx,cy,cz,span=0.,0.,84.,915.
+        elif key in ("r","rw","eqrwq"):
+            cx,cy,cz = tgt["x"]*.78,tgt["y"]*.78,184.
+            span = max(1370. if key != "eqrwq" else 1590.,reach+816.)
+        else:
+            cx,cy,cz=tgt["x"]*.57,tgt["y"]*.57,83.
+            span=max(1110. if key != "eq" else 1400., reach+615.)
+    elif kit[0] == "H019":
+        reach = math.hypot(tgt["x"], tgt["y"])
+        step = kit[1]
+        if step in ("q", "qwer"):
+            direction = math.atan2(tgt["y"], tgt["x"])
+            cx, cy, cz = 330 * math.cos(direction), 330 * math.sin(direction), 88.
+            span = max(1480., reach + 900.)
+        elif step == "w":
+            direction = math.atan2(tgt["y"], tgt["x"])
+            cx, cy, cz = 190 * math.cos(direction), 190 * math.sin(direction), 84.
+            span = max(1040., reach + 560.)
+        elif step == "e":
+            cx, cy, cz = tgt["x"]*.78, tgt["y"]*.78, 110.
+            span = max(1120., reach + 610.)
+        else:
+            cx, cy, cz = tgt["x"]*.78, tgt["y"]*.78, 178.
+            span = max(1500., reach + 910.)
     elif kit[0] == "H017":
         radius = {"e":235, "w":85, "q":210}.get(kit[1],330)
         reach = 0. if kit[1] == "e" else math.hypot(tgt["x"], tgt["y"])
@@ -1484,7 +1518,7 @@ def render_skill_storyboard(
             mp = str(e.get("modelPath", "")).replace("\\", "/").lstrip("/")
             pm = effects_cache.get(mp)
             if pm is not None:
-                tms, srange = _pick_vfx_time(pm, float(e.get("ageSec", 0.0)))
+                tms, srange = _pick_vfx_time(pm, float(e.get("ageSec", 0.0)) * float(e.get("speed", 1.0)))
                 _collect_instance_draw_items(draw_items, pm, blp_cache, cam, light_dir, tms, srange, e.get("mat4"))
 
         draw_items.sort(key=lambda item: (item[0], item[1]))
@@ -1566,7 +1600,7 @@ def render_asset_sheet(
     parsed = parse_mdx_file(model_path, resource_root)
     audit_rep = audit_parsed_model(parsed, blp_cache, resource_root=resource_root)
     atype = parsed["assetType"]
-    if atype == "hero":
+    if atype in ("hero", "boss_unit"):
         img = render_hero_sheet(parsed, blp_cache, audit_rep, resource_root=resource_root, cell=cell)
     elif atype == "portrait":
         img = render_portrait_sheet(parsed, blp_cache, audit_rep, cell=max(256, cell))
@@ -1639,7 +1673,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         targets = sorted((root / args.dir).rglob("*.mdx"))
     elif args.all_heroes:
         for p in sorted(root.rglob("*.mdx")):
-            if parse_mdx_file(p, root)["assetType"] == "hero":
+            if parse_mdx_file(p, root)["assetType"] in ("hero", "boss_unit"):
                 targets.append(p)
     else:
         defaults = [

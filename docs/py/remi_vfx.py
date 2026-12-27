@@ -2,6 +2,7 @@
 Run from the project root with python3 docs/py/remi_vfx.py.
 """
 from math import cos, sin, pi, tau
+import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -15,6 +16,20 @@ DARK = (.033, .009, .073)
 RED = (1., .022, .071)
 ROSE = (1., .22, .35)
 HOT = (1., .83, .69)
+
+
+def hero_button():
+    """Render both native buttons from the same portrait used by the hero and boss."""
+    sys.path.insert(0, str(RES.parents[1] / "tools/vfx_studio"))
+    from render_preview import BlpCache, parse_mdx_file, render_model_frame
+    portrait = parse_mdx_file(RES / "wave/models/Remilia_Portrait.mdx", RES)
+    seq = portrait["seqs"][0]
+    interval = (seq["start"], seq["end"])
+    frame = render_model_frame(portrait, BlpCache(RES), sum(interval) / 2,
+                               seq_range=interval, width=320, height=320,
+                               ground="black", camera_preset="cams")
+    face = frame.crop((40, 0, 280, 240))
+    button(RES / "common/icons/BTNH018Hero.blp", face.resize((64, 64), Image.Resampling.LANCZOS))
 
 
 def paint():
@@ -82,20 +97,17 @@ def paint():
             (191,121),(171,129),(155,168),(144,159),(128,211)]
     ImageDraw.Draw(bat).polygon(wing+[(256-i,j) for i,j in reversed(wing)], fill=255)
     save('Bat',np.asarray(bat)/255)
-    for key in ['Hero','Q','W','E','R','D']:
+    hero_button()
+    for key in ['Q','W','E','R','D']:
         glow = np.exp(-2*r*r)*(.89+.18*np.sin(a*12+4*r)+.21*n)
         rgb = np.array([18,5,30])+np.maximum(0,glow[...,None])*np.array([220,23,46])
-        if key in ('Hero','R','Q'):
+        if key in ('R','Q'):
             rgb += np.exp(-((r-.64)/.05)**2)[...,None]*[250,125,95]
         tile = Image.fromarray(np.uint8(np.clip(rgb,0,255)))
         pen = ImageDraw.Draw(tile)
-        if key in ('Hero','Q'):
-            if key=='Hero':
-                pen.ellipse((61,37,195,171),fill='#ffcfb3')
-                tile.paste('#200d25',(0,24),bat)
-            else:
-                for xx,yy,wh in [(24,55,152),(126,26,93),(114,129,113)]:
-                    tile.paste('#ffe6ce',(xx,yy),bat.resize((wh,wh)))
+        if key=='Q':
+            for xx,yy,wh in [(24,55,152),(126,26,93),(114,129,113)]:
+                tile.paste('#ffe6ce',(xx,yy),bat.resize((wh,wh)))
         elif key=='D':
             pen.polygon([(127,23),(189,147),(188,181),(162,211),(110,220),(70,185),(66,138)],fill='#ff4460')
             pen.arc((79,102,180,208),80,188,fill='#fff2cd',width=12)
@@ -347,6 +359,9 @@ def judgement():
 
 
 if __name__=='__main__':
+    if "--hero-icon" in sys.argv:
+        hero_button()
+        sys.exit(0)
     paint()
     flight()
     dash()

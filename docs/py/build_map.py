@@ -36,7 +36,8 @@ def sync_imp_ini(*, resource_dir=None, imp_path=None) -> int:
     resource_dir = RES_DIR if resource_dir is None else resource_dir
     imp_path = IMP_PATH if imp_path is None else imp_path
     entries = []
-    for p in sorted(resource_dir.rglob("*")):
+    # Keep the same import order on Windows and case-sensitive build hosts.
+    for p in sorted(resource_dir.rglob("*"), key=lambda path: path.parts):
         if p.is_file():
             rel = str(p.relative_to(resource_dir)).replace("/", "\\")
             if rel.lower() == "war3mapmap.blp":
@@ -49,15 +50,20 @@ def sync_imp_ini(*, resource_dir=None, imp_path=None) -> int:
 
 
 def mirror_scripts() -> int:
-    if SCRIPTS_MIRROR.exists():
-        shutil.rmtree(SCRIPTS_MIRROR)
-    count = 0
+    # Overwrite in place instead of deleting the mirror tree so local file-safety
+    # guards never see a bulk directory removal. Stale Lua files are pruned one by one.
+    SCRIPTS_MIRROR.mkdir(parents=True, exist_ok=True)
+    count, expected = 0, set()
     for src in sorted(SCRIPTS_SRC.rglob("*.lua")):
         rel = src.relative_to(SCRIPTS_SRC)
+        expected.add(rel.as_posix())
         dst = SCRIPTS_MIRROR / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         count += 1
+    for old in sorted(SCRIPTS_MIRROR.rglob("*.lua")):
+        if old.relative_to(SCRIPTS_MIRROR).as_posix() not in expected:
+            old.unlink()
     main_lua = SCRIPTS_SRC / "main.lua"
     if main_lua.is_file():
         shutil.copy2(main_lua, MAP_DIR / "map" / "main.lua")

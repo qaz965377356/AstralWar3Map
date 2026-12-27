@@ -123,9 +123,21 @@ for index, def in ipairs(require("config.spire_balance_cfg").survival.events) do
         assert(not ev.claimed[0])
         hero.hp = hero.maxHp
         mode.stepSimulation(0.5)
+        assert(ev.offers[0] and ev.count == 0)
+        mode.stepSimulation(0.5)
+        hero.x = ev.x + 261
+        mode.stepSimulation(0.5)
+        assert(not ev.offers[0] and hero.hp == hero.maxHp)
+        hero.x = ev.x + 260
+        for j=1,3 do
+            mode.stepSimulation(0.5)
+            assert(ev.count == 0 and hero.hp == hero.maxHp)
+        end
+        mode.stepSimulation(0.5)
         local hp = hero.hp
         mode.stepSimulation(0.5)
-        assert(ev.count == 1 and hp < hero.maxHp and hp == hero.hp)
+        assert(hp == hero.maxHp-math.floor(hero.maxHp*.25))
+        assert(ev.count == 1 and hp == hero.hp and ev.claimed[0])
         state.elapsedSec = ev.ends
         mode.stepSimulation(0.5)
     elseif def.kind == "echo" then

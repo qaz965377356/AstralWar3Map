@@ -16,8 +16,8 @@ MAP_RESOURCE = Path(__file__).resolve().parents[2] / "map/resource"
 SAMPLE_DIRS = ("ranger/models/", "common/models/", "elements/models/")
 SAMPLE_TEXTURES = ("ranger/textures/", "common/textures/", "elements/textures/", "astral/textures/", "wave/textures/")
 WAVE_KITS = {
-    "H013": ("Nocturne", ("WingEcho", "WingArc", "WingPath", "SoulWard")),
-    "H014": ("Lamplighter", ("SoulLantern", "LampMark", "LampPath", "LampBloom")),
+    "H013": ("Nocturne", ("WingEcho", "WingArc", "WingPath", "WingReturn", "WingLock", "WingSeal", "WingHeart", "SoulWard")),
+    "H014": ("Lamplighter", ("SoulLantern", "LampMark", "LampPath", "LampBloom", "LampLock", "LampTransfer")),
     "H015": ("Sesshomaru", tuple("H015_" + name for name in (
         "VenomClaw", "VenomFan", "VenomBite", "LightWhip", "WindScar", "WindWing", "WindHit",
         "FangCut", "FangPath", "FangCrack", "FangBreak",

@@ -40,6 +40,8 @@ export function renderList(state, loadModel) {
       if (m.source !== "project") return false;
     } else if (state.filter === "fm3") {
       if (!m.hasFilterMode3) return false;
+    } else if (state.filter === "hero") {
+      if (m.assetType !== "hero" && m.assetType !== "boss_unit") return false;
     } else if (state.filter !== "all" && m.assetType !== state.filter) return false;
     if (seq && !m.sequences?.some(s => s.toLowerCase().includes(seq))) return false;
     if (mat && !m.materials?.some(s => s.toLowerCase() === mat)) return false;
@@ -108,7 +110,7 @@ export function setCounts(state, counts) {
   const values = {
     cntAll: all.length, cntProject: counts.all, cntVault: counts.vault, cntD7rsc: counts.d7rsc,
     cntVfx: all.filter(m => m.assetType === "vfx").length,
-    cntHero: all.filter(m => m.assetType === "hero").length,
+    cntHero: all.filter(m => ["hero","boss_unit"].includes(m.assetType)).length,
     cntPortrait: all.filter(m => m.assetType === "portrait").length,
     cntProp: all.filter(m => m.assetType === "prop").length,
     cntFm3: all.filter(m => m.hasFilterMode3).length,

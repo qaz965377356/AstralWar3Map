@@ -422,7 +422,20 @@ function AIPartner.step(dt, opts)
         -- 通用输出型 AI 伙伴技能轮转
         local castOrder = { "r", "w", "q", "e" }
         local hid = _partner.heroId
-        if hid == "H018" then
+        if hid == "H020" then
+            -- The 0.5s AI tick lands at R+1.5 inside the 0.55s window.
+            -- Don't spend W just because the refresh at R+0.25 is ready.
+            local gate = casterState.rainGate
+            if gate and gate.window and not gate.gold then
+                castOrder = { "w", "q" }
+            elseif gate and not gate.gold and gate.frame < kit.r.catch then
+                castOrder = { "q" }
+            elseif casterState.rainMirror then
+                castOrder = { "q", "r", "w" }
+            else
+                castOrder = { "e", "q", "r", "w" }
+            end
+        elseif hid == "H018" or hid == "H019" then
             castOrder = casterState.combo and { "e", "r", "q", "w" } or { "q", "r", "e", "w" }
         elseif hid == "H017" then
             castOrder = casterState.familiar and { "e", "r", "w", "q" } or { "q", "r", "w", "e" }
@@ -436,7 +449,29 @@ function AIPartner.step(dt, opts)
         for i = 1, #castOrder do
             local s = castOrder[i]
             local safe = true
-            if (hid == "H013" or hid == "H016" or hid == "H017" or hid == "H018") and s == "w" then
+            local sx, sy, inRange = castTx, castTy, castDist <= skillReach(s)
+            if hid == "H020" then
+                local gate = casterState.rainGate
+                if s == "e" then
+                    -- End beside the target, leaving room to turn the follow-up
+                    -- blade. Both blades and the dash endpoint cover the target.
+                    safe = castDist > 126 and selfHpPct > .33 and SpireSkills.isUnlocked(u,"q")
+                        and (casterState.cooldowns.q or 0) <= .50
+                        and casterState.mana >= kit.e.mp+kit.q.mp
+                    if safe and inRange then
+                        local ax,ay=(castTx-px)/castDist,(castTy-py)/castDist
+                        sx,sy=castTx-58*ax-42*ay,castTy-58*ay+42*ax
+                        for j=1,#kept do
+                            local zone=kept[j]
+                            if dist(sx,sy,zone.x,zone.y) <= zone.radius+40 then safe=false end
+                        end
+                    end
+                elseif s == "w" and gate and gate.window and not gate.gold then
+                    inRange = true
+                elseif s == "q" and gate and gate.frame < kit.r.catch and not gate.gold then
+                    safe = casterState.mana >= kit.q.mp+kit.w.mp
+                end
+            elseif (hid == "H013" or hid == "H016" or hid == "H017" or hid == "H018") and s == "w" then
                 for j = 1, #kept do
                     local zone = kept[j]
                     if dist(castTx, castTy, zone.x, zone.y) <= zone.radius + 40 then safe = false end
@@ -458,8 +493,8 @@ function AIPartner.step(dt, opts)
                     safe = WaveSkills.lampCovers(casterState, kit[s], castTx, castTy)
                 end
             end
-            if safe and castDist <= skillReach(s) and SpireSkills.isUnlocked(u, s) then
-                local ok, res = SpireSkills.cast(u, s, { tx = castTx, ty = castTy, enemies = enemies, allies = allies })
+            if safe and inRange and SpireSkills.isUnlocked(u, s) then
+                local ok, res = SpireSkills.cast(u, s, { tx = sx, ty = sy, enemies = enemies, allies = allies })
                 if ok then
                     return { action = "cast_" .. s, result = res }
                 end

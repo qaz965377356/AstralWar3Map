@@ -97,6 +97,28 @@ Balance.skillProgression = {
 }
 
 ---八位英雄与同目标连招
+-- 贴边闪避只奖一次反击，保留大幅跑开的安全选项。
+Balance.graze = {
+    key = "spire_graze", outer = 1.45, seconds = 6, search = 420,
+    slots = {q=true,w=true,e=true,r=true},
+    base = 22, perLevel = 3, attackRatio = .58, minimum = 45, maximum = 210,
+}
+
+Balance.statusEffects = {
+    caps = {total=8, perKey=4},
+    visuals = {
+        spire_graze = {
+            name="掠星", kind="buff", icon=[[common\icons\BTNCommonSunAmulet.blp]],
+            model=[[starcourt\vfx\HeldStar.mdx]], point="overhead",
+            tip="6 秒内施放 Q/W/E/R，反击落点 420 码内最近的敌人。没有目标时保留。最多一颗。",
+        },
+        boss_frost_share_boon = {
+            name="共鸣冰晶", kind="buff", icon=[[common\icons\BTNH007W.blp]],
+            tip="分摊成功。4 秒内技伤 +18%，移速 +35。",
+        },
+    },
+}
+
 Balance.heroes = {
     H001 = {
         id = "H001",
@@ -193,7 +215,10 @@ Balance.heroes = {
             w = { id = "A030", dragonId = "A036", castRange = 0, animation = "spell slam", dragonRange = 800, name = "灼魂突刺/龙翼陨石", icon = [[common\icons\BTNH005W.blp]], cd = 7.5, mp = 34, baseDmg = 98, radius = 310, element = "fire", dragonMult = 1.35, tip = "人形环身突刺回复法力，龙形以三颗陨石轰击目标区域" },
             e = { id = "A031", dragonId = "A037", castRange = 0, animation = "spell", dragonRange = 0, name = "龙焰领域", icon = [[common\icons\BTNH005E.blp]], cd = 11.5, mp = 30, baseDmg = 76, radius = 380, shieldPct = 0.18, dur = 6.0, tip = "灼烧周围敌人，获得龙鳞护盾，持续 6 秒" },
             d = { id = "A033", castRange = 0, animation = "spell", name = "真龙降临", icon = [[common\icons\BTNH005D.blp]], cd = 4.0, minManaPct = 0.50, drainPerSec = 18, tip = "法力达到 50% 时可化龙，转为远程攻击" },
-            r = { id = "A032", dragonId = "A038", castRange = 650, animation = "spell channel", dragonRange = 850, name = "炽焰天灾", icon = [[common\icons\BTNH005R.blp]], cd = 28.0, mp = 80, baseDmg = 275, radius = 440, element = "fire", dragonMult = 1.25, tip = "召落六轮陨石雨，轰击四周的敌人" },
+            r = { id = "A032", dragonId = "A038", castRange = 650, animation = "spell channel", dragonRange = 850, name = "炽焰天灾", icon = [[common\icons\BTNH005R.blp]], cd = 28.0, mp = 80, baseDmg = 275, radius = 440, element = "fire", dragonMult = 1.25,
+                phases = {{time=0, share=40}, {time=.25, share=10}, {time=.50, share=10},
+                    {time=.75, share=10}, {time=1, share=10}, {time=1.25, share=20}},
+                tip = "锁定目标区域，首击造成 40% 伤害，每 0.25 秒再落一轮。中间四轮各 10%，末轮 20%" },
         },
     },
     H007 = {
@@ -295,7 +320,7 @@ Balance.heroes = {
             q = { id = "A055", aim = "lane", castRange = 680, animation = "attack", halfWidth = 135, bounceRange = 400, name = "星芒折射", icon = [[common\icons\BTNH009Q.blp]], cd = 4.8, mp = 24, baseDmg = 88, radius = 340, element = "light", tip = "光束穿透 680 码，命中后向 400 码内的敌人折射 2 次 · Lv.3 额外折射 2 道 · Lv.5 星印使大招伤害提高 28%" },
             w = { id = "A056", castRange = 820, animation = "spell", name = "星穹引力环", icon = [[common\icons\BTNH009W.blp]], cd = 8.0, mp = 34, baseDmg = 102, radius = 320, element = "light", tip = "八芒星环将敌人拉向中心，随后引爆 · Lv.3 范围扩大 25% · Lv.5 施加 2 秒易伤" },
             e = { id = "A057", aim = "leap", impactRadius = 260, castRange = 620, animation = "spell", name = "光翼瞬步", icon = [[common\icons\BTNH009E.blp]], cd = 10.0, mp = 22, shieldPct = 0.22, spdBonus = 55, spellCritPct = 18, dur = 4.5, tip = "展翼瞬移，获得星盾 · Lv.3 落地时光爆击退 · Lv.5 返还 Q 的 50% 冷却" },
-            r = { id = "A058", castRange = 0, animation = "spell channel", name = "天穹极光·星冠扫射", icon = [[common\icons\BTNH009R.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 680, sweepDur = 4.0, element = "light", tip = "升空后以极光持续扫射 4 秒 · Lv.2 延长至 4.5 秒 · Lv.3 以超新星收尾" },
+            r = { id = "A058", castRange = 0, animation = "spell channel", name = "天穹极光·星冠扫射", icon = [[common\icons\BTNH009R.blp]], cd = 26.0, mp = 75, baseDmg = 285, radius = 680, sweepDur = 4.0, element = "light", tip = "升空扫射 4 秒，每 0.2 秒持续增伤，末段约为起手 4 倍，切换目标保留蓄能 · Lv.2 延至 4.5 秒 · Lv.3 引爆超新星" },
         },
     },
     H010 = {
@@ -510,7 +535,7 @@ Balance.heroes = {
     },
     H018 = {
         id = "H018", name = "红月之主·蕾咪", role = "vampire", roleLabel = "血印爆发",
-        model = "Nocturne", requiresClears = 1, -- 占位，物编生成和工坊共用。
+        model = "Remilia", requiresClears = 1, -- 自机、挑战首领和工坊共用。
         combatStyle = "melee", styleLabel = "近战", tag = "敏捷 · 夜蝠留印 · 红月处刑",
         evoPassive = {
             id = "evo_h018", name = "夜宴", shortName = "夜宴", icon = [[common\icons\PASBTNH018.blp]],
@@ -538,6 +563,71 @@ Balance.heroes = {
                 tip = "展开红月双翼，蝠群先造成 25% 伤害。0.95 秒后光柱轰击半径 380 码内的敌人，造成 75% 伤害。施放后可移动" },
         },
     },
+    H019 = {
+        id = "H019", name = "苍穹圣剑·瑟蕾娅", role = "sky_valkyrie", roleLabel = "回旋星枪",
+        model = "Serea",
+        combatStyle = "ranged", styleLabel = "远程", tag = "智力 · 星痕叠层 · 天穹裁决",
+        evoPassive = {
+            id = "evo_h019", name = "星辉", shortName = "星辉", icon = [[common\icons\PASBTNH019.blp]],
+            desc = "智力 +16、法力 +60。星痕每层使敌人受到你的技能伤害提高 7%（最多 3 层）",
+            card = { benefit = "智力 +16    法力 +60", trigger = "星痕每层使技能伤害 +7%，最多 3 层" },
+            stats = { int = 16, mp = 60 }, procKey = "evo_star",
+        },
+        icon = [[common\icons\BTNH019Hero.blp]], primary = "int", specWidget = "wave", recommendedForAI = false,
+        base = { hp = 570, mp = 380, dmg = 35, armor = 3, physRes = 15, magRes = 12, atkInterval = 1.55, spd = 320, str = 16, agi = 18, int = 27 },
+        perLevel = { hp = 80, mp = 28, dmg = 5.4, armor = 0.8, physRes = 9.5, magRes = 1.2, str = 2.3, agi = 3.4, int = 5.3 },
+        aiScale = { hp = .74, dmg = .57, armor = .76, healPower = .55, floorGrowth = .04 },
+        combo = { opener = "q", finisher = "e", name = "星落", tip = "E 引爆星痕，每层增伤 25%" },
+        skills = {
+            q = { id = "A105", name = "逐星回枪", icon = [[common\icons\BTNH019Q.blp]], animation = "spell one",
+                element = "light", aim = "lane", castRange = 680, halfWidth = 135, radius = 0, cd = 4.4, mp = 22, baseDmg = 72,
+                step = 8, markDur = 6, maxMarks = 3,
+                tip = "向前掷出星枪 680 码，0.4 秒后折返至你的位置。去程与回程各命中一次，每次附加 1 层星痕（最多 3 层，持续 6 秒）" },
+            w = { id = "A106", name = "星翼裁断", icon = [[common\icons\BTNH019W.blp]], animation = "spell three",
+                element = "light", aim = "dash", castRange = 480, halfWidth = 95, radius = 95, cd = 8.0, mp = 28, baseDmg = 88,
+                tip = "振翼突进至多 480 码并斩过路径，对命中的敌人附加 1 层星痕" },
+            e = { id = "A107", name = "星陨环", icon = [[common\icons\BTNH019E.blp]], animation = "spell two",
+                element = "light", aim = "area", castRange = 650, radius = 260, cd = 10, mp = 34, baseDmg = 108, step = 8, markBonus = .25,
+                tip = "在指定位置召落星陨，0.4 秒后命中半径 260 码。引爆星痕，每层使本次伤害 +25% 并消耗层数" },
+            r = { id = "A108", name = "天穹圣裁", icon = [[common\icons\BTNH019R.blp]], animation = "spell four",
+                element = "light", aim = "area", castRange = 750, radius = 420, cd = 27, mp = 78, baseDmg = 318, step = 14, markBonus = .10,
+                tip = "0.7 秒后巨剑贯落半径 420 码。每层星痕使本次伤害 +10%（觉醒 +20%），不消耗星痕" },
+        },
+    },
+    H020 = {
+        id = "H020", name = "渡雨使·听澜", model = "Tinglan", role = "rainweaver", roleLabel = "伞反合流",
+        combatStyle = "melee", styleLabel = "近战", tag = "敏捷 · 倒影合斩 · 接雨化鲤",
+        evoPassive = {
+            id = "evo_h020", name = "集露", shortName = "集露", icon = [[common\icons\PASBTNH020.blp]],
+            desc = "敏捷 +14、生命 +60。每三次技能命中获得 6% 生命护盾，持续 3 秒，E 冷却缩短 1 秒。每次施法最多计一次",
+            card = { benefit = "敏捷 +14    生命 +60", trigger = "三次技能命中获得 6% 护盾，E 冷却 -1 秒" },
+            stats = { agi = 14, hp = 60 }, procKey = "evo_dew",
+        },
+        icon = [[common\icons\BTNH020Hero.blp]], primary = "agi", specWidget = "wave", recommendedForAI = true,
+        base = { hp = 606, mp = 326, dmg = 34, armor = 3, physRes = 16, magRes = 13, atkInterval = 1.40, spd = 336, str = 20, agi = 24, int = 15 },
+        perLevel = { hp = 83, mp = 22, dmg = 5.60, armor = .80, physRes = 9.6, magRes = 1.25, str = 2.55, agi = 4.70, int = 2.34 },
+        aiScale = { hp = .79, dmg = .56, armor = .79, healPower = .55, floorGrowth = .04 },
+        combo = { opener = "e", finisher = "q", name = "合流", freeAim = true, tip = "倒影朝准星补一刃，交点可吃满两击" },
+        skills = {
+            q = { id = "A110", name = "剪雨", icon = [[common\icons\BTNH020Q.blp]], animation = "spell one",
+                element = "water", aim = "lane", castRange = 640, halfWidth = 134, radius = 0, cd = 4.2, mp = 20, baseDmg = 108,
+                echoRatio = .65, echoAwake = 1, echoReach = 1080, first = 3, steps = 5,
+                tip = "挥伞向前送出穿透雨刃。消耗踏镜留下的倒影，由它朝准星补一刃，造成 65% 伤害。两刃可命中同一目标" },
+            w = { id = "A111", name = "回澜伞", icon = [[common\icons\BTNH020W.blp]], animation = "spell two",
+                element = "water", castRange = 0, radius = 294, cd = 7.5, mp = 22, baseDmg = 78,
+                guardFrames = 11, reduction = .85, parryMult = 1.65,
+                tip = "立刻开伞 0.55 秒，结束时挥出水浪。首击减伤 85% 并提前反击。格挡或接住金珠时水浪增伤 65%，刷新 Q" },
+            e = { id = "A112", name = "踏镜", icon = [[common\icons\BTNH020E.blp]], animation = "spell three",
+                element = "water", aim = "dash", castRange = 440, halfWidth = 88, radius = 0, cd = 7.8, mp = 22, baseDmg = 84,
+                mirrorFrames = 80,
+                tip = "踏水穿过敌人，原处留下 4 秒倒影。下一次 Q 与倒影合击。即使没有穿过敌人也能留影" },
+            r = { id = "A113", name = "天河开阙", icon = [[common\icons\BTNH020R.blp]], animation = "spell four",
+                element = "water", aim = "area", castRange = 675, radius = 400, cd = 27, mp = 75, baseDmg = 356,
+                first = 5, second = 18, cue = 21, catch = 32, impact = 45, endFrame = 68,
+                goldRatio = .35, goldAwake = .60,
+                tip = "召出双鲤，0.25、0.90 和 2.25 秒各涌一波。首波刷新施法前冷却中的 W。金珠亮时开 W 接雨，终浪追加总伤害的 35%" },
+        },
+    },
 }
 
 -- 有明确半径的点目标默认画落点圈。单位锁定 / 自身施放无自由选点阶段。
@@ -561,7 +651,7 @@ function Balance.fangAim(slot, awakened)
 end
 
 Balance.comboWindow = 4
-Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016", "H017", "H018" }
+Balance.heroOrder = { "H001", "H004", "H005", "H007", "H008", "H009", "H010", "H011", "H012", "H013", "H014", "H015", "H016", "H017", "H018", "H019", "H020" }
 Balance.defaultHeroId = "H008"
 Balance.defaultAIPartnerId = "H004"
 
@@ -761,7 +851,7 @@ Balance.survival = {
     -- 多人围攻单体的效率高于清潮，给守关首领独立的队伍系数。
     bossPartyHp = { [2] = 1.55, [3] = 2.10, [4] = 2.70 },
     remi = { act = 3, id = "U0RM", name = Balance.heroes.H018.name, optional = true,
-        hp = 820000, atk = 615, armor = 13, scale = 1.55, goldReward = 850 },
+        hp = 820000, atk = 615, armor = 13, scale = 1.72, goldReward = 850 },
     bossSchedule = {
         { time = 300, act = 1, id = "U0SW", name = "冰丝蛛后·织夜", scale = 1.42,
           hp = 108000, atk = 215, armor = 6, shockMult = 2.05, goldReward = 420 },
@@ -789,6 +879,8 @@ Balance.survival = {
         H013 = { flag = "wing_trail", label = "余翎", text = "Q 回切为沿途敌人施加 1 秒减速" },
         H014 = { flag = "lamp_diagonal", label = "斜照", text = "W 在 0.4 秒后追加一次倾斜光路" },
         H018 = { flag = "red_eclipse", label = "月蚀", text = "R 光柱伤害由 75% 提升至 105%" },
+        H020 = { flag = "rain_golden", label = "龙门", text = "接雨后 R 追加伤害由 35% 提升至 60%" },
+    H019 = { flag = "sky_verdict", label = "天裁", text = "R 星痕每层增伤由 10% 提升至 20%" },
         H017 = { flag = "fox_finale", label = "千灯", text = "R 第三轮伤害由 50% 提升至 80%" },
         H016 = { flag = "crown_afterburn", label = "复燃", text = "R 弹道再爆伤害翻倍" },
         H015 = { flag = "frost_isolate", label = "崩解", text = "R 末轮只命中一名敌人时，该轮增伤 50%" },
@@ -797,19 +889,19 @@ Balance.survival = {
         {time=25, duration=34, name="先遣猎杀", kind="twins",
             goal=2, gold=150, hint="追击头顶标有悬赏的两名精英，全队各得 150 金。"},
         {time=120, duration=40, name="流金星轨", kind="gold", route={1,2}, randomStart=true,
-            goal=2, gold=420, hint="依次触碰两处金色光柱，全队各得 420 金。"},
+            goal=2, gold=420, hint="依次触碰两盏金灯，全队各得 420 金。"},
         {time=185, duration=34, name="守护星盘", kind="hold", route={5},
-            goal=12, gold=240, hint="在中央星盘内累计驻守 12 秒，全队各得 240 金。"},
+            goal=12, gold=240, hint="在中央收缩的青瓷环内累计驻守 12 秒，全队各得 240 金。"},
         {time=240, duration=45, name="裂隙封印", kind="rift", route={5},
-            goal=8, gold=300, reward="elite", hint="在中央光柱 760 码内击杀 8 个普通敌人，封印裂隙。"},
+            goal=8, radius=760, gold=300, reward="elite", hint="中央紫环 760 码内击杀 8 个普通敌人，逐个点亮封印。"},
         {time=420, duration=35, name="献祭之坛", kind="altar", route={4},
-            hint="自愿踏入西侧光柱，支付最大生命的 25% 换一件遗物，每人一次。"},
+            channel=1.5, cost=.25, hint="西侧红晶内停留 1.5 秒，献出最大生命的 25% 换遗物。离圈取消，每人一次。"},
         {time=540, duration=45, name="双煞悬赏", kind="twins",
             goal=2, gold=700, reward="elite", hint="限时击杀两名标记精英，赢取遗物。"},
         {time=720, duration=42, name="星环收缩", kind="hold", route={5},
             goal=12, gold=900, hint="在中央接力驻守 12 秒，范围从 850 码缩至 300 码。"},
         {time=840, duration=45, name="深渊宝库", kind="vault", route={1,2,3}, randomStart=true,
-            goal=3, gold=500, reward="boss", hint="按顺序点亮三座光柱，全队获得双系遗物。"},
+            goal=3, gold=500, reward="boss", hint="按顺序点亮三盏金灯，全队获得双系遗物。"},
         {time=1020, duration=40, name="首领残影", kind="echo",
             goal=4, gold=1200, reward="elite", hint="轮流躲开四次追击，命中损失 15% 生命，最低保留 1 点。"},
         {time=1140, duration=40, name="终焉前夕", kind="hold", route={5},
@@ -1000,6 +1092,139 @@ function Balance.getSimpleEquipStats(slot, level, primaryAttr)
         for k, v in pairs(def.maxBonusStats) do
             local key = (k == "primary") and pk or k
             out[key] = (out[key] or 0) + v
+        end
+    end
+    return out
+end
+
+---属性商店（底部 6 格行囊）：三维属性装备与杀敌成长装备
+Balance.armoryOrder = { "giant_belt", "wind_feather", "sage_diadem", "soul_edge", "shadow_quiver", "arcane_orb" }
+Balance.armoryKillCap = 60
+Balance.armoryItems = {
+    giant_belt = {
+        id = "giant_belt",
+        name = "巨力腰带",
+        shortName = "力量",
+        icon = [[common\icons\BTNCommonRuneBelt.blp]],
+        kind = "level",
+        maxLevel = 5,
+        buyCost = 90,
+        upgradeBaseCost = 90,
+        upgradeStepCost = 55,
+        perLevelStats = { str = 10 },
+        desc = "每级提升力量 +10，满级共 +50。",
+    },
+    wind_feather = {
+        id = "wind_feather",
+        name = "逐风羽饰",
+        shortName = "敏捷",
+        icon = [[common\icons\BTNCommonWarBow.blp]],
+        kind = "level",
+        maxLevel = 5,
+        buyCost = 90,
+        upgradeBaseCost = 90,
+        upgradeStepCost = 55,
+        perLevelStats = { agi = 10 },
+        desc = "每级提升敏捷 +10，满级共 +50。",
+    },
+    sage_diadem = {
+        id = "sage_diadem",
+        name = "贤者星冠",
+        shortName = "智力",
+        icon = [[common\icons\BTNCommonSunAmulet.blp]],
+        kind = "level",
+        maxLevel = 5,
+        buyCost = 90,
+        upgradeBaseCost = 90,
+        upgradeStepCost = 55,
+        perLevelStats = { int = 10 },
+        desc = "每级提升智力 +10，满级共 +50。",
+    },
+    soul_edge = {
+        id = "soul_edge",
+        name = "噬魂战刃",
+        shortName = "力魂",
+        icon = [[common\icons\BTNCommonBattleAxe.blp]],
+        kind = "kill",
+        stat = "str",
+        perKill = 1,
+        cap = 60,
+        cost = 140,
+        desc = "购买后每击杀 1 个敌人永久 +1 力量（上限 +60）。",
+    },
+    shadow_quiver = {
+        id = "shadow_quiver",
+        name = "影猎箭袋",
+        shortName = "敏魂",
+        icon = [[common\icons\BTNCommonLongsword.blp]],
+        kind = "kill",
+        stat = "agi",
+        perKill = 1,
+        cap = 60,
+        cost = 140,
+        desc = "购买后每击杀 1 个敌人永久 +1 敏捷（上限 +60）。",
+    },
+    arcane_orb = {
+        id = "arcane_orb",
+        name = "秘魂法珠",
+        shortName = "智魂",
+        icon = [[common\icons\BTNCommonArcaneStaff.blp]],
+        kind = "kill",
+        stat = "int",
+        perKill = 1,
+        cap = 60,
+        cost = 140,
+        desc = "购买后每击杀 1 个敌人永久 +1 智力（上限 +60）。",
+    },
+}
+
+---获取属性商店装备当前升至下一级/购入所需金币（满级或已拥有返回 nil）
+function Balance.getArmoryItemCost(itemId, curLevel)
+    local def = Balance.armoryItems[itemId]
+    if not def then
+        return nil
+    end
+    local lv = math.max(0, math.floor(tonumber(curLevel) or 0))
+    if def.kind == "kill" then
+        if lv >= 1 then
+            return nil
+        end
+        return def.cost
+    end
+    local maxLv = def.maxLevel or 5
+    if lv >= maxLv then
+        return nil
+    end
+    if lv == 0 then
+        return def.buyCost
+    end
+    return (def.upgradeBaseCost or 80) + (lv - 1) * (def.upgradeStepCost or 50)
+end
+
+---计算属性商店单件装备在给定等级/击杀数下提供的三维属性
+function Balance.getArmoryItemStats(itemId, level, kills)
+    local def = Balance.armoryItems[itemId]
+    local out = {}
+    if not def then
+        return out
+    end
+    local lv = math.max(0, math.floor(tonumber(level) or 0))
+    if lv <= 0 then
+        return out
+    end
+    if def.kind == "kill" then
+        local cap = def.cap or Balance.armoryKillCap or 60
+        local stacks = math.max(0, math.min(cap, math.floor(tonumber(kills) or 0) * (def.perKill or 1)))
+        if stacks > 0 and def.stat then
+            out[def.stat] = (out[def.stat] or 0) + stacks
+        end
+        return out
+    end
+    local maxLv = def.maxLevel or 5
+    local eff = math.min(lv, maxLv)
+    if def.perLevelStats then
+        for k, v in pairs(def.perLevelStats) do
+            out[k] = (out[k] or 0) + v * eff
         end
     end
     return out

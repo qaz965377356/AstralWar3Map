@@ -489,6 +489,29 @@ assert.deepEqual(saved.notes,{reference:'my note',adaptation:''});
 
 
 class TestMdxParserAndColors(unittest.TestCase):
+    def test_infall_has_depth_and_separate_response(self):
+        """W keeps its contact radius while the curved streams and chips contract."""
+        from software_eval import skin_geoset, sample_scalar
+
+        model = parse_mdx_file(RESOURCE_DIR / "astral/models/AstralInfall.mdx", RESOURCE_DIR)
+        parts = {b["name"]: model["geosets"][b["geosetId"]] for b in model["bones"]}
+        span = (0, model["seqs"][0]["end"])
+
+        def pose(part, t):
+            return skin_geoset(parts["Nebula_" + part], eval_node_matrices(model, t, span))[0]
+
+        radius = lambda xyz: np.hypot(xyz[:, 0], xyz[:, 1])
+        for t in (0, 148, 350):
+            self.assertAlmostEqual(float(np.mean(radius(pose("Perimeter", t)))), 196, delta=2)
+        # A single XY plane or a uniform scale of the entire model must fail.
+        strands = pose("BentLight", 148)
+        self.assertGreater(np.ptp(strands[:, 2]), 68)
+        self.assertGreaterEqual(len(parts["Nebula_BentLight"]["matrixGroups"]), 3)
+        self.assertLess(np.mean(radius(pose("Sundust", 350))),
+                        .3 * np.mean(radius(pose("Sundust", 148))))
+        for layer in model["geosetAnims"]:
+            self.assertEqual(sample_scalar(layer["kgao"], span[1], 1, [], span), 0)
+
     def test_pojun_particle_layers(self):
         cache = BlpCache(RESOURCE_DIR)
         folder = RESOURCE_DIR / "warlord/forge"
@@ -1180,13 +1203,27 @@ class TestMdxParserAndColors(unittest.TestCase):
 
     def test_dragon_volume_and_lifetime(self):
         # Timed MDX lifetimes from playDragonKnight, including the onUnit effects.
-        times = {"DragonTalon":550, "Breath":660, "Molten":550, "Spines":550,
-                 "Caldera":550, "EmberSeal":600, "Scales":780, "Unfurl":800,
+        times = {"DragonTalon":550, "Breath":660, "Molten":500, "Spines":550,
+                 "Caldera":840, "Spall":620, "EmberSeal":600, "Scales":780, "Unfurl":800,
                  "Kindle":300, "Recharge":510}
         for name, lifetime in times.items():
             m = parse_mdx_file(RESOURCE_DIR/f"founders/vfx/{name}.mdx", RESOURCE_DIR)
-            self.assertEqual({l["filterMode"] for mat in m["materials"] for l in mat["layers"]}, {2,4})
-            self.assertTrue(m["texAnims"] and m["emitters"], name)
+            modes = {l["filterMode"] for mat in m["materials"] for l in mat["layers"]}
+            self.assertEqual(modes, {1,2,4} if name == "Molten" else {2,4})
+            if name in ("Molten", "Caldera", "Spall"):
+                # These use articulated shells and UV-stable palette bands in place of a scrolling sheet.
+                self.assertGreaterEqual(len(m["bones"]), 18)
+                self.assertGreater(m["stats"]["triangles"], 1400)
+                self.assertTrue(m["emitters"] and not m["boundsErrors"])
+                if name == "Molten":
+                    from software_eval import skin_geoset
+                    points = [skin_geoset(m["geosets"][0], eval_node_matrices(m,t,(0,500)))[0]
+                              for t in (1, 250, 498)]
+                    centre = [v[:, 2].mean() for v in points]
+                    self.assertGreater(centre[0]-centre[2], 295)
+                    self.assertGreater(centre[1]-centre[2], centre[0]-centre[1])
+            else:
+                self.assertTrue(m["texAnims"] and m["emitters"], name)
             self.assertLessEqual(m["seqs"][0]["end"], lifetime)
             for em in m["emitters"]:
                 last = max(k["t"] for k in em["tracks"]["KP2E"]["keys"] if k["v"] > 0)
@@ -1195,7 +1232,11 @@ class TestMdxParserAndColors(unittest.TestCase):
             for g in m["geosets"]:
                 xyz = np.frombuffer(g["_vertsBytes"], dtype="<f4").reshape(-1,3)
                 self.assertGreater(np.linalg.svd(xyz-xyz.mean(0),compute_uv=False)[-1], 1, name)
-                self.assertGreater(g["triangleCount"], 12, name)
+                if name in ("Caldera", "Spall") and g["id"] == 3:
+                    self.assertEqual(g["triangleCount"], 6)  # three crossing glints, one material
+                    self.assertEqual(m["materials"][g["materialId"]]["layers"][0]["filterMode"], 4)
+                else:
+                    self.assertGreater(g["triangleCount"], 12, name)
             if name == "Breath":
                 banks = [g for g in m["geosets"] if g["matrixGroups"] == [[0]]]
                 self.assertEqual(len(banks), 2)
@@ -1219,10 +1260,18 @@ class TestMdxParserAndColors(unittest.TestCase):
             self.assertAlmostEqual(obj["udp1"], .285)
             m = parse_mdx_file(RESOURCE_DIR/path, RESOURCE_DIR)
             cages.add(m["geosets"][0]["_vertsBytes"])
-            self.assertTrue(4500 <= m["stats"]["triangles"] <= 6500)
+            # Keep the original roster limit. Only the morph has two articulated membranes and an extra tail segment.
+            self.assertTrue(4500 <= m["stats"]["triangles"] <= (7600 if h == 6 else 6500))
+            if h in (5, 6):
+                self.assertLessEqual(m["fileSize"], (336 if h == 6 else 280)*1024)
+                joints = [b["objectId"] for b in m["bones"] if b["name"].startswith("SC_Bend")]
+                self.assertEqual(len(joints), 3 if h == 6 else 2)
+                for joint in joints:
+                    self.assertTrue(any(joint in ids and len(ids)>1 for ids in m["geosets"][3]["matrixGroups"]))
             self.assertTrue(24 <= len(m["bones"]) <= 40)
             self.assertFalse(m["boundsErrors"])
-            self.assertTrue(all(t["path"].startswith(form.folder+chr(92)) for t in m["textures"]))
+            shared = {r"common\textures\CourtSilk.blp", r"common\textures\CourtStroke.blp"} if h in (5, 6) else set()
+            self.assertTrue(all(t["path"].startswith(form.folder+chr(92)) or t["path"] in shared for t in m["textures"]))
             anchors = {a["name"]:m["nodesById"][a["parentId"]]["name"] for a in m["attachments"]}
             self.assertEqual(anchors["Weapon Ref"], {4:"HandL",6:"Head"}.get(h,"MainSword"))
             self.assertEqual(anchors["Origin Ref"], "Root")
@@ -1368,9 +1417,21 @@ class TestVoidRail(unittest.TestCase):
 
         # Negative audit checks: premultiplied AddAlpha texture and short Tail emitter must surface info cues
         bad = copy.deepcopy(parse_mdx_file(RESOURCE_DIR / "common/models/VoidRailPierce.mdx"))
-        bad["textures"][1]["path"] = r"common\textures\CommonRibbonTrail.blp"
-        bad["emitters"][1]["tailLength"] = 0.048
-        bad_rep = audit_parsed_model(bad, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
+        from war3_art_lib import encode_blp1_paletted
+        # CommonRibbonTrail now has straight alpha. Create a true premultiplied
+        # BLP fixture so the negative check does not rely on a live art defect.
+        self.assertFalse(cache.analyze_texture(r"common\textures\CommonRibbonTrail.blp")["isPremultAlpha"])
+        with tempfile.TemporaryDirectory() as directory:
+            src = Path(directory)
+            f = src / "intentional_premult.blp"
+            values = np.tile(np.arange(0, 256, 4, dtype=np.uint8), (64, 1))
+            rgba = np.repeat(values[:, :, None], 4, axis=2)
+            f.write_bytes(encode_blp1_paletted(Image.fromarray(rgba)))
+            broken = BlpCache(src, mpq_dir=RESOURCE_DIR)
+            self.assertTrue(broken.analyze_texture(f.name)["isPremultAlpha"])
+            bad["textures"][1]["path"] = f.name
+            bad["emitters"][1]["tailLength"] = 0.048
+            bad_rep = audit_parsed_model(bad, broken, strict_vfx=True, resource_root=RESOURCE_DIR)
         bad_codes = {iss["code"] for iss in bad_rep["issues"]}
         self.assertIn("ADDALPHA_PREMULT_FALLOFF", bad_codes)
         self.assertIn("PRE2_SHORT_TAIL", bad_codes)
@@ -1447,6 +1508,85 @@ class TestLumina(unittest.TestCase):
                                  for fx in f["effects"]))
 
 
+class TestArticulatedSpells(unittest.TestCase):
+    @staticmethod
+    def samples(name, part, times, idx=0):
+        from software_eval import skin_geoset
+        model = parse_mdx_file(next(RESOURCE_DIR.rglob(name+".mdx")), RESOURCE_DIR)
+        geo = model["geosets"][part]
+        seq = model["seqs"][idx]
+        span = (seq["start"],seq["end"])
+        return [skin_geoset(geo,eval_node_matrices(model,t,span))[0] for t in times]
+
+    def test_deformation_not_just_object_rotation_or_uniform_zoom(self):
+        # Distances from the centroid are invariant to rigid transforms. Divide
+        # by mean radius so that zooming a rigid statue cannot pass either.
+        import numpy as np
+        for name,part,times,idx in [
+            ("JadeHerald",0,(116,417),0), ("Yearfall",0,(129,400),0),
+            ("WhaleSpiritUlt",1,(300,801),1), ("WingEcho",0,(0,325),0)]:
+            with self.subTest(name=name):
+                profiles = []
+                for p in self.samples(name,part,times,idx):
+                    self.assertTrue(np.isfinite(p).all())
+                    distances = np.linalg.norm(p - p.mean(axis=0),axis=1)
+                    profiles.append(distances/distances.mean())
+                self.assertGreater(float(np.std(profiles[1]-profiles[0])),.023)
+
+    def test_no_popping_between_stand_loops(self):
+        import numpy as np
+        for name,count,lo,hi in [("WingEcho",3,0,1200),("SoulLantern",2,1,6001)]:
+            for idx in range(count):
+                with self.subTest(name=name,part=idx):
+                    start,mid,end = self.samples(name,idx,(lo,355,hi))
+                    self.assertGreater(float(np.max(abs(mid-start))),1.)
+                    np.testing.assert_allclose(start,end,atol=.003)
+        # The old whale Stand ended during its 2.15-second timed handle.
+        m = parse_mdx_file(RESOURCE_DIR/"dafeiyu/models/WhaleSpiritUlt.mdx",RESOURCE_DIR)
+        self.assertGreaterEqual(sum(s["duration"] for s in m["seqs"][:2]),2150)
+
+
+class TestSkillPresentation(unittest.TestCase):
+    def test_material_cues_and_impact_frames(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        for hero, slot, dragon, sound, sec in (
+            ("H005","d",False,"H005_D",0), ("H005","d",True,"H005_Human",0),
+            ("H005","q",True,"H005_Breath",0), ("H008","r",False,"H008_Verdict",1.05),
+            ("H011","r",False,"H011_Impact",.65), ("H012","r",False,"H012_Verdict",1.15),
+        ):
+            with self.subTest(sound=sound):
+                r = client.record_skill(hero,slot,dragon_start=dragon,dummy_mode="pack")
+                self.assertTrue(r["castOk"])
+                events = r["telemetry"]["sfxEvents"]
+                path = "resource\\SkillAudio\\" + sound + ".wav"
+                matches = [e for e in events if e["path"] == path]
+                self.assertEqual([e["t"] for e in matches], [sec])
+                self.assertGreater(matches[0]["volume"], 0)
+                self.assertTrue((RESOURCE_DIR/"SkillAudio"/(sound+".wav")).is_file())
+                if dragon:
+                    self.assertFalse(any(e["path"].endswith(("H005_Q.wav","H005_D.wav")) for e in events))
+                self.assertEqual(r["telemetry"]["leakedEffects"], [])
+
+    def test_sculpted_silhouettes_and_follow_through(self):
+        for model, part, minimum, life in (
+            ("wave/vfx/H019_Judgement",5,900,2080),
+            ("wave/vfx/H017_NineTails",0,1000,1480),
+            ("wave/vfx/WingEcho",0,900,1200),
+            ("wave/vfx/H016_Axe",0,800,945),
+            ("dafeiyu/models/WhaleSpiritUlt",1,3300,180),
+            ("jinhsi/models/Yearfall",0,1600,1140),
+        ):
+            with self.subTest(model=model):
+                m = parse_mdx_file(RESOURCE_DIR/(model+".mdx"),RESOURCE_DIR)
+                mesh = m["geosets"][part]
+                self.assertGreater(len(mesh["indices"])//3,minimum)
+                self.assertEqual(m["seqs"][0]["end"],life)
+                self.assertTrue(np.isfinite(mesh["verts"]).all())
+                self.assertGreater(np.ptp(np.asarray(mesh["verts"]).reshape(-1,3),axis=0).min(),8)
+                self.assertNotIn("3",m["stats"]["filterModes"])
+
+
 class TestAstralCrown(unittest.TestCase):
     def test_models_match_builder_and_handle_lifetimes(self):
         import astral_crown
@@ -1467,19 +1607,32 @@ class TestAstralCrown(unittest.TestCase):
                 self.assertEqual(model[key], expected[key], path)
             audit = audit_parsed_model(model, cache, strict_vfx=True, resource_root=RESOURCE_DIR)
             self.assertEqual((audit["errors"], audit["warnings"]), (0, 0), audit["issues"])
-            self.assertEqual(set(model["stats"]["filterModes"]), {"2", "4"})
+            crystal = spec["name"] in ("AstralBeamImpact", "AstralCrownHalo", "AstralBeamRay")
+            self.assertEqual(set(model["stats"]["filterModes"]), {"1","2","4"} if crystal else {"2","4"})
+            if crystal:
+                solids = [g for g in model["geosets"]
+                          if model["materials"][g["materialId"]]["layers"][0]["filterMode"] == 1]
+                self.assertGreaterEqual(len(solids), 2)
+                for g in solids:
+                    layer = model["materials"][g["materialId"]]["layers"][0]
+                    self.assertEqual(layer["shadingFlags"] & 0xc0, 0)
+                    self.assertGreater(g["maxExtent"][2]-g["minExtent"][2], 30)
             if path.endswith("BeamRay.mdx"):
                 self.assertEqual((model["stats"]["geomMin"][0], model["stats"]["geomMax"][0]), (0, 760))
                 self.assertTrue(model["texAnims"][0]["ktat"])
-                # Immediate first hit, sustained spine, flash off before Stand.
+                # One 4.5s muzzle charge is retimed to each rank by Lua.
                 tracks = [g["kgao"] for g in model["geosetAnims"]]
                 def alpha(track, ms):
-                    return sample_scalar(track, ms, 1, [], (0, 1800))
+                    return sample_scalar(track, ms, 1, [], (0, 4550))
                 self.assertTrue(any(alpha(t, 0) > .8 and alpha(t, 70) > .8 and alpha(t, 190) == 0
                                     for t in tracks))
-                for t in tracks:
-                    self.assertAlmostEqual(alpha(t, 200), alpha(t, 1800))
-            budget = {"AstralBeamWake": 420, "AstralSupernova": 950}.get(spec["name"])
+                self.assertTrue(model["seqs"][0]["nonLooping"])
+                self.assertGreaterEqual(model["seqs"][0]["end"],4500)
+                self.assertTrue(any(alpha(t, 4220)-alpha(t,200) > .35 for t in tracks))
+                self.assertTrue(any(min(alpha(t,ms) for ms in range(0,4501,40)) >= .95
+                                    for t in tracks))
+                self.assertTrue(all(alpha(t,4550)==0 for t in tracks))
+            budget = {"AstralBeamWake": 420, "AstralSupernova": 1450}.get(spec["name"])
             if budget:
                 end = model["seqs"][0]["end"]
                 self.assertLessEqual(end, budget)
@@ -1488,6 +1641,35 @@ class TestAstralCrown(unittest.TestCase):
                     self.assertEqual(keys[-1]["t"] - keys[-2]["t"], 1)
                     self.assertLessEqual(keys[-1]["t"] + 1000*em["lifespan"], end)
                     self.assertEqual(keys[-1]["v"], 0)
+
+    def test_beam_ramps_at_fixed_distance_and_through_retargeting(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        single = client.record_skill("H009","r",target_x=595,target_y=-155,terrain_mode="slope")
+        pack = client.record_skill("H009","r",target_x=411,target_y=152,terrain_mode="slope",dummy_mode="pack")
+        ref = single["telemetry"]["hitEvents"]
+        # Solo dummy is beyond the nova. Entire channel has the original raw budget.
+        values = [row["amount"] for row in ref]
+        self.assertEqual((len(values),sum(values)),(23,2760))
+        self.assertEqual(values, sorted(values))
+        self.assertGreaterEqual(values[-1],values[0]*3.9)
+        self.assertLessEqual(values[-1],values[0]*4.1)
+        by_time = {row["time"]:row["amount"] for row in ref}
+        for row in pack["telemetry"]["hitEvents"]:
+            if row["time"] < 4.5:
+                self.assertEqual(row["amount"],by_time[row["time"]])
+        for rec in [single,pack]:
+            self.assertEqual(rec["audit"]["errors"],0)
+            self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"],.1)
+            rays = [e for f in rec["frames"] for e in f["effects"] if e["modelPath"].endswith("BeamRay.mdx")]
+            widths = [e["scaleY"] for e in rays]
+            self.assertEqual(widths, sorted(widths))
+            self.assertGreater(widths[-1],widths[0]*2.75)
+            self.assertTrue(all(e["scaleY"]==e["scaleZ"] for e in rays))
+            audio = [e for e in rec["telemetry"]["sfxEvents"] if e.get("managed")]
+            self.assertEqual(len(audio),2)
+            self.assertEqual({e["stop"] for e in audio},{4.55})
+            self.assertFalse(rec["telemetry"]["leakedEffects"])
 
     def test_sweep_and_nova_on_slope(self):
         client = SkillReplayClient(RESOURCE_DIR)
@@ -1500,7 +1682,7 @@ class TestAstralCrown(unittest.TestCase):
         self.assertEqual([frames[i]["units"][0]["flyHeight"] for i in (0, 4, 8)], [0, 110, 220])
         self.assertEqual(frames[-1]["units"][0]["flyHeight"], 0)
         self.assertEqual(len(rec["telemetry"]["hitEvents"]), 27)
-        for model in ("AstralBeamRay", "AstralBeamImpact", "AstralCrownHalo", "AstralSupernova"):
+        for model in ("AstralBeamRay", "AstralBeamImpact", "AstralCrownHalo", "AstralSeraph", "AstralSupernova"):
             samples = [(f["t"], fx["id"]) for f in frames for fx in f["effects"]
                        if fx["modelPath"].endswith(model + ".mdx")]
             self.assertEqual(len({i for _, i in samples}), 1, model)
@@ -1909,7 +2091,12 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                     source = audit_parsed_model(parse_mdx_file(original, RESOURCE_DIR), backend.blp_cache,
                                                 resource_root=RESOURCE_DIR)
                     self.assertEqual(rep["issues"], source["issues"], file.name)
-                    self.assertTrue(all(issue["severity"] == "info" for issue in rep["issues"]), file.name)
+                    for issue in rep["issues"]:
+                        if file.name == "Lamplighter.mdx" and issue["code"] == "HERO_SIZE_BUDGET":
+                            self.assertLessEqual(file.stat().st_size, 352*1024)
+                            self.assertEqual(issue["severity"], "warning")
+                        else:
+                            self.assertEqual(issue["severity"], "info", file.name)
                 for card in manifest["cards"]:
                     self.assertEqual((root / card["path"]).read_bytes()[:4], b"BLP1")
 
@@ -1924,25 +2111,47 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
         cache = BlpCache(RESOURCE_DIR)
         models = {row[0]: row[-1] for row in properties()}
         self.assertEqual(units["U0RM"]["umdl"], units["H018"]["umdl"])
+        self.assertNotEqual(units["H018"]["umdl"], units["H013"]["umdl"])
+        self.assertEqual(units["U0RM"]["uico"], units["H018"]["uico"])
+        self.assertEqual(units["U0RM"]["usca"], units["H018"]["usca"])
         self.assertEqual(units["U0RM"]["uabi"], "")
         self.assertEqual(units["U0RM"]["uhab"], "")
         for hero, (_, name, _, _, passive) in HEROES.items():
             if models[hero] != "-":
                 name = models[hero]
             unit = units[hero]
-            self.assertAlmostEqual(unit["ucpt"], .22, places=5)
+            self.assertAlmostEqual(unit["ucpt"], .035 if hero=="H020" else .22, places=5)
+            if hero == "H020":
+                self.assertAlmostEqual(unit["udp1"],.235,places=4)
+                self.assertAlmostEqual(unit["ucbs"],.10,places=4)
+                self.assertEqual(unit["ua1r"],155)
             model = RESOURCE_DIR / unit["umdl"].replace("\\", "/")
             self.assertEqual(model.stem, name)
             parsed = parse_mdx_file(model, RESOURCE_DIR)
             self.assertEqual(parsed["version"], 800)
             self.assertGreaterEqual(parsed["stats"]["collisions"], 1)
-            self.assertLessEqual(parsed["stats"]["triangles"], 6500)
-            self.assertLessEqual(parsed["fileSize"], 280 * 1024)
-            self.assertFalse(audit_parsed_model(parsed, cache, resource_root=RESOURCE_DIR)["issues"])
+            # H020's moving canopy and wrist solve intentionally ship with
+            # higher fidelity. Account for these two warnings explicitly,
+            # without lowering the shared budget or masking other issues.
+            self.assertLessEqual(parsed["stats"]["triangles"], 11000 if hero=="H020" else 6500)
+            self.assertLessEqual(parsed["fileSize"], {"H014":352,"H020":1030}.get(hero,280)*1024)
+            issues = audit_parsed_model(parsed, cache, resource_root=RESOURCE_DIR)["issues"]
+            allowed = {"H014":{"HERO_SIZE_BUDGET"},"H020":{"HERO_TRI_BUDGET","HERO_SIZE_BUDGET"}}
+            for issue in issues:
+                self.assertEqual(issue["severity"],"warning")
+                self.assertIn(issue["code"],allowed.get(hero,set()))
             portrait = parse_mdx_file(model.with_name(name + "_Portrait.mdx"), RESOURCE_DIR)
             self.assertGreater(len(portrait["cameras"]), 0)
-            self.assertEqual(1, len(portrait["seqs"]))
+            if hero=="H020":
+                self.assertEqual([a["name"] for a in portrait["seqs"]],["Portrait","Portrait Talk"])
+            else:
+                self.assertEqual(1, len(portrait["seqs"]))
             rows = [r for r in cards if r[0] == hero]
+            if hero in {"H018", "H020"}:
+                clips = {seq["name"].lower() for seq in parsed["seqs"]}
+                self.assertTrue({"death", "spell slam", "spell two"} <= clips)
+                for row in rows:
+                    self.assertIn(row[-1].lower(), clips)
             self.assertEqual(unit["uabi"].split(","), ["AInv", *[r[3] for r in rows], passive])
             self.assertEqual(len({abilities[r[3]]["Ncl6"] for r in rows}), 4)
             for row in rows:
@@ -1952,6 +2161,9 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
                 self.assertEqual(a["Ncl2"], 2 if int(reach) else 0)
                 if hero=="H015":
                     self.assertEqual((a["Ncl3"], a["aare"]), (17, 0))
+                if hero=="H020":
+                    self.assertAlmostEqual(a["Ncl1"],dict(q=.12,w=.07,e=.06,r=.17)[key],places=5)
+                    self.assertEqual(a["Ncl3"],1 if key=="w" else 17)
                 self.assertEqual(a["aani"], anim.replace(" ", ","))
                 for field, value in (("acdn",cd), ("amcs",mana), ("aran",reach), ("aare",radius)):
                     self.assertAlmostEqual(a[field], float(value), places=4)
@@ -1995,6 +2207,76 @@ class TestPhase2SkillChoreographyReplay(unittest.TestCase):
             self.assertEqual(rec["telemetry"]["totalEffectsCreated"],rec["telemetry"]["totalEffectsDestroyed"])
         warning = parse_mdx_file(RESOURCE_DIR/"wave/vfx/H018_Warning.mdx",RESOURCE_DIR)
         self.assertGreaterEqual(warning["seqs"][0]["end"],1950)
+
+    def test_tinglan_rain_weaver_replay(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        seen = set()
+        for slot in ("q", "w", "e", "r", "wa", "eq", "rw", "eqrwq"):
+            for x, y, dummies in ((410,125,"pack"), (-430,124,"single"), (73,-500,"none")):
+                with self.subTest(slot=slot, x=x, y=y, dummies=dummies):
+                    rec = client.record_skill("H020",slot,target_x=x,target_y=y,
+                                              terrain_mode="slope",dummy_mode=dummies)
+                    tel = rec["telemetry"]
+                    self.assertTrue(rec["castOk"])
+                    self.assertEqual(rec["errors"] + rec["audit"]["issues"], [])
+                    self.assertEqual(tel["totalEffectsCreated"],tel["totalEffectsDestroyed"])
+                    self.assertFalse(tel["leakedEffects"])
+                    self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], .1)
+                    seen.update(rec["modelsUsed"])
+                    phases = [p for p in tel["castAreas"] if p["phase"]!="cast"]
+                    cuts = [p for p in phases if p["phase"]=="cut"]
+                    self.assertEqual(len(cuts),slot.count("q")+int(slot.startswith("eq")))
+                    if slot.startswith("eq"):
+                        self.assertEqual([p["echo"] for p in cuts[:2]], [False, True])
+                        self.assertNotEqual(cuts[0]["fromX"],cuts[1]["fromX"])
+                    if "r" in slot:
+                        gate = [p for p in phases if p["phase"] in ("open","tide","pearl","crest","deluge","close")]
+                        begin = gate[0]["time"]
+                        self.assertEqual([round(p["time"]-begin,2) for p in gate], [0,.25,.90,1.05,1.6,2.25,3.4])
+                        self.assertEqual(gate[5]["gold"],"rw" in slot)
+                        self.assertEqual("rain/vfx/Aureate.mdx" in rec["modelsUsed"],"rw" in slot)
+                        self.assertEqual("rain/vfx/Rainfall.mdx" in rec["modelsUsed"],"rw" not in slot)
+                    if slot=="wa":
+                        parry = next(p for p in phases if p["phase"]=="parry")
+                        self.assertEqual(parry["perfect"],dummies!="none")
+                        self.assertEqual(round(parry["time"],2), .55 if dummies=="none" else .25)
+                    if dummies=="none":
+                        self.assertFalse(tel["hitEvents"])
+                        self.assertFalse(any(p["phase"] in ("contact","join") for p in phases))
+        self.assertIn("rain/models/Tinglan.mdx",seen)
+        for effect in ("Mirror Slip Shatter Brocade Nick Dew Shear Refraction Mantle Reversal OpenFan "
+                       "RainCourt MoonGate Pilgrims Aureate Pearl Ripple Rainfall Cascade Cloudbreak").split():
+            self.assertIn(f"rain/vfx/{effect}.mdx",seen)
+
+    def test_serea_returning_lance_and_sky_verdict(self):
+        client = SkillReplayClient(RESOURCE_DIR)
+        self.addCleanup(client.close)
+        for x, y in ((460, 210), (-430, 150), (60, -520)):
+            rec = client.record_skill("H019", "qwer", target_x=x, target_y=y,
+                                      terrain_mode="slope", dummy_mode="none")
+            self.assertEqual(rec["errors"] + rec["audit"]["issues"], [])
+            self.assertGreater(rec["audit"]["beamMetrics"]["samples"], 0)
+            self.assertLess(rec["audit"]["beamMetrics"]["maxTipErr"], 2)
+            self.assertEqual(rec["telemetry"]["totalEffectsCreated"], rec["telemetry"]["totalEffectsDestroyed"])
+            for name in ("Lance", "Return", "WingCut", "Omen", "Nova", "Judgement"):
+                self.assertIn(f"wave/vfx/H019_{name}.mdx", rec["modelsUsed"])
+            phases = [(a["slot"], a["phase"], round(a["time"], 2)) for a in rec["telemetry"]["castAreas"]
+                      if a["phase"] in ("lance", "return", "flight", "impact", "judgement")]
+            self.assertEqual(phases, [("q", "lance", 0.0), ("q", "return", 0.4), ("w", "flight", 0.8),
+                                      ("e", "impact", 2.0), ("r", "judgement", 3.1)])
+            self.assertFalse(rec["frames"][-1]["effects"])
+        rec = client.record_skill("H019", "q", target_x=300, target_y=0, dummy_mode="none")
+        q_areas = {a["phase"]: a for a in rec["telemetry"]["castAreas"] if a["phase"] in ("lance", "return")}
+        self.assertEqual((round(q_areas["lance"]["reach"]), round(q_areas["lance"]["time"], 2)), (680, 0.0))
+        self.assertEqual((round(q_areas["return"]["time"], 2), round(q_areas["return"]["x"]), round(q_areas["return"]["y"])),
+                         (0.4, 0, 0))
+        self.assertEqual(rec["audit"]["errors"], 0)
+        rec = client.record_skill("H019", "r", target_x=320, target_y=80, dummy_mode="none")
+        r_times = {a["phase"]: round(a["time"], 2) for a in rec["telemetry"]["castAreas"] if a["slot"] == "r"}
+        self.assertEqual(r_times.get("judgement"), 0.7)
+        self.assertEqual(rec["audit"]["errors"], 0)
+        self.assertFalse(rec["frames"][-1]["effects"])
 
     def test_kotori_combustion_assets(self):
         for name in ("Axe", "Brand", "Crater", "Crown", "Rekindle", "Salvo", "Sunfire", "Fault"):
@@ -2597,6 +2879,239 @@ class TestHeroAssetPipeline(unittest.TestCase):
                 for filename, *_ in MASTERS:
                     (root / filename).touch()
                 self.assertEqual(resolve_source(primary, secondary), root)
+
+
+class TestCombatPhrasing(unittest.TestCase):
+    """Check the compiled game assets, including the BGR write boundary."""
+
+    def test_hot_iron_and_water_keep_opposite_color_bias(self):
+        for rel, hot in (("warlord/forge/SkyRuin.mdx", True),
+                         ("dafeiyu/models/WhaleVortexRing.mdx", False)):
+            model = parse_mdx_file(RESOURCE_DIR / rel, RESOURCE_DIR)
+            ga = next(a for a in model["geosetAnims"] if a["geosetId"] == 1)
+            material_id = model["geosets"][1]["materialId"]
+            self.assertTrue(model["materials"][material_id]["constantColor"])
+            values = np.array([k["v"] for k in ga["kgac"]["keys"]])
+            self.assertTrue(np.isfinite(values).all())
+            self.assertTrue(np.all((values >= 0) & (values <= 1)))
+            self.assertGreater(float(np.ptp(values, axis=0).max()), .08)
+            signed = (values[:, 0] - values[:, 2]) * (1 if hot else -1)
+            self.assertGreater(float(signed.min()), .035, rel)
+
+    def test_inherited_fox_and_lunar_bones_keep_source_times(self):
+        for name, master, following in (
+            ("H017_NineTails", "Pearl0_2", "SC_SilkPearl0_1"),
+            ("H018_Eclipse", "Rise", "SC_MoonFollow"),
+        ):
+            model = parse_mdx_file(RESOURCE_DIR / f"wave/vfx/{name}.mdx", RESOURCE_DIR)
+            bones = {bone["name"]: bone for bone in model["bones"]}
+            self.assertGreater(len(bones[master]["trn"]["keys"]), 3)
+            self.assertEqual(bones[master]["trn"], bones[following]["trn"])
+
+    def test_lumina_travel_accelerates_without_sliding_past_the_tip(self):
+        model = parse_mdx_file(RESOURCE_DIR / "astral/models/AstralBeamRay.mdx", RESOURCE_DIR)
+        pulses = [b["trn"]["keys"] for b in model["bones"] if b["name"].startswith("Sunstroke")]
+        self.assertEqual(len(pulses), 7)
+        self.assertEqual(pulses[0][0]["t"], 0)
+        self.assertLess(pulses[-1][-1]["t"], 4500)
+        lengths = []
+        for pulse in pulses:
+            x = [k["v"][0] for k in pulse]
+            self.assertEqual(x, sorted(x))
+            self.assertGreater(x[-1] - x[0], 420)
+            self.assertLessEqual(x[-1] + 255, 760)
+            lengths.append(pulse[-1]["t"] - pulse[0]["t"])
+        self.assertTrue(all(a > b for a, b in zip(lengths, lengths[1:])))
+
+    def test_recalled_spear_fins_are_bound_to_the_flying_head(self):
+        for name in ("H019_Lance", "H019_Return"):
+            model = parse_mdx_file(RESOURCE_DIR / f"wave/vfx/{name}.mdx", RESOURCE_DIR)
+            head = next(b for b in model["bones"] if b["name"] == "Arrow")
+            barbs = [b for b in model["bones"] if b["name"].startswith("SC_BarbTail")]
+            self.assertEqual(len(barbs), 3)
+            self.assertTrue(all(b["parentId"] == head["objectId"] for b in barbs))
+
+
+class TestStarcourt(unittest.TestCase):
+    def test_geyser_plume_settles_before_disappearing(self):
+        model = parse_mdx_file(RESOURCE_DIR / "dafeiyu/models/WhaleGeyserPlume.mdx")
+        release = next(s for s in model["seqs"] if s["name"] == "Death")
+        root = next(b for b in model["bones"] if b["name"].startswith("SC+Volume "))
+        first = int(root["name"].split()[3])
+        layers = [a for a in model["geosetAnims"] if a["geosetId"] >= first]
+        self.assertGreaterEqual(len(layers), 4)
+        visible = 0
+        for layer in layers:
+            keys = [p for p in layer["kgao"]["keys"]
+                    if release["start"] <= p["t"] <= release["end"]]
+            self.assertEqual(keys[-1]["v"], 0)
+            if keys[0]["v"] > .05:
+                visible += 1
+                self.assertTrue(any(.01 < p["v"] < keys[0]["v"] for p in keys))
+        self.assertGreaterEqual(visible, 4)
+        span = (release["start"], release["end"])
+        mats = [eval_node_matrices(model, t, span)[root["objectId"]] for t in span]
+        self.assertGreater(mats[0][2, 2], .95)
+        self.assertLess(mats[-1][2, 2], .2)
+
+    def test_replay_keeps_death_animation_outside_lua_state(self):
+        import shutil, subprocess
+        if not shutil.which("node"):
+            self.skipTest("Node not available")
+        script = (STUDIO_DIR / "web/replay_clock.js").read_text("utf8") + """
+import assert from 'node:assert/strict';
+const effect = Object.freeze({id:20,modelPath:'spray',speed:2,mat4:[5,1]});
+const projectile = {id:18,modelPath:'norelease'};
+const rec = {dt:.05,frames:[{effects:[effect, projectile]}, {effects:[effect]}, {}, {}, {}, {}, {}]};
+const seqs = [{name:'Stand',start:0,end:750},{name:'Death',start:930,end:1200}];
+const runtime = {data:{seqs}};
+const raw = JSON.stringify(rec);
+const releases = releaseFrames(rec,new Map([['spray',runtime],['norelease',{data:{seqs:seqs.slice(0,1)}}]]));
+assert.deepEqual([...releases.keys()],[2,3,4]);
+assert.equal(releases.get(2)[0].releaseStart,.1);
+assert.ok(Math.abs(releases.get(2)[0].releaseEnd-.235)<1e-8);
+assert.deepEqual(releases.get(4)[0].mat4,[5,1]);
+assert.equal(JSON.stringify(rec),raw);
+const inst = {runtime,seqIndex:0,timeMs:650,selectSequence(s){this.seqIndex=s;this.timeMs=seqs[s].start;},
+ currentSeq(){return seqs[this.seqIndex]},step(t){this.timeMs+=1000*t},seekTo(t){this.timeMs=t}};
+playEffect(inst,.9,true,false,.02);
+assert.deepEqual([inst.seqIndex,inst.timeMs,inst.loop],[1,950,false]);
+playEffect(inst,.9,true,false,.07);
+assert.equal(inst.timeMs,1000);
+playEffect(inst,.9,false,true,.11);
+assert.equal(inst.timeMs,1040);
+playEffect(inst,.4,false,true);
+assert.deepEqual([inst.seqIndex,inst.timeMs,inst.loop],[0,400,true]);
+"""
+        subprocess.run(["node","--input-type=module"],input=script,text=True,check=True)
+
+    def test_court_scenario_lifetimes_and_timing(self):
+        from server import VfxStudioBackend
+        backend = VfxStudioBackend(resource_dir=RESOURCE_DIR)
+        self.addCleanup(backend.close)
+        with self.assertRaises(ValueError):
+            backend.run_skill_replay('ARENA','unknown')
+        for case, required in {
+            'silk': {'WebDash','WebStrike','Edge'}, 'share': {'Share','FrostCage'},
+            'rescue': {'RimePrison','FrostCage'}, 'chain': {'Manacle','Tether','ChainBreak'},
+            'meteor': {'Haven','Calamity','Cataclysm'}, 'throne': {'VoidTear','MeridianRegent'},
+            'rift': {'Rift'+str(i) for i in range(8)}, 'vow': {'VotiveCup','Offering'},
+            'hold': {'WardOrbit'}, 'cores': {'Dissonance','MeridianRegent'},
+            'aid': {'Wisp','SoulRest','Unseal'}, 'redmoon': {'Nightfall','NightfallImpact'},
+            'roses': {'Thorns','RemiShatter'}, 'stars': {'Judgment','RemiTribunal'}
+        }.items():
+            with self.subTest(case=case):
+                rec = backend.run_skill_replay("ARENA", case)
+                self.assertTrue(rec['ok'])
+                self.assertFalse(rec['errors'] or rec['audit']['errors'])
+                tel = rec['telemetry']
+                self.assertFalse(tel['leakedEffects'])
+                self.assertEqual(tel['totalEffectsCreated'], tel['totalEffectsDestroyed'])
+                self.assertTrue(required <= {Path(p).stem for p in rec['modelsUsed']})
+                self.assertTrue(all((RESOURCE_DIR/p).is_file() for p in rec['modelsUsed']))
+                self.assertEqual(len(rec['frames']), round(rec['duration']/rec['dt'])+1)
+                fx = [(a['t'], e) for a in rec['frames'] for e in a['effects']]
+                if case == 'chain':
+                    widths = [e['scaleX'] for t,e in fx if 'Tether' in e['modelPath']]
+                    self.assertGreater(max(widths)-min(widths), .65)
+                    self.assertEqual(len({e['id'] for t,e in fx if 'Tether' in e['modelPath']}),1)
+                if case == 'vow':
+                    self.assertEqual(len({e['id'] for _,e in fx if 'Offering' in e['modelPath']}),2)
+                    self.assertEqual(rec['frames'][-1]['units'][0]['hp'],750)
+                if case == 'meteor':
+                    start = min(t for t,e in fx if 'Cataclysm' in e['modelPath'])
+                    self.assertAlmostEqual(start,2.8)
+                    self.assertLess(max(t for t,e in fx if 'Haven' in e['modelPath']),start)
+
+    def test_unscaled_fur_and_sword_transfer(self):
+        from software_eval import skin_geoset
+        tails = parse_mdx_file(RESOURCE_DIR/'wave/vfx/H017_NineTails.mdx',RESOURCE_DIR)
+        for t in (123,288,440,559,742):
+            mats = eval_node_matrices(tails,t,(0,1480))
+            for geo in tails['geosets']:
+                vertices,_ = skin_geoset(geo,mats)
+                self.assertLess(np.abs(vertices).max(),740,(t,geo['id']))
+        def points(path, part, time):
+            m = parse_mdx_file(RESOURCE_DIR/path,RESOURCE_DIR)
+            mat = eval_node_matrices(m,time,(0,m['seqs'][0]['end']))
+            return skin_geoset(m['geosets'][part],mat)[0]
+        before=points('starcourt/vfx/DawnBlade.mdx',0,700)
+        after=points('wave/vfx/H019_Judgement.mdx',5,0)
+        self.assertLess(abs(before[:,2].min()-after[:,2].min()),1.)
+        np.testing.assert_allclose(np.ptp(before,axis=0),np.ptp(after,axis=0),rtol=.04,atol=1.5)
+        self.assertLess(after[:,2].min(),6)
+        self.assertGreater(points('starcourt/vfx/DawnBlade.mdx',0,600)[:,2].min(),160)
+
+
+class TestReplayCheck(unittest.TestCase):
+    def test_gameplay_drift_fails_while_presentation_is_reviewed(self):
+        import replay_check as rc
+        backend = rc.VfxStudioBackend(resource_dir=RESOURCE_DIR)
+        self.addCleanup(backend.close)
+        setup = dict(skills=["H009:r"], target=[396, 90], dummy="pack", terrain="slope")
+        before = rc.record(backend, setup)
+        self.assertEqual(rc.compare(before, copy.deepcopy(before), True), ([], {}))
+        for event, field in [("hits", "time"), ("hits", "amount"), ("areas", "radius")]:
+            with self.subTest(event=event, field=field):
+                after = copy.deepcopy(before)
+                after["cases"]["H009:r"][event][0][field] += 1
+                errors, _ = rc.compare(before, after)
+                self.assertIn(f"H009:r {event} [0]", errors[0])
+        after = copy.deepcopy(before)
+        rec = after["cases"]["H009:r"]
+        rec["models"]["alternate.mdx"] = "new"
+        rec["sounds"][0]["t"] += .05
+        errors, review = rc.compare(before, after)
+        self.assertFalse(errors)
+        self.assertCountEqual(review["H009:r"], ["models", "sounds"])
+        self.assertIn("H009:r sounds", rc.compare(before, after, True)[0][0])
+
+    def test_capture_rejects_incomplete_frames_or_unbalanced_lifetimes(self):
+        import replay_check as rc
+        backend = rc.VfxStudioBackend(resource_dir=RESOURCE_DIR)
+        self.addCleanup(backend.close)
+        raw = backend.run_skill_replay("ARENA", "silk")
+        data = rc.Assets(RESOURCE_DIR)
+        row = rc.summarize(raw, data)
+        self.assertEqual(row["created"], row["destroyed"])
+        self.assertTrue(row["models"])
+        raw["frames"].pop(2)
+        with self.assertRaisesRegex(ValueError, "timeline"):
+            rc.summarize(raw, data)
+        raw["telemetry"]["totalEffectsDestroyed"] -= 1
+        with self.assertRaisesRegex(ValueError, "unreleased"):
+            rc.summarize(raw, data)
+
+    def test_catalog_and_inputs_are_part_of_the_comparison(self):
+        import replay_check as rc
+        choices = rc.catalog([dict(heroId="H005", slots=[{"slot": "r"}]),
+                              dict(heroId="H020", slots=[{"slot": "rw"}])])
+        self.assertEqual(choices["H005:r-d"], ("H005", "r", True))
+        self.assertIn("ARENA:stars", choices)
+        self.assertEqual(rc.selection("h020:RW,H020:rw"), ["H020:rw"])
+        self.assertNotIn("H020:rw-d", choices)
+        old = {"setup": {"dummy": "pack"}, "cases": {"H020:rw": {}}}
+        new = {"setup": {"dummy": "pack"}, "cases": {}}
+        self.assertIn("H020:rw", rc.compare(old, new)[0][0])
+        new["setup"]["dummy"] = "single"
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            rc.compare(old, new)
+
+    def test_same_path_texture_edits_mark_models_for_visual_review(self):
+        from replay_check import Assets
+        path = "astral/models/AstralBeamRay.mdx"
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dst = root / path
+            dst.parent.mkdir(parents=True)
+            dst.write_bytes((RESOURCE_DIR / path).read_bytes())
+            texture = root / "astral/textures/CrownAurora.blp"
+            texture.parent.mkdir(parents=True)
+            texture.write_bytes(b"first version")
+            first = Assets(root).model(path)
+            self.assertIsNotNone(first)
+            texture.write_bytes(b"second version")
+            self.assertNotEqual(first, Assets(root).model(path))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
 local BuffManager = require "core.buff_manager"
 local Match = require "core.match_state"
+local Entity = require "core.entity"
 
 ---@class GameElements
 local Elements = {}
@@ -34,7 +35,6 @@ local ELEMENTS = {
         name = "冰", color = "7ad8ff", tag = "[冰]",
         overheadFx = [[elements\models\ElementMarkFrost.mdx]],
         bodyFx     = [[elements\models\ElementEnchantFrost.mdx]],
-        markScale = 0.65, bodyScale = 0.50,
         enchantFx  = [[elements\models\ElementEnchantFrost.mdx]],
     },
     water = {
@@ -53,67 +53,54 @@ local ELEMENTS = {
         name = "光", color = "fff3b0", tag = "[光]",
         overheadFx = [[elements\models\ElementMarkLight.mdx]],
         bodyFx     = [[elements\models\ElementEnchantLight.mdx]],
-        -- 群体光附着时留出脚下十字和首领预警的轮廓。
-        markScale = 0.67, bodyScale = 0.48,
         enchantFx  = [[elements\models\ElementEnchantLight.mdx]],
     },
 }
 
----两两反应表（主反应特效 + 次级冲击特效）
+---按字母顺序登记组合，正反施加共用一套倍率与一个短时反应模型。
 local REACTIONS = {
     ["fire+frost"] = {
         name = "融化", mult = 2.0, color = "ff88cc",
-        fx  = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]],
-        fx2 = [[Abilities\Spells\Other\Incinerate\FireLordDeathExplode.mdx]],
+        fx = [[elements\models\Melt.mdx]],
     },
     ["fire+water"] = {
         name = "蒸发", mult = 1.8, color = "ffd9a0",
-        fx  = [[Abilities\Spells\Other\Incinerate\FireLordDeathExplode.mdx]],
-        fx2 = [[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]],
+        fx = [[elements\models\Vapor.mdx]],
     },
     ["fire+thunder"] = {
         name = "超载", mult = 1.7, color = "ffab4a",
-        fx  = [[Abilities\Spells\Human\FlameStrike\FlameStrike1.mdx]],
-        fx2 = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
+        fx = [[elements\models\Overload.mdx]],
     },
     ["frost+water"] = {
         name = "冻结", mult = 1.5, color = "a8dcff", freeze = 0.7,
-        fx  = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]],
-        fx2 = [[Abilities\Spells\Human\Blizzard\BlizzardTarget.mdx]],
+        fx = [[elements\models\Freeze.mdx]],
     },
     ["frost+thunder"] = {
         name = "超导", mult = 1.6, color = "9adfff",
-        fx  = [[Abilities\Spells\Other\FrostDamage\FrostDamage.mdx]],
-        fx2 = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
+        fx = [[elements\models\Conduct.mdx]],
     },
-    ["light+frost"] = {
+    ["frost+light"] = {
         name = "极光", mult = 1.5, color = "c9f2ff",
-        fx  = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]],
-        fx2 = [[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]],
+        fx = [[elements\models\Aurora.mdx]],
     },
-    ["light+fire"] = {
+    ["fire+light"] = {
         name = "燎原", mult = 1.6, color = "ffe08a",
-        fx  = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTarget.mdx]],
-        fx2 = [[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]],
+        fx = [[elements\models\Wildfire.mdx]],
     },
     ["light+thunder"] = {
         name = "天罚", mult = 1.8, color = "fff6c9",
-        fx  = [[Abilities\Spells\NightElf\Starfall\StarfallTarget.mdx]],
-        fx2 = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
+        fx = [[elements\models\Judgement.mdx]],
     },
     ["light+water"] = {
         name = "圣泉", mult = 1.5, color = "dff4ff",
-        fx  = [[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]],
-        fx2 = [[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]],
+        fx = [[elements\models\Spring.mdx]],
     },
     ["thunder+water"] = {
         name = "感电", mult = 1.7, color = "cfe6ff",
-        fx  = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
-        fx2 = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
+        fx = [[elements\models\Arcwater.mdx]],
     },
 }
 
-local REACTION_NEUTRAL_FX = [[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]]
 local REACTION_BURST_FX = [[elements\models\ElementReactBurst.mdx]]
 
 Elements.ELEMENTS = ELEMENTS
@@ -145,7 +132,7 @@ end
 
 local function safeAttach(path, target, pt)
     if Bridge.Effect ~= nil and type(Bridge.Effect.attach) == "function" then
-        return Bridge.Effect.attach(path, target, pt)
+        return Bridge.Effect.attach(path, target, pt, {core=false})
     end
     return nil
 end
@@ -171,8 +158,9 @@ local function mountAttachVisual(target, def)
         list[#list + 1] = fx
         if scale and Bridge.Effect.setScale then Bridge.Effect.setScale(fx, scale) end
     end
-    mount(def.overheadFx, "overhead", def.markScale)
-    mount(def.bodyFx, "chest", def.bodyScale)
+    local large = Entity.hasTag(target,"boss") or Entity.hasTag(target,"elite") or Entity.hasTag(target,"hero")
+    mount(def.overheadFx, "overhead", large and 1 or .83)
+    if large then mount(def.bodyFx, "chest", .91) end
     return list
 end
 
@@ -220,7 +208,7 @@ local function consumeBuff(target)
     BuffManager.apply(target, { key = KEY_ICD, duration = REACTION_ICD })
 end
 
----短暂冻结（水+冰反应：暂停目标 + 冰蓝顶点染色 + 常驻冰甲特效；到期自动解冻还原）
+---水冰反应的冰棱笼和冻结同步起效，结束时恢复目标颜色。
 local function applyFreeze(target, seconds)
     if BuffManager.get(target, KEY_FROZEN) ~= nil then
         return
@@ -234,16 +222,8 @@ local function applyFreeze(target, seconds)
             if type(Bridge.Unit.setVertexColor) == "function" then
                 Bridge.Unit.setVertexColor(handle.target, 110, 190, 255, 255)
             end
-            handle.data.iceFx = safeAttach([[Abilities\Spells\Undead\FrostArmor\FrostArmorTarget.mdl]],
-                handle.target, "origin")
         end,
         onDetach = function(handle)
-            if handle.data.iceFx ~= nil then
-                if Bridge.Effect ~= nil and type(Bridge.Effect.destroy) == "function" then
-                    Bridge.Effect.destroy(handle.data.iceFx)
-                end
-                handle.data.iceFx = nil
-            end
             if type(Bridge.Unit.typeId) == "function" and Bridge.Unit.typeId(handle.target) ~= 0
                 and type(Bridge.Unit.setVertexColor) == "function" then
                 Bridge.Unit.setVertexColor(handle.target, 255, 255, 255, 255)
@@ -273,10 +253,7 @@ function Elements.beforeDamage(target, element, source)
 
     if el == "none" then
         consumeBuff(target)
-        -- 碎霜常同时引爆多只怪，缩小单体爆点，避免盖住飞矢或红圈。
-        local frost = attached == "frost"
-        safeTimed(REACTION_BURST_FX, x, y, 0.85, frost and 0.43 or 1.15, { core = true })
-        safeTimed(REACTION_NEUTRAL_FX, x, y, 1.0, frost and 0.64 or 1.5, { core = true })
+        safeTimed(REACTION_BURST_FX, x, y, .51, attached == "frost" and .67 or .84, {core=false})
         safeFloatText(string.format("【灵息 x%.2f】%s!", NEUTRAL_MULT, attachName), x, y,
             { r = 255, g = 240, b = 150, size = 0.028, z = 66, lifespan = 2.1, vy = 0.04 })
         EventBus.emit("ON_ELEMENT_REACT", {
@@ -291,11 +268,8 @@ function Elements.beforeDamage(target, element, source)
         return 1
     end
     consumeBuff(target)
-    safeTimed(REACTION_BURST_FX, x, y, 0.85, 1.35, { core = true })
-    safeTimed(reaction.fx, x, y, 1.2, 1.9, { core = true })
-    if reaction.fx2 ~= nil then
-        safeTimed(reaction.fx2, x, y, 1.0, 1.4, { core = true })
-    end
+    safeTimed(reaction.fx, x, y, reaction.freeze and .81 or .66,
+        Entity.hasTag(target,"boss") and 1.13 or .90, {core = reaction.freeze ~= nil})
     local elDef = ELEMENTS[el]
     local elName = elDef ~= nil and elDef.name or el
     local cr, cg, cb = hexToRgb(reaction.color)
@@ -313,7 +287,7 @@ function Elements.beforeDamage(target, element, source)
     return reaction.mult
 end
 
----伤害出口：附着/刷新元素（头顶+周身常驻特效 + 清晰文字标示）
+---伤害出口。普通目标只挂头顶徽记，大型目标额外挂周身特效。
 function Elements.afterDamage(target, element)
     if element == nil or element == "none" or ELEMENTS[element] == nil or not canReact(target) then
         return
