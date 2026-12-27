@@ -48,6 +48,27 @@ python3 tools/vfx_studio/render_preview.py --skill H007:ea --dummy pack --terrai
 
 工作区母版、外部库及原生资源只记录引用。修改许可备注不会自动把这些文件写入 ZIP。工具复用了 HeroPipeline 的导入表生成步骤，尚未自动执行任意母版的减面、重定向和头像制作。正式地图仍走项目模型制作和打包流程。WebGL 结果不能代替 KKWE 实机测试。
 
+## 施法前后对照
+
+翻新前、后在仓库根目录各运行一次 [replay_check.py](replay_check.py)。脚本直接调用工坊的 Lua 回放和场地演练，无需启动 HTTP 服务。JSON 记录事件和资源指纹。请另外保留原版资源或录像，以便同机位比较画面。
+
+```sh
+# 改前。省略 --skill 时覆盖工坊提供的全部英雄、连招、赤龙变身和场地演练
+python tools/vfx_studio/replay_check.py --out build/review/before.json
+
+# 改后。仅改画面时，加 --lock-cues 要求声音和角色动作事件也保持一致
+python tools/vfx_studio/replay_check.py --baseline build/review/before.json --lock-cues --out build/review/after.json
+
+# 局部复查。第二次自动沿用首轮选招、靶位、地形和假人设置
+python tools/vfx_studio/replay_check.py --skill H009:r,H020:rw,H005:r-d,ARENA:stars --target 396,90 --terrain slope --dummy pack --out build/review/focus.json
+python tools/vfx_studio/replay_check.py --baseline build/review/focus.json
+```
+
+- 默认英雄靶位为 `396,90`，地形 `slope`，假人 `pack`。赤龙的 `-d` 表示开场即龙形。场地演练有独立脚本，目标和走位由场景控制。驻守演练加速了场地时钟。
+- `FAIL` 标出场景增减、目标、伤害事件或范围差异。施法失败、Lua 或审计错误、记录断帧、句柄未回收也会返回非零。命中按顺序比较，包括时刻、目标和数值。有意调整玩法时，核对预期差异并补玩法测试。修改靶位或阵容后重录对应基准。
+- `REVIEW` 指出模型及所引贴图、相机、帧记录、特效数量、声音或动作的变化。只改视觉时重点复看这些招式。加 `--lock-cues` 后，声音触发、本地 WAV 和动作事件差异也会失败。引擎内置资源仅记录路径。警告按 `WARN` 提示复查。
+- Lua 采样、实际显示帧率和伤害计时各有用途。记录相同仍需在[战斗镜头](../../docs/特效与模型制作规范.md#astral-的战斗镜头验收)连续看完整施法。离线演练无法测量联机同步、客户端混音或多人帧耗。
+
 ## 定向回归
 
 ```powershell
